@@ -222,6 +222,18 @@ test.describe("build script", () => {
     }
   });
 
+  test("a draft build asks search engines not to list it; a complete build does not", () => {
+    const pages = ["index.html", join("join", "index.html")];
+    const robots = () =>
+      pages.map((page) =>
+        readFileSync(join(folder, "out", page), "utf8").includes('name="robots"'),
+      );
+    run(withAddress("group", ""));
+    expect(robots()).toEqual([true, true]);
+    run(settings("closed-test"));
+    expect(robots()).toEqual([false, false]);
+  });
+
   test("publishing works once every address is set", () => {
     expect(run(settings("closed-test"), "--publish")).toMatch(/built/);
     expect(run(settings("release"), "--publish")).toMatch(/built/);

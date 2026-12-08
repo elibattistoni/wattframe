@@ -277,9 +277,9 @@ checkColours();
 checkTokenCopy();
 
 const missing = new Set();
-const home = render("index.html", "", missing);
+let home = render("index.html", "", missing);
 // After the release the Join the test page only sends visitors to the home page.
-const joinPage = render(
+let joinPage = render(
   config.phase === "test" ? "join/index.html" : "join/moved.html",
   "../",
   missing,
@@ -289,6 +289,10 @@ if (missing.size > 0) {
   // Checked before the output is touched, so a refused build leaves the last one in place.
   if (publish) fail(`not ready to publish: no address yet for ${list} (${configName}).`);
   console.warn(`site: draft build; no address yet for ${list}.`);
+  // A draft may be online (to test the hosting), but search engines should not list it.
+  const noindex = '    <meta name="robots" content="noindex" />\n  </head>';
+  home = home.replace("  </head>", noindex);
+  joinPage = joinPage.replace("  </head>", noindex);
 }
 
 checkOutputFolder(); // Again: the folder may have changed while the pages were rendered.
