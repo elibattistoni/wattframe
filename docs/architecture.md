@@ -88,26 +88,40 @@ start.
 
 - `src/storage/fileStore.ts` is the only code that touches the file system. Everything else
   uses its two functions, `read` and `write`. They are built on four file operations
-  (`Disk`: list, read, write, rename), which are the plugin on the phone and a fake in tests,
-  so the tests run the real logic and make each step fail in turn.
-- Each file carries a schema version and is checked when it is read (`profileFile.ts`).
-- **Writing:** the new text goes to `<name>.tmp` in full, and that file is then renamed onto
-  the real one. If either step fails, the save fails and the old file is still there.
-- **Reading:** a usable file is returned. If the file is missing or unusable and the
-  temporary file is usable (a write was interrupted), the temporary file becomes the file.
-  Anything unusable is renamed to `<name>.unreadable-<time>`, never deleted or overwritten,
-  and the app starts as if the file were not there.
-- The plugin's rename is not one indivisible step: on Android it removes the old file, then
-  renames. A stop in between is covered by the rule above. A truly atomic replace needs
-  native code and can come with the Kotlin engine.
-- If the folder cannot be read at all, nothing is assumed: `src/app/Startup.tsx` shows a
-  message with "Try again" (also when the read takes more than 5 seconds) instead of opening
-  the app as for a new rider, whose first save could replace data that is fine.
+  (`Disk`: read, write, rename, remove), which are the plugin on the phone and a fake in
+  tests, so the tests run the real logic and make each step fail in turn.
+- Each file carries a schema version. The code that owns a file gives the store a check
+  (`isValid`) that says whether a text can be used (`profileFile.ts`).
+- **One operation at a time.** A read or write that starts while another is running waits
+  for it, so two of them never move files under each other.
+- **At rest** a file is usable or absent, and `<name>.tmp` holds nothing that is needed.
+  Every read and every write first brings the file to rest (`settle`): a usable file stays;
+  otherwise a usable temporary file (a write that was interrupted) becomes the file;
+  anything unusable is copied to `<name>.unreadable-<time>` and the app goes on as if the
+  file were not there. Each step copies first, checks the copy and only then removes the
+  original, so a failure at any step loses nothing and the next call repeats it.
+- **Writing:** the new text goes to `<name>.tmp` and is read back; that file is then renamed
+  onto the real one. The plugin's rename is not one indivisible step: on Android it can
+  fail with the old file already gone, in a browser with the new one already in place. So
+  after a failed rename the file is brought to rest again, and what it then holds decides:
+  the new text means saved, anything else means the save failed and the old text is there.
+  A truly atomic replace needs native code and can come with the Kotlin engine.
+- **A missing file** is one the plugin reports as not existing when it is read by name
+  (error code `OS-PLUG-FILE-0008` on Android, the message `File does not exist.` in a
+  browser). Any other error means the storage could not be read. The folder is never
+  listed: Android can report a folder it failed to read as empty.
+- If the storage cannot be read, nothing is assumed: `src/app/Startup.tsx` shows a message
+  with "Try again" (also when the read takes more than 5 seconds) instead of opening the app
+  as for a new rider, whose first save could replace data that is fine.
 - The profile is read before the app is shown, so no view has a loading state. What a view
-  shows is always what was written: a save writes first. Saves run one after another.
-- **Backup:** Android's cloud backup is off for the app (`allowBackup="false"` and
-  `res/xml/data_extraction_rules.xml`), so the data never goes to the rider's Google
-  account. A direct phone-to-phone transfer still carries it to a new phone.
+  shows is always what was written: a save writes first.
+- **Backup:** every place the app keeps files in is excluded from Android's cloud backup
+  (`res/xml/data_extraction_rules.xml`), so the data never goes to the rider's Google
+  account. A direct phone-to-phone transfer still carries it to a new phone. `allowBackup`
+  stays `true`: `false` also stops the phone-to-phone transfer on some manufacturers'
+  devices. Checked on an emulator with Android's local test transport: the cloud kind of
+  backup lists the app's folders as excluded and sends nothing; the transfer kind brings
+  `profile.json` back after the app's data is cleared.
 - Reason: the Kotlin engine can read and write the same folder directly; a damaged file costs
   one workout, not everything; files are easy to inspect and export.
 - In a browser, Capacitor keeps these files in IndexedDB. That is for development and the
@@ -175,7 +189,9 @@ at its bottom, so a tap on the dialog itself is a tap outside the sheet.
 System back, a tap outside and a swipe down on the top of the sheet all call the sheet's
 `onClose`, which is always the safe way out: nothing is saved or confirmed. While a sheet is
 saving (`busy`), none of them does anything and its form is locked; it closes by itself when
-the save is done. A sheet without a safe way out (the Paused sheet, later) will need a
+the save is done. The dialog's own `cancel` event (a request to close that did not arrive as
+system back) takes the same way out, and if the browser closes the dialog by itself, the
+`close` event tells the app, so the two never disagree. A sheet without a safe way out (the Paused sheet, later) will need a
 variant without these.
 
 jsdom, which runs the component tests, has no dialog methods; `src/test/setup.ts` adds a
