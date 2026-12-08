@@ -1,8 +1,11 @@
-import { useId, useRef } from "react";
+import { useId, useRef, useState } from "react";
+import { useProfile } from "../../app/ProfileContext";
 import type { Destination, WorkoutsTab } from "../../app/navigation";
 import { PrimaryButton } from "../../ui/Button";
 import { EmptyState } from "../../ui/EmptyState";
 import { EmptyBlocksArt, EmptyRideArt } from "../../ui/icons";
+import { EditFtpSheet } from "../profile/EditFtpSheet";
+import { FirstLaunch } from "./FirstLaunch";
 import styles from "./WorkoutsView.module.css";
 import { ViewTitle } from "../../ui/ViewTitle";
 
@@ -20,6 +23,10 @@ interface WorkoutsViewProps {
 /** The Workouts view: the Planned and the Completed list. Both are empty until workouts can be saved. */
 export function WorkoutsView({ tab, onShowTab, onGo }: WorkoutsViewProps) {
   const id = useId();
+  const { profile, saveFtp } = useProfile();
+  const [settingFtp, setSettingFtp] = useState(false);
+  // A new rider: until the FTP is set, the Planned list shows the welcome.
+  const firstLaunch = profile.ftp === null;
   const tabRefs = useRef(new Map<WorkoutsTab, HTMLButtonElement>());
   const counts: Record<WorkoutsTab, number> = { planned: 0, completed: 0 };
 
@@ -72,7 +79,9 @@ export function WorkoutsView({ tab, onShowTab, onGo }: WorkoutsViewProps) {
           tabIndex={0}
           className={styles.panel}
         >
-          {item === "planned" ? (
+          {item === "planned" && firstLaunch ? (
+            <FirstLaunch onSetFtp={() => setSettingFtp(true)} />
+          ) : item === "planned" ? (
             <EmptyState
               art={<EmptyBlocksArt />}
               title="No planned workouts yet"
@@ -91,6 +100,10 @@ export function WorkoutsView({ tab, onShowTab, onGo }: WorkoutsViewProps) {
           )}
         </div>
       ))}
+
+      {settingFtp ? (
+        <EditFtpSheet current={null} onSave={saveFtp} onClose={() => setSettingFtp(false)} />
+      ) : null}
     </>
   );
 }
