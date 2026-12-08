@@ -4,8 +4,8 @@
   height: 100dvh;
   display: flex;
   flex-direction: column;
-  /* Android draws the app behind its status bar. */
-  padding-top: var(--inset-top);
+  /* Android draws the app behind its status bar, and beside a camera cutout or side bar. */
+  padding: var(--inset-top) var(--inset-right) 0 var(--inset-left);
 }
 
 /* The view between the bars. It scrolls when it does not fit; the bars stay. */
