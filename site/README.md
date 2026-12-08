@@ -110,11 +110,21 @@ Chromium at twice the pixel density and saved as WebP. They are decorative (hidd
 readers): the text next to them says the same. When the app runs, they can be replaced with
 screenshots of the real app at the same size.
 
-## Going online (not set up yet)
+## Going online
 
-Hosting is GitHub Pages, published by a GitHub Actions workflow, with wattframe.app pointed to
-it (.app addresses work only over HTTPS; GitHub Pages provides the certificate). The workflow
-that publishes and the domain are later steps that need the owner's go. Before
-that, every address in `config.json` must exist, the texts must be approved, and the Privacy
-page must say that GitHub records visitors' IP addresses. `.github/workflows/site.yml` only builds
-and checks the page.
+`.github/workflows/deploy-site.yml` publishes the page to GitHub Pages at https://wattframe.app
+on every push to `main` that changes `site/` (or the shared colour checker), and on demand from
+the Actions tab. Pull requests never publish; `.github/workflows/site.yml` checks them.
+
+- **GitHub setup** (repository settings, done by the owner): Pages source "GitHub Actions";
+  custom domain `wattframe.app`, verified for the account, HTTPS enforced; the `github-pages`
+  environment deploys only from `main`.
+- **DNS at Namecheap:** four `A` records for `wattframe.app` to GitHub Pages' addresses
+  (185.199.108.153 to 185.199.111.153) and a `CNAME` for `www` to `elibattistoni.github.io`,
+  which GitHub redirects to `wattframe.app`.
+- **Draft for now:** while addresses are missing the workflow deploys a draft build, so the
+  missing links go to `#missing-…` and the pages carry `noindex` so search engines do not list
+  them. Once every address in `config.json` exists, change the build step to
+  `node site/build.mjs --publish`, which refuses to go online while one is missing.
+- **Before the real launch:** the texts approved, and the Privacy page saying that GitHub
+  records visitors' IP addresses.
