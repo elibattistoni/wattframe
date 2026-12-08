@@ -18,7 +18,8 @@
     "e2e": "playwright test",
     "check": "npm run lint && npm run typecheck && npm run test && npm run build",
     "size": "node scripts/bundle-size.mjs",
-    "android": "bash scripts/android.sh"
+    "android": "bash scripts/android.sh",
+    "engine:test": "bash scripts/engine-test.sh"
   },
   "dependencies": {
     "@capacitor/android": "8.6.3",
