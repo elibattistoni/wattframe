@@ -239,8 +239,9 @@ lives above the views so it is still there after a change of tab.
   zone, on a multiple of 5 W). The line under "Power" says "now Z3 Tempo" right after the
   power moved the block into another zone. Power and duration can also be typed
   (`StepperField.tsx`): the value is taken when the field is left or on the keyboard's done
-  key, which does not send the form. A tap selects the value, a frame after the focus
-  and only if nothing was typed meanwhile, so typing replaces it. A duration is typed as minutes ("45"), minutes and
+  key, which does not send the form. A tap selects the value a frame after the focus,
+  so typing replaces it; a keystroke or leaving the field before that frame cancels the
+  selection. A duration is typed as minutes ("45"), minutes and
   seconds ("7:30", also "7.30": number keyboards have no colon) or hours ("1:05:00").
 - **An edit keeps what it does not change.** Watts are a rounded share, so the details
   sheet gives back the block's stored share unless the watts were changed: an edit of the
