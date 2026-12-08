@@ -133,9 +133,15 @@ the Actions tab. Pull requests never publish; `.github/workflows/site.yml` check
 - **DNS at Namecheap:** four `A` records for `wattframe.app` to GitHub Pages' addresses
   (185.199.108.153 to 185.199.111.153) and a `CNAME` for `www` to `elibattistoni.github.io`,
   which GitHub redirects to `wattframe.app`.
+- **Email at Namecheap:** `hello@wattframe.app` only receives: Mail Settings "Email Forwarding"
+  with one forwarder, no catch-all. Records that stop others from sending as the domain: `TXT @`
+  `v=spf1 include:spf.efwd.registrar-servers.com -all` (Namecheap may rewrite it when Mail
+  Settings change) and `TXT _dmarc` `v=DMARC1; p=reject; sp=reject; adkim=s; aspf=s`. Sending as
+  the domain needs these changed first.
+- **Certificates:** two `CAA` records allow only Let's Encrypt (`0 issue "letsencrypt.org"`),
+  which GitHub Pages uses, and no wildcard certificates (`0 issuewild ";"`).
 - **Draft for now:** while addresses are missing the workflow deploys a draft build, so the
   missing links go to `#missing-…` and the pages carry `noindex` so search engines do not list
   them. Once every address in `config.json` exists, change the build step to
   `node site/build.mjs --publish`, which refuses to go online while one is missing.
-- **Before the real launch:** the texts approved and `email` set to an address that receives
-  mail.
+- **Before the real launch:** the texts approved.
