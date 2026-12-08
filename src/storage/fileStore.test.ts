@@ -103,6 +103,48 @@ test("if the rename removes both files (browser), the save fails and says so", a
   await expect(store.write("ftp", "210", isNumber)).rejects.toThrow("the disk failed");
 });
 
+test("a first save whose check fails after the text was written is still a save", async () => {
+  const disk = memoryDisk();
+  const store = fileStoreOn(disk);
+  const read = disk.read;
+  // Only the read that checks the temporary file fails.
+  disk.read = (name) => {
+    if (name !== "ftp.tmp" || !disk.files.has("ftp.tmp")) return read(name);
+    disk.read = read;
+    return failing();
+  };
+
+  await store.write("ftp", "210", isNumber);
+
+  expect([...disk.files.entries()]).toEqual([["ftp", "210"]]);
+});
+
+test("a later save whose check fails is a failed save, and the old text stays also after a restart", async () => {
+  const disk = memoryDisk({ ftp: "205" });
+  const store = fileStoreOn(disk);
+  const read = disk.read;
+  disk.read = (name) => {
+    if (name !== "ftp.tmp" || !disk.files.has("ftp.tmp")) return read(name);
+    disk.read = read;
+    return failing();
+  };
+
+  await expect(store.write("ftp", "210", isNumber)).rejects.toThrow("the disk failed");
+
+  expect(await fileStoreOn(disk).read("ftp", isNumber)).toBe("205");
+});
+
+test("if the disk fails and then cannot be read at all, the save is reported as failed", async () => {
+  const disk = memoryDisk({ ftp: "205" });
+  const store = fileStoreOn(disk);
+  disk.rename = () => {
+    disk.read = failing;
+    return failing();
+  };
+
+  await expect(store.write("ftp", "210", isNumber)).rejects.toThrow("the disk failed");
+});
+
 test("a retry after a failed save never overwrites the only whole text", async () => {
   // Android: the rename removed the old file and failed, and the disk kept failing,
   // so only the temporary file is left, with 210.
@@ -161,31 +203,86 @@ test("unusable files are kept aside under names of their own, never lost or over
   expect(asideTexts(disk.files).sort()).toEqual(["also bad", "bad", "worse"]);
 });
 
+type Operation = "read" | "write" | "rename" | "remove";
+const operations: Operation[] = ["read", "write", "rename", "remove"];
+
+/** Counts the disk operations, and makes the one numbered `failAt` fail. */
+function countingDisk(start: Record<string, string>, failAt = 0) {
+  const disk = memoryDisk(start);
+  const state = { calls: 0, failed: false };
+  for (const operation of operations) {
+    const real = disk[operation] as (...values: string[]) => Promise<unknown>;
+    (disk[operation] as unknown) = (...values: string[]) => {
+      state.calls += 1;
+      if (state.calls !== failAt) return real(...values);
+      state.failed = true;
+      return failing();
+    };
+  }
+  return { disk, state };
+}
+
 test("recovery copies before it removes: a failure at any step loses nothing", async () => {
-  // Every disk operation of a recovery fails in turn; then the recovery is run again.
-  const starts: Record<string, string>[] = [{ "ftp.tmp": "210" }, { ftp: "2x", "ftp.tmp": "210" }];
-  for (const start of starts) {
-    for (let failAt = 1; failAt <= 12; failAt += 1) {
-      const disk = memoryDisk(start);
+  const scenarios: { start: Record<string, string>; damaged: string[] }[] = [
+    { start: { "ftp.tmp": "210" }, damaged: [] },
+    { start: { ftp: "2x", "ftp.tmp": "210" }, damaged: ["2x"] },
+    { start: { ftp: "2x", "ftp.tmp": "21x" }, damaged: ["21x", "2x"] },
+  ];
+  for (const { start, damaged } of scenarios) {
+    const written = start["ftp.tmp"] ?? "";
+    const whole = isNumber(written) ? written : null;
+    // How many disk operations this recovery takes when nothing fails.
+    const dry = countingDisk(start);
+    await fileStoreOn(dry.disk).read("ftp", isNumber);
+    const steps = dry.state.calls;
+    expect(steps).toBeGreaterThanOrEqual(5);
+
+    for (let failAt = 1; failAt <= steps; failAt += 1) {
+      const step = `${JSON.stringify(start)}, failure at step ${failAt} of ${steps}`;
+      const { disk, state } = countingDisk(start, failAt);
       const store = fileStoreOn(disk);
-      const real = { write: disk.write, remove: disk.remove, rename: disk.rename };
-      let calls = 0;
-      const sometimes =
-        <Args extends unknown[]>(work: (...args: Args) => Promise<void>) =>
-        (...args: Args) => {
-          calls += 1;
-          return calls === failAt ? failing() : work(...args);
-        };
-      disk.write = sometimes(real.write);
-      disk.remove = sometimes(real.remove);
-      disk.rename = sometimes(real.rename);
 
-      await store.read("ftp", isNumber).catch(() => undefined);
-      Object.assign(disk, real);
+      await expect(store.read("ftp", isNumber), step).rejects.toThrow("the disk failed");
+      expect(state.failed, step).toBe(true);
 
-      expect(await store.read("ftp", isNumber), `failure at step ${failAt}`).toBe("210");
+      // The next read finishes the recovery: the whole text is the file, and each
+      // damaged text is kept, once. (A temporary file may be left beside a whole file;
+      // it is not needed, and the next save replaces it.)
+      expect(await store.read("ftp", isNumber), step).toBe(whole);
+      expect(disk.files.get("ftp") ?? null, step).toBe(whole);
+      expect(asideTexts(disk.files).sort(), step).toEqual(damaged);
     }
   }
+});
+
+test("a damaged file is kept once, however often removing it fails", async () => {
+  const disk = memoryDisk({ ftp: "bad" });
+  const store = fileStoreOn(disk);
+  const remove = disk.remove;
+  disk.remove = failing;
+
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    await expect(store.read("ftp", isNumber)).rejects.toThrow("the disk failed");
+  }
+  expect([...disk.files.values()].sort()).toEqual(["bad", "bad"]);
+
+  disk.remove = remove;
+  expect(await store.read("ftp", isNumber)).toBeNull();
+  expect([...disk.files.values()]).toEqual(["bad"]);
+  expect(asideTexts(disk.files)).toEqual(["bad"]);
+});
+
+test("two different damaged texts are both kept", async () => {
+  const disk = memoryDisk({ ftp: "bad" });
+  const store = fileStoreOn(disk);
+
+  expect(await store.read("ftp", isNumber)).toBeNull();
+  disk.files.set("ftp", "bad too");
+  expect(await store.read("ftp", isNumber)).toBeNull();
+  disk.files.set("ftp", "bad");
+  expect(await store.read("ftp", isNumber)).toBeNull();
+
+  expect(asideTexts(disk.files).sort()).toEqual(["bad", "bad too"]);
 });
 
 test("an unusable file is still on the disk if keeping it aside fails", async () => {

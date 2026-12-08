@@ -25,7 +25,10 @@ export interface FileStore {
 
 /** The few file operations the store is built on: the plugin on the phone, a fake in tests. */
 export interface Disk {
-  /** The text of a file; null only if the file is known not to exist. Rejects otherwise. */
+  /**
+   * The text of a file; null only if the plugin reports that the file does not exist.
+   * Rejects otherwise.
+   */
   read(name: string): Promise<string | null>;
   /** Creates the file or replaces its text. */
   write(name: string, text: string): Promise<void>;
@@ -40,6 +43,16 @@ export interface Disk {
 
 const temporary = (name: string) => `${name}.tmp`;
 
+/** Eight hexadecimal digits that stand for a text (FNV-1a), for file names. */
+function markOf(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
 export function fileStoreOn(disk: Disk): FileStore {
   /** Writes a text and checks that it arrived. */
   async function copyTo(name: string, text: string) {
@@ -47,10 +60,19 @@ export function fileStoreOn(disk: Disk): FileStore {
     if ((await disk.read(name)) !== text) throw new Error(`${name} was not written in full`);
   }
 
-  /** Copies a text the app cannot use to a name no file has, so it is kept and not read again. */
+  /**
+   * Copies a text the app cannot use to a name of its own, so it is kept and not read
+   * again. The name comes from the text: the same text is kept once, however often a
+   * later step fails and this one is repeated, and different texts get different names.
+   */
   async function keepAside(name: string, text: string) {
-    let aside = `${name}.unreadable-${Date.now()}`;
-    while ((await disk.read(aside)) !== null) aside += "x";
+    let aside = `${name}.unreadable-${markOf(text)}`;
+    for (;;) {
+      const kept = await disk.read(aside);
+      if (kept === text) return;
+      if (kept === null) break;
+      aside += "x";
+    }
     await copyTo(aside, text);
   }
 
@@ -85,12 +107,14 @@ export function fileStoreOn(disk: Disk): FileStore {
     // The temporary file may hold the only whole text (an earlier write that stopped
     // half-way): it is made the file before its name is used again.
     await settle(name, isValid);
-    await copyTo(temporary(name), text);
     try {
+      await copyTo(temporary(name), text);
       await disk.rename(temporary(name), name);
     } catch (error) {
-      // The rename can fail after it removed the old file, or after it put the new one in
+      // A step can fail after it did its work: the check of the temporary file after the
+      // text was written, the rename after it removed the old file or put the new one in
       // place. What is on the disk decides: if the file now holds the new text, it is saved.
+      // If that cannot be established either, the save is reported as failed.
       const now = await settle(name, isValid).catch(() => undefined);
       if (now !== text) throw error;
     }
@@ -112,7 +136,9 @@ export function fileStoreOn(disk: Disk): FileStore {
 
 /**
  * How the plugin says that a file does not exist: an error code on Android, a fixed
- * message in a browser. Any other error means the storage could not be read.
+ * message in a browser. Any other error means the storage could not be read. On Android
+ * the plugin asks the system whether the file exists, and the system can also say no for a
+ * folder it cannot reach; telling those apart needs native code.
  */
 function saysFileIsMissing(error: unknown): boolean {
   if (typeof error !== "object" || error === null) return false;

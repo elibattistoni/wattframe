@@ -26,7 +26,7 @@ test.each([
 
   expect(await loadProfile(store)).toEqual(emptyProfile);
   expect([...store.files.entries()]).toEqual([
-    [expect.stringMatching(/^profile\.json\.unreadable-\d+$/), text],
+    [expect.stringMatching(/^profile\.json\.unreadable-[0-9a-f]{8}$/), text],
   ]);
 });
 
