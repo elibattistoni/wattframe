@@ -81,9 +81,7 @@ for (const path of ["/", "/join/", "/privacy/", "/contact/"]) {
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto(path);
       // Links inside a sentence are exempt; "Get the app" is checked by tapping (below).
-      const links = page.locator(
-        "a:not(li a):not(.prose p a):not(.join__lead a):not(.topbar__get):visible",
-      );
+      const links = page.locator("a:not(li a):not(.inline-link):not(.topbar__get):visible");
       expect(await links.count()).toBeGreaterThan(0);
       for (const link of await links.all()) {
         const box = await link.boundingBox();
@@ -271,11 +269,11 @@ test.describe("build script", () => {
       "a@-example.com",
       "a@example-.com",
     ]) {
+      expect(() => run({ ...settings("closed-test"), email }), email).toThrow(/"email" must be/);
+    }
     expect(run({ ...settings("closed-test"), email: "a.b+c@sub.my-site.example" })).toMatch(
       /built/,
     );
-      expect(() => run({ ...settings("closed-test"), email }), email).toThrow(/"email" must be/);
-    }
     expect(() => run({ ...settings("closed-test"), email: "" }, "--publish")).toThrow(
       /no address yet for email/,
     );
