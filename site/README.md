@@ -18,9 +18,11 @@ Playwright):
 | `node site/build.mjs`                              | Draft build into `site/dist/`; missing addresses become `#missing-…` links |
 | `node site/build.mjs --serve 4310`                 | Draft build, then a preview at http://localhost:4310/                      |
 | `node site/build.mjs --publish`                    | Build for going online: refused while any address is missing               |
-| `npx playwright test -c site/playwright.config.ts` | Browser checks (port 4311)                                                 |
+| `npx playwright test -c site/playwright.config.ts` | Browser checks of both phases (ports 4311 and 4312)                        |
 
-The app uses ports 5173 and 4173; the site uses 4310 (preview) and 4311 (checks).
+The app uses ports 5173 and 4173; the site uses 4310 (preview), 4311 and 4312 (checks).
+`--config <file>` and `--out <folder>` build from another settings file into another folder (the
+checks use them).
 
 ## The download button: one setting
 
@@ -35,9 +37,11 @@ The app uses ports 5173 and 4173; the site uses 4310 (preview) and 4311 (checks)
   invitation, the app on Google Play).
 - `links`: the Privacy and Contact pages of the footer.
 
-Addresses are `https:` or `mailto:` links, or paths inside the site. An empty address is a page
-that does not exist yet: the draft build links it to `#missing-…` and says which are missing;
-`--publish` refuses to build.
+Addresses are `https:` or `mailto:` links, or paths inside the site without a leading `/` or `..`
+(e.g. `privacy/`), so the pages work in any folder. The build reads each one as a browser would and
+refuses anything else, including spaces and control characters. An empty address (or only spaces)
+is a page that does not exist yet: the draft build links it to `#missing-…` and says which are
+missing; `--publish` refuses to build and leaves the output folder as it was.
 
 ## Files
 
@@ -50,7 +54,8 @@ that does not exist yet: the draft build links it to `#missing-…` and says whi
 | `src/css/site.css`    | The page's styles                                                               |
 | `src/fonts/`          | Inter and Space Grotesk, Latin subset, with their licences (SIL OFL 1.1)        |
 | `src/img/`            | The Builder and Ride screens shown in the phone frames                          |
-| `tests/site.spec.ts`  | Browser checks                                                                  |
+| `tests/site.spec.ts`  | Browser checks, run once per phase                                              |
+| `tests/fixtures/`     | Sample settings for the checks, one per phase, with example.com addresses       |
 
 Placeholders in the pages: `{{url.<name>}}` for an address, `{{download.label}}` and
 `{{download.note}}` for the button, `{{root}}` for the path to the site root,
@@ -59,7 +64,9 @@ Placeholders in the pages: `{{url.<name>}}` for an address, `{{download.label}}`
 ## Rules
 
 - **Colours only from `src/css/tokens.css`**, as in the app. The build fails on a raw colour
-  anywhere else in `src/`; the exceptions are the browser's theme colour, transparent black for
+  anywhere else in `src/`: hex, colour functions and named colours, in CSS and in the colour and
+  style attributes of the HTML and SVG. It uses the app's `scripts/raw-colours.mjs` (read only), so
+  `.github/workflows/site.yml` also runs when that file changes; the exceptions are the browser's theme colour, transparent black for
   shadows, and `favicon.svg` (the logo, in the zone colours). Graphics use classes such as
   `f-z3` (fill) and `s-edge` (stroke). The phone frame uses `--color-bar` instead of the board's
   pure black.
@@ -81,6 +88,13 @@ The board draws only 390 and 1440 px. The breakpoints chosen during the build:
 - **1100 px and wider:** the desktop board. The hero fills the window below the top bar (at most
   764 px, as drawn), and the power number shrinks on short windows (between 96 and 260 px), so
   the workout profile stays on the first screen. Content is at most 1280 px wide.
+
+## The checks
+
+`tests/site.spec.ts` never reads `config.json`: the pages are built from `tests/fixtures/` into
+`tests/dist/` (ignored by git), one build per phase, so the checks keep passing whatever the real
+settings say. Phase-specific checks skip the other phase. The build-script checks run `build.mjs`
+in a temporary folder. The workflow also builds the real `config.json`.
 
 ## How the pictures were made
 
