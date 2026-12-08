@@ -9,8 +9,14 @@ Each file in `workouts/` holds:
 - `blocks`: the workout as it is stored. `power` is a share of the FTP (1 is the FTP),
   `seconds` a duration.
 - `expanded`: for one or more FTPs, the `steps` the workout gives: `start` and `duration`
-  in seconds, `watts` as a whole number (`power × ftp`, halves rounded up), `block` as the
-  index of the block the step comes from.
+  in seconds, `watts` as a whole number, `block` as the index of the block the step comes
+  from.
+
+**Rounding.** `watts` is the product `power × ftp` of two double-precision numbers, as the
+computer holds it, rounded to the nearest whole number, a half up: `Math.round(power * ftp)`
+in TypeScript, `(power * ftp).roundToInt()` in Kotlin. It is not the product worked out in
+decimals: 1.15 × 50 is 57.5 on paper, 57.49999999999999 in both languages, and gives 57 W
+(`workouts/rounding-as-computed.json`).
 
 `src/domain/workout.test.ts` checks every file here. A change to the format changes both
 sides in the same pull request.

@@ -38,6 +38,11 @@ export const DURATION_MIN = 30;
 export const DURATION_MAX = 3 * 60 * 60;
 export const DURATION_DEFAULT = 10 * 60;
 
+/**
+ * The target in whole watts: the product as the computer holds it, rounded, a half up.
+ * A product that is a half only on paper is not one here: 1.15 × 50 is held as
+ * 57.49999999999999 and gives 57 W. Kotlin's `(power * ftp).roundToInt()` gives the same.
+ */
 export function wattsOf(power: number, ftp: number): number {
   return Math.round(power * ftp);
 }
