@@ -1,8 +1,161 @@
-import { render, screen } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
 import { App } from "./App";
+import { leaveApp } from "./platform/systemBack";
 
-test("shows the app name as the page heading", () => {
+// Leaving the app does nothing in a browser, so the tests watch whether it was asked for.
+vi.mock("./platform/systemBack", async (original) => ({
+  ...(await original<typeof import("./platform/systemBack")>()),
+  leaveApp: vi.fn(),
+}));
+afterEach(() => vi.mocked(leaveApp).mockClear());
+
+function currentDestination() {
+  const nav = screen.getByRole("navigation", { name: "Main" });
+  return within(nav)
+    .getAllByRole("button")
+    .find((button) => button.getAttribute("aria-current") === "page")?.textContent;
+}
+
+function goTo(name: string) {
+  const nav = screen.getByRole("navigation", { name: "Main" });
+  fireEvent.click(within(nav).getByRole("button", { name }));
+}
+
+const pressBack = () => fireEvent.keyDown(window, { key: "Escape" });
+
+test("opens on the Planned workouts list, which is empty", () => {
   render(<App />);
-  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("WattFrame");
+
+  expect(currentDestination()).toBe("Workouts");
+  expect(screen.getByRole("tab", { name: "Planned 0" }).getAttribute("aria-selected")).toBe("true");
+  expect(screen.getByRole("heading", { name: "No planned workouts yet" })).toBeTruthy();
+});
+
+test("the bottom bar has the four destinations of the design, in order", () => {
+  render(<App />);
+
+  const nav = screen.getByRole("navigation", { name: "Main" });
+  expect(
+    within(nav)
+      .getAllByRole("button")
+      .map((button) => button.textContent),
+  ).toEqual(["Workouts", "Builder", "Ride", "Profile"]);
+});
+
+test("the bottom bar switches the view", () => {
+  render(<App />);
+
+  goTo("Profile");
+  expect(currentDestination()).toBe("Profile");
+  expect(screen.getByRole("heading", { level: 1, name: "Profile" })).toBeTruthy();
+
+  goTo("Builder");
+  expect(screen.getByRole("heading", { level: 1, name: "Builder" })).toBeTruthy();
+});
+
+test("the Completed tab shows its empty state, and Go to Ride opens Ride", () => {
+  render(<App />);
+
+  fireEvent.click(screen.getByRole("tab", { name: "Completed 0" }));
+  expect(screen.getByRole("heading", { name: "No completed rides yet" })).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Go to Ride" }));
+  expect(currentDestination()).toBe("Ride");
+});
+
+test("Open the Builder opens the Builder", () => {
+  render(<App />);
+
+  fireEvent.click(screen.getByRole("button", { name: "Open the Builder" }));
+  expect(currentDestination()).toBe("Builder");
+});
+
+test("arrow keys move between the two tabs", () => {
+  render(<App />);
+
+  fireEvent.keyDown(screen.getByRole("tab", { name: "Planned 0" }), { key: "ArrowRight" });
+  const completed = screen.getByRole("tab", { name: "Completed 0" });
+  expect(completed.getAttribute("aria-selected")).toBe("true");
+  expect(document.activeElement).toBe(completed);
+});
+
+test.each(["Builder", "Ride", "Profile"])("system back from %s goes to Workouts", (name) => {
+  render(<App />);
+  goTo(name);
+
+  pressBack();
+
+  expect(currentDestination()).toBe("Workouts");
+});
+
+test("system back keeps the Workouts tab that was open", () => {
+  render(<App />);
+  fireEvent.click(screen.getByRole("tab", { name: "Completed 0" }));
+  goTo("Profile");
+
+  pressBack();
+
+  expect(screen.getByRole("tab", { name: "Completed 0" }).getAttribute("aria-selected")).toBe(
+    "true",
+  );
+});
+
+test("system back on Workouts leaves the app, and only there", () => {
+  render(<App />);
+  goTo("Profile");
+  pressBack();
+  expect(leaveApp).not.toHaveBeenCalled();
+
+  pressBack();
+
+  expect(leaveApp).toHaveBeenCalledOnce();
+  expect(currentDestination()).toBe("Workouts");
+});
+
+test("each tab controls its own panel, and only the selected panel is shown", () => {
+  render(<App />);
+
+  const planned = screen.getByRole("tab", { name: "Planned 0" });
+  const completed = screen.getByRole("tab", { name: "Completed 0" });
+  const plannedPanel = screen.getByRole("tabpanel", { name: "Planned 0" });
+  expect(planned.getAttribute("aria-controls")).toBe(plannedPanel.id);
+  expect(
+    within(plannedPanel).getByRole("heading", { name: "No planned workouts yet" }),
+  ).toBeTruthy();
+  expect(screen.queryByRole("tabpanel", { name: "Completed 0" })).toBeNull();
+
+  fireEvent.click(completed);
+
+  const completedPanel = screen.getByRole("tabpanel", { name: "Completed 0" });
+  expect(completed.getAttribute("aria-controls")).toBe(completedPanel.id);
+  expect(completedPanel.id).not.toBe(plannedPanel.id);
+  expect(completedPanel.tabIndex).toBe(0);
+  expect(screen.queryByRole("tabpanel", { name: "Planned 0" })).toBeNull();
+});
+
+test("the focus is left alone at the start and when only the tab changes", () => {
+  render(<App />);
+  expect(document.activeElement).toBe(document.body);
+
+  const completed = screen.getByRole("tab", { name: "Completed 0" });
+  completed.focus();
+  fireEvent.click(completed);
+
+  expect(document.activeElement).toBe(completed);
+});
+
+test("after a change of view the focus is on the title of the new view", () => {
+  render(<App />);
+
+  const open = screen.getByRole("button", { name: "Open the Builder" });
+  open.focus();
+  fireEvent.click(open);
+  expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Builder" }));
+
+  pressBack();
+  expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Workouts" }));
+
+  goTo("Profile");
+  expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Profile" }));
 });

@@ -1,6 +1,8 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
-test("opens on a dark screen with the app name in the design's typeface", async ({
+const mainNav = (page: Page) => page.getByRole("navigation", { name: "Main" });
+
+test("opens on a dark screen in the design's typefaces, with nothing fetched from outside", async ({
   page,
   baseURL,
 }) => {
@@ -14,9 +16,9 @@ test("opens on a dark screen with the app name in the design's typeface", async 
 
   await page.goto("/");
 
-  const name = page.getByRole("heading", { level: 1, name: "WattFrame" });
-  await expect(name).toBeVisible();
-  await expect(name).toHaveCSS("font-family", /Space Grotesk/);
+  const title = page.getByRole("heading", { name: "No planned workouts yet" });
+  await expect(title).toBeVisible();
+  await expect(title).toHaveCSS("font-family", /Space Grotesk/);
   await expect(page.locator("body")).toHaveCSS("background-color", "rgb(15, 17, 20)");
 
   // The bundled fonts are really loaded. document.fonts.check() is not enough: it is also
@@ -27,7 +29,7 @@ test("opens on a dark screen with the app name in the design's typeface", async 
         (face) => `${face.family.replace(/["']/g, "")}: ${face.status}`,
       );
     return {
-      display: await faces('600 30px "Space Grotesk"', "WattFrame"),
+      display: await faces('600 20px "Space Grotesk"', "No planned workouts yet"),
       body: await faces('400 14px "Inter"', "Build a workout"),
     };
   });
@@ -38,10 +40,124 @@ test("opens on a dark screen with the app name in the design's typeface", async 
   expect(outside).toEqual([]);
 });
 
-test("fits a small phone without scrolling sideways", async ({ page }) => {
+test("the bottom bar switches between the four destinations", async ({ page }) => {
   await page.goto("/");
+  const nav = mainNav(page);
+
+  await expect(nav.getByRole("button")).toHaveText(["Workouts", "Builder", "Ride", "Profile"]);
+  await expect(nav.getByRole("button", { name: "Workouts" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+
+  await nav.getByRole("button", { name: "Ride" }).tap();
+  await expect(
+    page.getByRole("heading", { name: "Riding arrives in the next version" }),
+  ).toBeVisible();
+
+  await nav.getByRole("button", { name: "Profile" }).tap();
+  await expect(nav.getByRole("button", { name: "Profile" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+});
+
+test("the Planned and Completed tabs show their empty states", async ({ page }) => {
+  await page.goto("/");
+
+  await page.getByRole("tab", { name: "Completed" }).tap();
+  await expect(page.getByRole("heading", { name: "No completed rides yet" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Go to Ride" }).tap();
+  await expect(mainNav(page).getByRole("button", { name: "Ride" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+});
+
+test("Open the Builder opens the Builder, and back returns to Workouts", async ({ page }) => {
+  await page.goto("/");
+
+  await page.getByRole("button", { name: "Open the Builder" }).tap();
+  await expect(mainNav(page).getByRole("button", { name: "Builder" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+
+  // In a browser the Escape key stands in for Android's system back.
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("heading", { name: "No planned workouts yet" })).toBeVisible();
+});
+
+test("fits a small phone: no sideways scroll, bars in view, touch targets at least 44 px", async ({
+  page,
+}) => {
+  await page.goto("/");
+
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
   expect(overflow).toBe(0);
+
+  const viewport = page.viewportSize();
+  const nav = await mainNav(page).boundingBox();
+  expect(nav && viewport && Math.round(nav.y + nav.height)).toBe(viewport?.height);
+
+  for (const control of await page.getByRole("button").all()) {
+    const box = await control.boundingBox();
+    expect(box?.height).toBeGreaterThanOrEqual(44);
+  }
+});
+
+test("with the keyboard: the focus follows the view, and Tab stops on the panel's text", async ({
+  page,
+}) => {
+  await page.goto("/");
+
+  // From the selected tab, Tab goes to the panel (its text), then to its button.
+  await page.getByRole("tab", { name: "Planned" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("tabpanel", { name: "Planned" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Open the Builder" })).toBeFocused();
+
+  // The title that takes the focus is not visible, so the view shows the focus mark.
+  const view = page.getByRole("main");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { level: 1, name: "Builder" })).toBeFocused();
+  await expect(view).toHaveCSS("outline-style", "solid");
+
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("heading", { level: 1, name: "Workouts" })).toBeFocused();
+  await expect(view).toHaveCSS("outline-style", "solid");
+
+  // It clears when Tab moves to the next control.
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("tab", { name: "Planned" })).toBeFocused();
+  await expect(view).toHaveCSS("outline-style", "none");
+});
+
+test("a tap shows no focus mark on the view", async ({ page }) => {
+  await page.goto("/");
+
+  await mainNav(page).getByRole("button", { name: "Profile" }).tap();
+
+  await expect(page.getByRole("heading", { level: 1, name: "Profile" })).toBeFocused();
+  await expect(page.getByRole("main")).toHaveCSS("outline-style", "none");
+});
+
+test("keeps clear of a camera cutout or a bar at the side", async ({ page }) => {
+  await page.goto("/");
+  // What Capacitor sets on Android when something covers a side of the screen.
+  await page.evaluate(() => {
+    document.documentElement.style.setProperty("--safe-area-inset-left", "30px");
+    document.documentElement.style.setProperty("--safe-area-inset-right", "20px");
+  });
+
+  const width = page.viewportSize()?.width ?? 0;
+  const nav = await mainNav(page).boundingBox();
+  expect(nav?.x).toBe(30);
+  expect(nav && nav.x + nav.width).toBe(width - 20);
+  const brand = await page.getByText("WattFrame", { exact: true }).boundingBox();
+  expect(brand?.x).toBeGreaterThanOrEqual(30);
 });

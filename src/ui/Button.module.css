@@ -1,0 +1,10 @@
+.primary {
+  height: 50px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font: var(--text-label);
+  cursor: pointer;
+}

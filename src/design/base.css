@@ -5,6 +5,17 @@
   box-sizing: border-box;
 }
 
+:root {
+  /*
+   * Room taken by Android's status bar and navigation bar. Capacitor sets the
+   * --safe-area-inset-* variables (insetsHandling "css"); a browser uses env().
+   */
+  --inset-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --inset-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  --inset-left: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
+  --inset-right: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
+}
+
 html {
   color-scheme: dark;
   background: var(--color-bg);
@@ -59,4 +70,17 @@ input {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* For text that only a screen reader needs, such as a view's title when the design shows none. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

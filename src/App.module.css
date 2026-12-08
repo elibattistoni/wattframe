@@ -1,28 +1,27 @@
-.screen {
-  flex: 1;
+.shell {
+  /* Web views older than Chromium 108 do not know dvh and use the line above it. */
+  height: 100vh;
+  height: 100dvh;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  padding: var(--space-6) var(--gutter);
-  /* Keep clear of the status bar and the gesture bar. */
-  padding-top: max(var(--space-6), env(safe-area-inset-top));
-  padding-bottom: max(var(--space-6), env(safe-area-inset-bottom));
-  text-align: center;
+  /* Android draws the app behind its status bar, and beside a camera cutout or side bar. */
+  padding: var(--inset-top) var(--inset-right) 0 var(--inset-left);
 }
 
-.name {
-  font: var(--text-display);
-  letter-spacing: -0.015em;
+/* The view between the bars. It scrolls when it does not fit; the bars stay. */
+.view {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
 }
 
-.line {
-  font: var(--text-body);
-  color: var(--color-text-secondary);
-}
-
-.version {
-  font: var(--text-field);
-  color: var(--color-text-muted);
+/*
+ * After a change of view the focus is on the view's title, which only screen readers see.
+ * With a keyboard, the view itself shows the focus mark until Tab moves on.
+ */
+.view:has(h1:focus-visible) {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
 }
