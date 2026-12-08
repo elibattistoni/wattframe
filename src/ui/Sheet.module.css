@@ -62,8 +62,41 @@
   background: var(--color-border-bright);
 }
 
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.titles {
+  min-width: 0;
+}
+
 .title {
   font: var(--text-title);
+}
+
+.close {
+  flex: none;
+  width: var(--touch-min);
+  height: var(--touch-min);
+  /* The cross lines up with the sheet's edge, as on the design. */
+  margin-right: -12px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.close:disabled {
+  color: var(--color-text-muted);
+  cursor: default;
 }
 
 .subtitle {

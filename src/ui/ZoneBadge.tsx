@@ -24,3 +24,12 @@ export function ZoneName({ zone }: { zone: Zone }) {
     </span>
   );
 }
+
+/** "Z3" on the zone's colour, for tiles and chips. */
+export function ZoneFill({ zone }: { zone: Zone }) {
+  return (
+    <span className={styles.fill} data-zone={zone.id}>
+      Z{zone.id}
+    </span>
+  );
+}

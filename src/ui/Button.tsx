@@ -31,6 +31,20 @@ export function SecondaryButton({ children, onClick, type = "button", disabled }
   );
 }
 
+/** The action that removes something, in a sheet that asks first. */
+export function DangerButton({ children, onClick, type = "button", disabled }: ButtonProps) {
+  return (
+    <button
+      type={type}
+      className={`${styles.button} ${styles.danger}`}
+      onClick={onClick}
+      disabled={disabled}
+    >
+      {children}
+    </button>
+  );
+}
+
 /** A small action next to a value, such as "Edit FTP". It looks 32 px tall and is 44 px to tap. */
 export function SmallButton({ children, onClick }: ButtonProps) {
   return (
