@@ -11,21 +11,32 @@ import { Capacitor } from "@capacitor/core";
  */
 export type BackHandler = () => boolean;
 
-const handlers: BackHandler[] = [];
+interface Registration {
+  handler: BackHandler;
+  active: boolean;
+}
+
+const registrations: Registration[] = [];
 
 /** Adds a handler on top of the others. Returns the function that removes it. */
 export function addBackHandler(handler: BackHandler): () => void {
-  handlers.push(handler);
+  // Each call is its own registration, so removing one never removes another,
+  // not even when the same function was added twice.
+  const registration: Registration = { handler, active: true };
+  registrations.push(registration);
   return () => {
-    const index = handlers.lastIndexOf(handler);
-    if (index !== -1) handlers.splice(index, 1);
+    if (!registration.active) return;
+    registration.active = false;
+    registrations.splice(registrations.indexOf(registration), 1);
   };
 }
 
 /** Asks the handlers, newest first. Returns true if one of them handled the event. */
 export function dispatchBack(): boolean {
-  for (let index = handlers.length - 1; index >= 0; index -= 1) {
-    if (handlers[index]?.()) return true;
+  // A copy: a handler may add or remove handlers while it runs.
+  // One removed meanwhile is skipped; each one is asked at most once.
+  for (const registration of [...registrations].reverse()) {
+    if (registration.active && registration.handler()) return true;
   }
   return false;
 }
@@ -37,10 +48,14 @@ export function dispatchBack(): boolean {
  */
 export function listenToSystemBack(): () => void {
   if (Capacitor.isNativePlatform()) {
+    // Removing the listener takes a moment (it crosses to the native side),
+    // so it is switched off here first: an event in between is not handled twice.
+    let listening = true;
     const listener = CapacitorApp.addListener("backButton", () => {
-      dispatchBack();
+      if (listening) dispatchBack();
     });
     return () => {
+      listening = false;
       void listener.then((handle) => handle.remove());
     };
   }
