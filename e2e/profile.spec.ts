@@ -13,7 +13,7 @@ const field = (page: Page) => page.getByRole("textbox", { name: "FTP in watts" }
 /** Waits until the sheet has finished sliding in, so its position can be used. */
 const atRest = (sheet: Locator) =>
   sheet.evaluate((element) =>
-    Promise.all(element.getAnimations().map((animation) => animation.finished)),
+    Promise.all(element.getAnimations({ subtree: true }).map((animation) => animation.finished)),
   );
 
 test("sets the FTP, shows the zones, and keeps both after the app is restarted", async ({
@@ -103,15 +103,36 @@ test("the sheet fits a small phone: everything in view, the view behind switched
   await atRest(sheet);
 
   const viewport = page.viewportSize();
-  const box = await sheet.boundingBox();
+  // The dialog covers the screen; the sheet is the panel at its bottom.
+  const panel = sheet.locator("section");
+  const box = await panel.boundingBox();
   if (!box || !viewport) throw new Error("no sheet");
   expect(Math.round(box.y + box.height)).toBe(viewport.height);
   expect(box.y).toBeGreaterThanOrEqual(viewport.height * 0.1);
   // Nothing inside the sheet needs scrolling.
-  expect(await sheet.evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(0);
+  expect(await panel.evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(0);
 
   for (const control of await sheet.getByRole("button").all()) {
     expect((await control.boundingBox())?.height).toBeGreaterThanOrEqual(44);
   }
-  await expect(page.locator("#root")).toHaveAttribute("inert", "");
+
+  // The view behind the sheet cannot be used: a tap on its button changes nothing, and Tab
+  // from the last control of the sheet does not reach it.
+  await sheet.getByRole("button", { name: "Save 205 W" }).focus();
+  await page.keyboard.press("Tab");
+  const outside = await page.evaluate(() => {
+    const dialog = document.querySelector("dialog");
+    const focused = document.activeElement;
+    return focused !== null && focused !== document.body && !dialog?.contains(focused);
+  });
+  expect(outside).toBe(false);
+  expect(
+    await page.evaluate(() => {
+      const behind = [...document.querySelectorAll("button")].find(
+        (button) => button.textContent === "Set FTP",
+      );
+      behind?.focus();
+      return document.activeElement === behind;
+    }),
+  ).toBe(false);
 });
