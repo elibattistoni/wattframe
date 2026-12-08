@@ -1,0 +1,110 @@
+package org.wattframe.engine
+
+import org.wattframe.engine.sim.SimulatedHeartRate
+import org.wattframe.engine.sim.SimulatedTrainer
+
+/**
+ * Time that moves only when a test says so. It is both the clock and the scheduler, so a
+ * test decides exactly what runs when, including the case where nothing runs at all.
+ */
+class VirtualTime(start: Long = 50_000L) : Clock, Scheduler {
+    private class Task(val due: Long, val seq: Long, val run: () -> Unit)
+
+    private var now = start
+    private val wallOffset = 1_796_760_000_000L - start
+    private val tasks = ArrayList<Task>()
+    private var seq = 0L
+
+    override fun monoMs(): Long = now
+
+    override fun wallMs(): Long = now + wallOffset
+
+    override fun schedule(delayMs: Long, task: () -> Unit): Cancellable {
+        val t = Task(now + delayMs.coerceAtLeast(0L), seq++, task)
+        tasks.add(t)
+        return Cancellable { tasks.remove(t) }
+    }
+
+    /** Time passes, and everything that falls due runs on time, in order. */
+    fun advance(ms: Long) {
+        val end = now + ms
+        while (true) {
+            val next = tasks.filter { it.due <= end }.minWithOrNull(compareBy({ it.due }, { it.seq })) ?: break
+            tasks.remove(next)
+            if (next.due > now) now = next.due
+            next.run()
+        }
+        now = end
+    }
+
+    /**
+     * Time passes and nothing runs, as when Android stops the process. What fell due in the
+     * meantime runs late, at the next [advance] or [runDue].
+     */
+    fun freeze(ms: Long) {
+        now += ms
+    }
+
+    fun runDue() = advance(0)
+}
+
+/** A recording kept in memory. */
+class MemoryLog : RideLog {
+    val rows = ArrayList<Row>()
+    val events = ArrayList<RideEvent>()
+    var closed: EndReason? = null
+
+    /** Slots whose row cannot be written, as when the disk is full. */
+    var failingSlots: LongRange = LongRange.EMPTY
+
+    override fun row(row: Row) {
+        if (row.slot in failingSlots) throw IllegalStateException("disk full")
+        rows.add(row)
+    }
+
+    override fun event(event: RideEvent) {
+        events.add(event)
+    }
+
+    override fun close(reason: EndReason) {
+        closed = reason
+    }
+
+    fun eventsOf(type: String): List<RideEvent> = events.filter { it.type == type }
+}
+
+/** An engine wired to a simulated trainer and heart rate monitor, both connected. */
+class Bench(ftpW: Int = 200) {
+    val time = VirtualTime()
+    val trainer = SimulatedTrainer(time, time)
+    val heartRate = SimulatedHeartRate(time, time, trainer, ftpW)
+    val engine = SessionEngine(time, time, trainer, heartRate)
+    val log = MemoryLog()
+    val ended = ArrayList<RideResult>()
+    var updates = 0
+
+    init {
+        engine.listener = object : SessionEngine.Listener {
+            override fun onUpdate() {
+                updates++
+            }
+
+            override fun onRideEnded(result: RideResult) {
+                ended.add(result)
+            }
+        }
+        trainer.connect()
+        heartRate.connect()
+    }
+
+    fun startPlan(vararg steps: Step): StartResult =
+        engine.start(RideSetup(RideMode.PLAN, steps.toList()), log)
+
+    fun startFree(first: Step): StartResult =
+        engine.start(RideSetup(RideMode.FREE, listOf(first)), log)
+
+    val snap: Snapshot
+        get() = engine.snapshot()
+}
+
+fun steady(seconds: Int, watts: Int, tag: String = ""): Step = Step(seconds * 1000L, watts, watts, tag)
