@@ -110,15 +110,28 @@ Rules the engine keeps. Each one has a test named after it:
   that comes back does not continue the ride, and Resume does nothing until it is back.
 - **A late wake never replays targets.** The engine sends only the target that is due now. A
   wake that is more than 3 s late counts as a gap, and that time is not ridden.
-- **One command at a time.** A target without an answer after 3 s is sent once more. A trainer
-  that answers "not permitted" is asked for control and gets the target again, once. A refused
-  target is not repeated; the next different one is sent. "Applied" is only what the trainer
-  confirmed.
+- **One command at a time.** A trainer's answer does not say which command it answers, so
+  the next target is sent only after the last one was answered, or after 3 s without an
+  answer. That also holds for a command given up by a pause, a hold or the end of a ride:
+  its late answer changes nothing and cannot be taken for the answer to a newer one.
+- **Every target is sent from one place**, after the gap rule was checked and only if it is
+  still the target that is due. A target without an answer after 3 s is sent once more, and
+  a trainer that answers "not permitted" is asked for control and gets the target again,
+  once: both go through that same place, so a retry is never sent after a gap or for a
+  target the workout has moved past. A refused target is not repeated; the next different
+  one is sent. "Applied" is only what the trainer confirmed.
+- **Silence is judged before the packet that ends it.** A packet that arrives after more
+  than 5 s of silence does not undo the gap; what it measured is shown all the same.
 - **No invented values.** Power, cadence and heart rate older than 3 s are missing. Seconds
-  without a row are counted and stay missing; they are never filled in afterwards.
+  without a row are counted, also when the ride ends, and stay missing; they are never
+  filled in afterwards.
 - **A lost heart rate monitor changes nothing** but the heart rate, which is missing until it
   is back.
-- **A row that cannot be written is counted, and the ride goes on.**
+- **A row or an event that cannot be written is counted, and the ride goes on.**
+- **The listener is called last.** The engine finishes what it is doing (state, row, next
+  timer) and then tells the listener, once, and never from inside another call to the
+  listener. So the code that listens may call back into the engine, for example pause or
+  end a ride and start the next one.
 
 Decisions:
 
