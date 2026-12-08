@@ -30,29 +30,35 @@ class SimulatedHeartRate(
     private var bpm = REST_BPM
     private var lastTickMono = 0L
     private var ticker: Cancellable? = null
+    private var connection = 0
 
     fun connect() {
         if (state == LinkState.READY) return
+        val mine = ++connection
         state = LinkState.READY
         lastTickMono = clock.monoMs()
-        listener?.onLinkState(state)
-        scheduleTick()
+        // Before the listener hears of it: the listener may disconnect again at once.
+        scheduleTick(mine)
+        listener?.onLinkState(LinkState.READY)
     }
 
     fun disconnect() {
         if (state != LinkState.READY) return
+        connection++
         ticker?.cancel()
         ticker = null
         state = LinkState.RECONNECTING
-        listener?.onLinkState(state)
+        listener?.onLinkState(LinkState.RECONNECTING)
     }
 
-    private fun scheduleTick() {
+    /** One packet timer per connection: it stops by itself once [owner] is not the connection. */
+    private fun scheduleTick(owner: Int) {
         ticker = scheduler.schedule(PACKET_MS) {
-            ticker = null
-            if (state == LinkState.READY) {
+            if (owner == connection) {
+                ticker = null
                 tick()
-                scheduleTick()
+                // The listener may have dropped the connection, or made a new one, meanwhile.
+                if (owner == connection) scheduleTick(owner)
             }
         }
     }

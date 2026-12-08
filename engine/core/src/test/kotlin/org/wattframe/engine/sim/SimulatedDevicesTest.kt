@@ -142,4 +142,71 @@ class SimulatedDevicesTest {
         time.advance(10_000)
         assertEquals(count, beats.size)
     }
+
+    @Test
+    fun `a trainer reconnected from inside a packet still sends one packet a second`() {
+        val time = VirtualTime()
+        val trainer = SimulatedTrainer(time, time)
+        var packets = 0
+        trainer.listener = object : TrainerListener {
+            override fun onLinkState(state: LinkState) = Unit
+
+            override fun onData(data: TrainerData) {
+                packets++
+                if (packets == 1) {
+                    trainer.disconnect()
+                    trainer.reconnect()
+                }
+            }
+
+            override fun onTargetResponse(result: ControlResult) = Unit
+        }
+        trainer.connect()
+        time.advance(5_000)
+        assertEquals(5, packets)
+    }
+
+    @Test
+    fun `a trainer disconnected from inside the news of its connection sends nothing`() {
+        val time = VirtualTime()
+        val trainer = SimulatedTrainer(time, time)
+        var packets = 0
+        trainer.listener = object : TrainerListener {
+            override fun onLinkState(state: LinkState) {
+                if (state == LinkState.READY) trainer.disconnect()
+            }
+
+            override fun onData(data: TrainerData) {
+                packets++
+            }
+
+            override fun onTargetResponse(result: ControlResult) = Unit
+        }
+        trainer.connect()
+        time.advance(5_000)
+        assertEquals(0, packets)
+        assertEquals(LinkState.RECONNECTING, trainer.state)
+    }
+
+    @Test
+    fun `a heart rate monitor reconnected from inside a beat still sends one beat a second`() {
+        val time = VirtualTime()
+        val (trainer, _) = trainer(time)
+        val heartRate = SimulatedHeartRate(time, time, trainer, ftpW = 200)
+        var beats = 0
+        heartRate.listener = object : HeartRateListener {
+            override fun onLinkState(state: LinkState) = Unit
+
+            override fun onHeartRate(bpm: Int) {
+                beats++
+                if (beats == 1) {
+                    heartRate.disconnect()
+                    heartRate.connect()
+                }
+            }
+        }
+        heartRate.connect()
+        time.advance(5_000)
+        assertEquals(5, beats)
+    }
 }

@@ -67,11 +67,12 @@ class SimulatedTrainer(
 
     fun connect() {
         if (state == LinkState.READY) return
-        connection++
+        val mine = ++connection
         state = LinkState.READY
         lastTickMono = clock.monoMs()
-        listener?.onLinkState(state)
-        scheduleTick()
+        // Before the listener hears of it: the listener may disconnect again at once.
+        scheduleTick(mine)
+        listener?.onLinkState(LinkState.READY)
     }
 
     /** The connection drops, as when the trainer is unplugged. */
@@ -127,12 +128,14 @@ class SimulatedTrainer(
         targetW = null
     }
 
-    private fun scheduleTick() {
+    /** One packet timer per connection: it stops by itself once [owner] is not the connection. */
+    private fun scheduleTick(owner: Int) {
         ticker = scheduler.schedule(PACKET_MS) {
-            ticker = null
-            if (state == LinkState.READY) {
+            if (owner == connection) {
+                ticker = null
                 tick()
-                scheduleTick()
+                // The listener may have dropped the connection, or made a new one, meanwhile.
+                if (owner == connection) scheduleTick(owner)
             }
         }
     }
