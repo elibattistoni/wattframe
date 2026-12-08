@@ -1,12 +1,45 @@
-# Session engine (from R0.2)
+# Session engine
 
-This folder is reserved for the native session engine. It has no code yet.
+The native part of WattFrame that runs a ride. The design and its reasons are in
+[docs/architecture.md](../docs/architecture.md).
 
-- `engine/core/` will be a plain Kotlin module with no Android library on its classpath,
-  so the compiler itself refuses Android code in the core. It holds the session logic:
-  the two clocks, the workout steps, the hold and resume rules, and the recording.
-  The clock and the trainer link are passed in from outside.
-- `engine/android/` will be the Capacitor plugin around the core: the foreground service,
-  Bluetooth, the notification, and the bridge to the interface.
+| Folder            | What it holds                                                        | State          |
+| ----------------- | -------------------------------------------------------------------- | -------------- |
+| `engine/core/`    | The session logic in plain Kotlin, and a simulated trainer           | Built (R0.2)   |
+| `engine/android/` | The Capacitor plugin around the core: the bridge to the interface    | Planned (R0.2) |
+|                   | Bluetooth, the foreground service and the notification, in that part | Planned (R0.3) |
 
-The design is described in [docs/architecture.md](../docs/architecture.md).
+## Running the tests
+
+```sh
+npm run engine:test
+npm run engine:test -- --tests '*SessionEngineTest'   # one class
+```
+
+They run on the computer in about a second: no phone, no emulator, no Android SDK and no npm
+packages. Only a JDK 21 is needed (`brew install openjdk@21`). The report is at
+`engine/core/build/reports/tests/test/index.html`.
+
+## How it is built
+
+`engine/` is a Gradle build of its own (`engine/settings.gradle`), run with the Gradle wrapper
+of the Android project. `engine/core` has no Android library on its classpath, so the compiler
+itself refuses Android code there.
+
+The core knows nothing about real time or Bluetooth. Four things are passed in:
+
+- `Clock` and `Scheduler`: the time, and "run this later". In the tests time moves only when
+  the test says so (`VirtualTime`), so an hour of riding takes milliseconds and a stopped
+  process can be reproduced exactly.
+- `TrainerLink` and `HeartRateLink`: the devices. `sim/SimulatedTrainer` and
+  `sim/SimulatedHeartRate` implement them in memory; the Bluetooth ones come in R0.3.
+
+`SessionEngine` runs one ride at a time and hands every recorded second to a `RideLog`. The
+tests keep that in memory; the writer of the files on the phone is the next step.
+
+## Rules for code in `engine/core`
+
+- No Android import, no threads, no `Thread.sleep`, no `System.currentTimeMillis()`: time comes
+  from `Clock`, later work goes through `Scheduler`. Everything runs on the one engine thread.
+- A missing value is `null`, never 0. Zero is a measured value.
+- Every rule of a ride gets a test named as the rule, in plain words.
