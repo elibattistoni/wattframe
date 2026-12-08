@@ -64,7 +64,7 @@ class SessionEngine(
         var abandoned = false
     }
 
-    private class Ride(val mode: RideMode, val log: RideLog, val t0Mono: Long) {
+    private class Ride(val mode: RideMode, val log: RideLog, var t0Mono: Long) {
         val steps = ArrayList<Step>()
 
         /** Where each step begins on the workout clock. */
@@ -182,6 +182,12 @@ class SessionEngine(
         event(r, Events.SESSION_START, "mode=${r.mode} steps=${r.steps.size} total_ms=${r.totalMs}")
         for (index in r.steps.indices) logStep(r, index)
         event(r, Events.STEP, "index=0 tag=${r.steps[0].tag}")
+        // The clocks start once the start records are written: the time that took (a long
+        // plan on a slow disk) is neither ridden nor a gap.
+        val now = clock.monoMs()
+        r.t0Mono = now
+        r.lastPumpMono = now
+        r.dataGraceFromMono = now
         pump()
         StartResult.STARTED
     }

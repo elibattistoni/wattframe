@@ -819,6 +819,25 @@ class SessionEngineTest {
         assertEquals(RideState.RUNNING, b.snap.state)
     }
 
+    @Test
+    fun `the time the start records take is not ridden`() {
+        val b = Bench()
+        // Each step takes 400 ms to write: ten of them take longer than a stall.
+        val slow = object : RideLog by b.log {
+            override fun step(index: Int, startMs: Long, step: Step) {
+                b.time.freeze(400)
+                b.log.step(index, startMs, step)
+            }
+        }
+        val steps = listOf(steady(1, 111)) + List(9) { steady(60, 200) }
+        assertEquals(StartResult.STARTED, b.engine.start(RideSetup(RideMode.PLAN, steps), slow))
+
+        assertEquals(RideState.RUNNING, b.snap.state)
+        assertEquals(0L, b.snap.workoutMs)
+        assertEquals(0, b.snap.stepIndex)
+        assertEquals(listOf(111), b.trainer.targetsReceived.take(1))
+    }
+
     // ---------------------------------------------------- review round 2
 
     @Test
