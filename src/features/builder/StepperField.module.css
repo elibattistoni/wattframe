@@ -1,0 +1,41 @@
+.stepper {
+  flex: none;
+  display: grid;
+  grid-template-columns: var(--touch-min) 84px var(--touch-min);
+  gap: 6px;
+  align-items: center;
+}
+
+.step {
+  width: var(--touch-min);
+  height: var(--touch-min);
+  padding: 0;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-button);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 20px;
+  cursor: pointer;
+}
+
+.step:disabled {
+  border-color: var(--color-border);
+  color: var(--color-text-muted);
+  cursor: default;
+}
+
+.value {
+  width: 84px;
+  height: var(--touch-min);
+  padding: 0;
+  border: 1px solid var(--color-border-bright);
+  border-radius: var(--radius-control);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}

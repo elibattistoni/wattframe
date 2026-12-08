@@ -1,0 +1,26 @@
+{
+  "description": "Targets that fall on half a watt are rounded up: 0.5 of 205 W is 102.5 W, so 103 W. The lowest and the highest target are 0 and 1.5.",
+  "blocks": [
+    { "type": "steady", "power": 0.5, "seconds": 30 },
+    { "type": "steady", "power": 0, "seconds": 60 },
+    { "type": "steady", "power": 1.5, "seconds": 10800 }
+  ],
+  "expanded": [
+    {
+      "ftp": 205,
+      "steps": [
+        { "start": 0, "duration": 30, "watts": 103, "block": 0 },
+        { "start": 30, "duration": 60, "watts": 0, "block": 1 },
+        { "start": 90, "duration": 10800, "watts": 308, "block": 2 }
+      ]
+    },
+    {
+      "ftp": 163,
+      "steps": [
+        { "start": 0, "duration": 30, "watts": 82, "block": 0 },
+        { "start": 30, "duration": 60, "watts": 0, "block": 1 },
+        { "start": 90, "duration": 10800, "watts": 245, "block": 2 }
+      ]
+    }
+  ]
+}

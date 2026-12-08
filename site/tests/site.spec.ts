@@ -48,7 +48,7 @@ test.describe("first screen", () => {
 });
 
 // The Join the test page exists only during the closed test; after the release /join/ redirects.
-for (const path of ["/", "/join/"]) {
+for (const path of ["/", "/join/", "/privacy/", "/contact/"]) {
   test.describe(path, () => {
     test.beforeEach(() => {
       test.skip(path === "/join/" && phase() === "release", "redirects after the release");
@@ -81,7 +81,7 @@ for (const path of ["/", "/join/"]) {
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto(path);
       // Links inside a sentence are exempt; "Get the app" is checked by tapping (below).
-      const links = page.locator("a:not(li a):not(.topbar__get):visible");
+      const links = page.locator("a:not(li a):not(.inline-link):not(.topbar__get):visible");
       expect(await links.count()).toBeGreaterThan(0);
       for (const link of await links.all()) {
         const box = await link.boundingBox();
@@ -151,6 +151,21 @@ test("release: the Android button opens Google Play and /join/ goes home", async
   await page.goto("/join/");
   await expect(page).toHaveURL(new URL("/", page.url()).href);
   await expect(page.locator("h1")).toHaveText("Nothing on screen but the ride.");
+});
+
+test("the footer opens the Privacy and Contact pages, which show the address", async ({ page }) => {
+  for (const [link, title] of [
+    ["Privacy", "Privacy policy"],
+    ["Contact", "Contact"],
+  ]) {
+    await page.goto("/");
+    await page.getByRole("contentinfo").getByRole("link", { name: link }).click();
+    await expect(page.locator("h1")).toHaveText(title);
+    await expect(page.getByRole("link", { name: "hello@example.com" })).toHaveAttribute(
+      "href",
+      "mailto:hello@example.com",
+    );
+  }
 });
 
 test("iPhone and iPad are text, not a link or a button", async ({ page }) => {
@@ -223,20 +238,45 @@ test.describe("build script", () => {
   });
 
   test("a draft build asks search engines not to list it; a complete build does not", () => {
-    const pages = ["index.html", join("join", "index.html")];
+    const pages = [
+      "index.html",
+      join("join", "index.html"),
+      join("privacy", "index.html"),
+      join("contact", "index.html"),
+    ];
     const robots = () =>
       pages.map((page) =>
         readFileSync(join(folder, "out", page), "utf8").includes('name="robots"'),
       );
     run(withAddress("group", ""));
-    expect(robots()).toEqual([true, true]);
+    expect(robots()).toEqual([true, true, true, true]);
     run(settings("closed-test"));
-    expect(robots()).toEqual([false, false]);
+    expect(robots()).toEqual([false, false, false, false]);
   });
 
   test("publishing works once every address is set", () => {
     expect(run(settings("closed-test"), "--publish")).toMatch(/built/);
     expect(run(settings("release"), "--publish")).toMatch(/built/);
+  });
+
+  test("the contact email must be a plain address, and publishing needs it", () => {
+    for (const email of [
+      "mailto:a@example.com",
+      "a@example.com?subject=hi",
+      "a b@example.com",
+      "a..b@example.com",
+      ".a@example.com",
+      "a@-example.com",
+      "a@example-.com",
+    ]) {
+      expect(() => run({ ...settings("closed-test"), email }), email).toThrow(/"email" must be/);
+    }
+    expect(run({ ...settings("closed-test"), email: "a.b+c@sub.my-site.example" })).toMatch(
+      /built/,
+    );
+    expect(() => run({ ...settings("closed-test"), email: "" }, "--publish")).toThrow(
+      /no address yet for email/,
+    );
   });
 
   test("addresses other than https:, mailto: or a path inside the site are refused", () => {

@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import { addBackHandler } from "../platform/systemBack";
+import { CloseIcon } from "./icons";
 import styles from "./Sheet.module.css";
 
 /** How far down the sheet must be dragged to close it. */
@@ -16,6 +17,8 @@ interface SheetProps {
   onClose: () => void;
   /** While true (a save is running) the sheet cannot be dismissed. */
   busy?: boolean;
+  /** Shows a Close button beside the title, for a sheet that has no Cancel of its own. */
+  closeButton?: boolean;
   /**
    * What gets the focus when the sheet opens. Without it the sheet itself does, so the
    * keyboard stays closed. A sheet with one text field passes the field: the rider
@@ -35,6 +38,7 @@ export function Sheet({
   subtitle,
   onClose,
   busy = false,
+  closeButton = false,
   initialFocus,
   children,
 }: SheetProps) {
@@ -91,6 +95,8 @@ export function Sheet({
 
   function onPointerDown(event: React.PointerEvent<HTMLDivElement>) {
     if (drag.current) return;
+    // The Close button sits in the part that can be dragged; a press on it is not a drag.
+    if (event.target instanceof Element && event.target.closest("button")) return;
     drag.current = { pointer: event.pointerId, startY: event.clientY };
     // Keeps the drag when the finger leaves the handle. jsdom, used in tests, has no capture.
     event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -150,10 +156,25 @@ export function Sheet({
           onPointerCancel={onPointerCancel}
         >
           <div className={styles.handle} aria-hidden="true" />
-          <h2 id={titleId} className={styles.title}>
-            {title}
-          </h2>
-          {subtitle ? <p className={styles.subtitle}>{subtitle}</p> : null}
+          <div className={styles.head}>
+            <div className={styles.titles}>
+              <h2 id={titleId} className={styles.title}>
+                {title}
+              </h2>
+              {subtitle ? <p className={styles.subtitle}>{subtitle}</p> : null}
+            </div>
+            {closeButton ? (
+              <button
+                type="button"
+                className={styles.close}
+                aria-label="Close"
+                onClick={dismiss}
+                disabled={busy}
+              >
+                <CloseIcon size={20} />
+              </button>
+            ) : null}
+          </div>
         </div>
         {children}
       </section>

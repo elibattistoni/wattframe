@@ -1,0 +1,79 @@
+import { totalSeconds, type Block } from "../../domain/workout";
+import { ZONES, type ZoneId } from "../../domain/zones";
+
+/**
+ * The geometry of the workout graph, in the units of the design board: a drawing 358 wide
+ * and 198 tall, with the plot between x 34 and 322 and between y 8 and 176 (0 W).
+ */
+export const GRAPH = { width: 358, height: 198, left: 34, right: 322, top: 8, base: 176 } as const;
+
+/** How tall the FTP is: the board draws the FTP line at y 48.4. */
+const FTP_HEIGHT = 127.6;
+/** The empty slot is at least this tall, so it stays easy to tap (44 px on a 360 px screen). */
+const SLOT_MIN_HEIGHT = 46;
+const SLOT_WIDTH = 40;
+/** A block is never thinner or lower than this, so a short block or 0 W can still be seen. */
+const BLOCK_MIN = 2;
+
+export interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** The y of a power given as a share of the FTP. Anything above the plot stops at its top. */
+export function yOfPower(power: number): number {
+  return Math.max(GRAPH.top, GRAPH.base - power * FTP_HEIGHT);
+}
+
+/** The band of each zone behind the blocks: from the top of the zone below it to its own top. */
+export function zoneBands(): { zone: ZoneId; y: number; height: number }[] {
+  const tops = ZONES.map((zone) => (zone.upTo === null ? GRAPH.top : yOfPower(zone.upTo / 100)));
+  return ZONES.map((zone, index) => {
+    const y = tops[index] as number;
+    return { zone: zone.id, y, height: (tops[index - 1] ?? GRAPH.base) - y };
+  });
+}
+
+/** The minutes the time axis shows: 60, or the next half hour that holds the workout. */
+export function axisMinutes(seconds: number): number {
+  return seconds <= 3600 ? 60 : Math.ceil(seconds / 1800) * 30;
+}
+
+export function xOfSeconds(seconds: number, axis: number): number {
+  return GRAPH.left + (seconds / (axis * 60)) * (GRAPH.right - GRAPH.left);
+}
+
+/** Seven marks from 0 to the end of the axis. */
+export function axisTicks(axis: number): { x: number; minutes: number }[] {
+  return Array.from({ length: 7 }, (_, index) => {
+    const minutes = (axis / 6) * index;
+    return { x: xOfSeconds(minutes * 60, axis), minutes };
+  });
+}
+
+/** Where each block is drawn: as wide as its time, as tall as its power. */
+export function blockBoxes(blocks: readonly Block[], axis: number): Box[] {
+  let start = 0;
+  return blocks.map((block) => {
+    const x = xOfSeconds(start, axis);
+    start += block.seconds;
+    // One unit less than its time, so two blocks of one zone do not run together.
+    const width = Math.max(BLOCK_MIN, xOfSeconds(start, axis) - x - 1);
+    const y = Math.min(yOfPower(block.power), GRAPH.base - BLOCK_MIN);
+    return { x, y, width, height: GRAPH.base - y };
+  });
+}
+
+/** The dashed slot that adds a block: over the plot when empty, else right after the last block. */
+export function slotBox(blocks: readonly Block[], axis: number): Box {
+  const last = blocks[blocks.length - 1];
+  if (!last) {
+    const y = yOfPower(1);
+    return { x: GRAPH.left, y, width: GRAPH.right - GRAPH.left, height: GRAPH.base - y };
+  }
+  const x = xOfSeconds(totalSeconds(blocks), axis) + 2;
+  const y = Math.min(yOfPower(last.power), GRAPH.base - SLOT_MIN_HEIGHT);
+  return { x, y, width: Math.min(SLOT_WIDTH, GRAPH.width - 2 - x), height: GRAPH.base - y };
+}

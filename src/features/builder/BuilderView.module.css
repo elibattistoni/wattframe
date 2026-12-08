@@ -1,0 +1,96 @@
+.view {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+/* As tall with "Clear" as without it, so the title does not move when the first block arrives. */
+.titleRow {
+  min-height: 60px;
+  padding: var(--space-3) var(--space-2) 0 var(--gutter);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.title {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: var(--text-title);
+}
+
+/* The view around it shows the focus after a change of view. */
+.title:focus-visible {
+  outline: none;
+}
+
+/* As tall as the design's row, whose pencil button comes with the workout's own FTP. */
+.ftpRow {
+  min-height: 80px;
+  padding: var(--space-2) var(--gutter) 28px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ftpLabel {
+  font-size: 15px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.ftp,
+.noFtp {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.noFtp {
+  flex: 1;
+  color: var(--color-text-muted);
+}
+
+.zones {
+  margin: 0 var(--gutter);
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px var(--space-2);
+}
+
+.zone {
+  padding: 2px 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.range {
+  font: var(--text-field);
+  font-weight: 400;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.totals {
+  margin: var(--space-4) var(--gutter) 0;
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font: var(--text-detail);
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.totals strong {
+  font-weight: 600;
+  color: var(--color-text);
+}

@@ -19,6 +19,12 @@
   color: var(--color-on-primary);
 }
 
+.danger {
+  border-color: var(--color-danger-fill);
+  background: var(--color-danger-fill);
+  color: var(--color-on-danger);
+}
+
 .button:disabled,
 .step:disabled {
   border-color: var(--color-border);
