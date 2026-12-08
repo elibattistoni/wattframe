@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useProfile } from "../../app/ProfileContext";
 import type { Destination, WorkoutsTab } from "../../app/navigation";
 import { PrimaryButton } from "../../ui/Button";
@@ -28,7 +28,19 @@ export function WorkoutsView({ tab, onShowTab, onGo }: WorkoutsViewProps) {
   // A new rider: until the FTP is set, the Planned list shows the welcome.
   const firstLaunch = profile.ftp === null;
   const tabRefs = useRef(new Map<WorkoutsTab, HTMLButtonElement>());
+  const plannedPanelRef = useRef<HTMLDivElement>(null);
+  const wasSettingFtp = useRef(false);
   const counts: Record<WorkoutsTab, number> = { planned: 0, completed: 0 };
+
+  // Saving the first FTP replaces the welcome, and with it the button that opened the sheet:
+  // the browser has nothing to return the focus to. The list that took its place gets it.
+  // After "Not now" the button is still there and the browser returns the focus itself.
+  useEffect(() => {
+    if (wasSettingFtp.current && !settingFtp && !firstLaunch) {
+      plannedPanelRef.current?.focus({ preventScroll: true });
+    }
+    wasSettingFtp.current = settingFtp;
+  }, [settingFtp, firstLaunch]);
 
   // Arrow keys move between the tabs, as in any tab list.
   function onKeyDown(event: React.KeyboardEvent) {
@@ -71,6 +83,7 @@ export function WorkoutsView({ tab, onShowTab, onGo }: WorkoutsViewProps) {
         // the Tab key then stops on the panel before its button.
         <div
           key={item}
+          ref={item === "planned" ? plannedPanelRef : undefined}
           role="tabpanel"
           id={`${id}-panel-${item}`}
           aria-labelledby={`${id}-tab-${item}`}

@@ -15,11 +15,13 @@ test("a new rider sees the welcome in place of the Planned list, with one step",
 
   const panel = screen.getByRole("tabpanel", { name: "Planned 0" });
   expect(within(panel).getByRole("heading", { name: "Welcome to WattFrame" })).toBeTruthy();
+  // One step. Its name is the action, then the explanation; the "1" is decoration, not read out.
+  expect(within(panel).getAllByRole("button")).toHaveLength(1);
   expect(
-    within(panel)
-      .getAllByRole("button")
-      .map((button) => button.textContent),
-  ).toEqual(["1Set your FTPYour zones and watt targets are calculated from it."]);
+    within(panel).getByRole("button", {
+      name: "Set your FTP Your zones and watt targets are calculated from it.",
+    }),
+  ).toBeTruthy();
   expect(screen.queryByText("No planned workouts yet")).toBeNull();
 });
 

@@ -23,7 +23,8 @@ export function FirstLaunch({ onSetFtp }: FirstLaunchProps) {
           1
         </span>
         <span>
-          <strong className={styles.stepTitle}>Set your FTP</strong>
+          {/* The space keeps the two lines apart when they are read out as the button's name. */}
+          <strong className={styles.stepTitle}>Set your FTP</strong>{" "}
           <span className={styles.stepText}>
             Your zones and watt targets are calculated from it.
           </span>
