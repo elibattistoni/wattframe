@@ -1,0 +1,21 @@
+.failed {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: calc(var(--space-6) + var(--inset-top)) 40px calc(var(--space-6) + var(--inset-bottom));
+  text-align: center;
+}
+
+.title {
+  font: var(--text-title);
+}
+
+.text {
+  font: var(--text-body);
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
