@@ -32,7 +32,7 @@ test.each([
 
 test("if the storage cannot be read, loading fails and does not pretend the rider is new", async () => {
   const store = memoryFileStore({ "profile.json": '{"version":1,"ftp":205}' });
-  store.disk.list = () => Promise.reject(new Error("the disk failed"));
+  store.disk.read = () => Promise.reject(new Error("the disk failed"));
 
   await expect(loadProfile(store)).rejects.toThrow("the disk failed");
 });

@@ -43,8 +43,7 @@ export function Startup({ store }: { store: FileStore }) {
     <main className={styles.failed}>
       <h1 className={styles.title}>WattFrame can’t read its data</h1>
       <p className={styles.text}>
-        Nothing was changed or deleted. Try again; if it keeps happening, close the app and open it
-        again.
+        Nothing was deleted. Try again; if it keeps happening, close the app and open it again.
       </p>
       <PrimaryButton
         onClick={() => {

@@ -27,16 +27,18 @@ function parse(text: string): Profile | null {
   return { ftp };
 }
 
+const isProfile = (text: string) => parse(text) !== null;
+
 /**
  * Reads the profile. No file means a new rider. A file the app cannot use (damaged, or
  * written by a newer version) is set aside by the store, and the app starts as for a new
  * rider. Rejects if the phone's storage cannot be read at all.
  */
 export async function loadProfile(store: FileStore): Promise<Profile> {
-  const text = await store.read(FILE, (candidate) => parse(candidate) !== null);
+  const text = await store.read(FILE, isProfile);
   return (text === null ? null : parse(text)) ?? emptyProfile;
 }
 
 export async function saveProfile(store: FileStore, profile: Profile): Promise<void> {
-  await store.write(FILE, JSON.stringify({ version: VERSION, ftp: profile.ftp }));
+  await store.write(FILE, JSON.stringify({ version: VERSION, ftp: profile.ftp }), isProfile);
 }
