@@ -22,7 +22,9 @@ Playwright):
 
 The app uses ports 5173 and 4173; the site uses 4310 (preview), 4311 and 4312 (checks).
 `--config <file>` and `--out <folder>` build from another settings file into another folder (the
-checks use them).
+checks use them). The build empties the output folder first, so `--out` refuses the repository,
+`site/`, the sources, the settings' folder, the home folder, and any folder with content it did not
+write (it marks its own with `.wattframe-site-build`).
 
 ## The download button: one setting
 
@@ -38,7 +40,8 @@ checks use them).
 - `links`: the Privacy and Contact pages of the footer.
 
 Addresses are `https:` or `mailto:` links, or paths inside the site without a leading `/` or `..`
-(e.g. `privacy/`), so the pages work in any folder. The build reads each one as a browser would and
+(e.g. `privacy/`), so the pages work in any folder; encoded forms such as `%2e%2e` are caught
+too. The build reads each one as a browser would and
 refuses anything else, including spaces and control characters. An empty address (or only spaces)
 is a page that does not exist yet: the draft build links it to `#missing-…` and says which are
 missing; `--publish` refuses to build and leaves the output folder as it was.
