@@ -108,3 +108,38 @@ test("fits a small phone: no sideways scroll, bars in view, touch targets at lea
     expect(box?.height).toBeGreaterThanOrEqual(44);
   }
 });
+
+test("with the keyboard: the focus follows the view, and Tab stops on the panel's text", async ({
+  page,
+}) => {
+  await page.goto("/");
+
+  // From the selected tab, Tab goes to the panel (its text), then to its button.
+  await page.getByRole("tab", { name: "Planned" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("tabpanel", { name: "Planned" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Open the Builder" })).toBeFocused();
+
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { level: 1, name: "Builder" })).toBeFocused();
+
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("heading", { level: 1, name: "Workouts" })).toBeFocused();
+});
+
+test("keeps clear of a camera cutout or a bar at the side", async ({ page }) => {
+  await page.goto("/");
+  // What Capacitor sets on Android when something covers a side of the screen.
+  await page.evaluate(() => {
+    document.documentElement.style.setProperty("--safe-area-inset-left", "30px");
+    document.documentElement.style.setProperty("--safe-area-inset-right", "20px");
+  });
+
+  const width = page.viewportSize()?.width ?? 0;
+  const nav = await mainNav(page).boundingBox();
+  expect(nav?.x).toBe(30);
+  expect(nav && nav.x + nav.width).toBe(width - 20);
+  const brand = await page.getByText("WattFrame", { exact: true }).boundingBox();
+  expect(brand?.x).toBeGreaterThanOrEqual(30);
+});
