@@ -28,16 +28,13 @@ function parse(text: string): Profile | null {
 }
 
 /**
- * Reads the profile. No file means a new rider. A file the app cannot read (damaged, or
- * written by a newer version) is set aside, not deleted, and the app starts as for a new rider.
+ * Reads the profile. No file means a new rider. A file the app cannot use (damaged, or
+ * written by a newer version) is set aside by the store, and the app starts as for a new
+ * rider. Rejects if the phone's storage cannot be read at all.
  */
 export async function loadProfile(store: FileStore): Promise<Profile> {
-  const text = await store.read(FILE);
-  if (text === null) return emptyProfile;
-  const profile = parse(text);
-  if (profile) return profile;
-  await store.setAside(FILE);
-  return emptyProfile;
+  const text = await store.read(FILE, (candidate) => parse(candidate) !== null);
+  return (text === null ? null : parse(text)) ?? emptyProfile;
 }
 
 export async function saveProfile(store: FileStore, profile: Profile): Promise<void> {

@@ -25,6 +25,14 @@ test.each([
   const store = memoryFileStore({ "profile.json": text });
 
   expect(await loadProfile(store)).toEqual(emptyProfile);
-  expect(store.files.get("profile.json")).toBeUndefined();
-  expect(store.files.get("profile.json.unreadable")).toBe(text);
+  expect([...store.files.entries()]).toEqual([
+    [expect.stringMatching(/^profile\.json\.unreadable-\d+$/), text],
+  ]);
+});
+
+test("if the storage cannot be read, loading fails and does not pretend the rider is new", async () => {
+  const store = memoryFileStore({ "profile.json": '{"version":1,"ftp":205}' });
+  store.disk.list = () => Promise.reject(new Error("the disk failed"));
+
+  await expect(loadProfile(store)).rejects.toThrow("the disk failed");
 });
