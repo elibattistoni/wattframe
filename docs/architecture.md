@@ -97,22 +97,31 @@ start.
 - **At rest** a file is usable or absent, and `<name>.tmp` holds nothing that is needed.
   Every read and every write first brings the file to rest (`settle`): a usable file stays;
   otherwise a usable temporary file (a write that was interrupted) becomes the file;
-  anything unusable is copied to `<name>.unreadable-<time>` and the app goes on as if the
-  file were not there. Each step copies first, checks the copy and only then removes the
-  original, so a failure at any step loses nothing and the next call repeats it.
+  anything unusable is copied to `<name>.unreadable-<mark>` and the app goes on as if the
+  file were not there. The mark is eight digits computed from the text, so the same damaged
+  text is kept once however often a step is repeated. Each step copies first, checks the
+  copy and only then removes the original, so a failure at any step loses nothing and the
+  next call repeats it.
 - **Writing:** the new text goes to `<name>.tmp` and is read back; that file is then renamed
-  onto the real one. The plugin's rename is not one indivisible step: on Android it can
-  fail with the old file already gone, in a browser with the new one already in place. So
-  after a failed rename the file is brought to rest again, and what it then holds decides:
-  the new text means saved, anything else means the save failed and the old text is there.
-  A truly atomic replace needs native code and can come with the Kotlin engine.
-- **A missing file** is one the plugin reports as not existing when it is read by name
-  (error code `OS-PLUG-FILE-0008` on Android, the message `File does not exist.` in a
-  browser). Any other error means the storage could not be read. The folder is never
-  listed: Android can report a folder it failed to read as empty.
+  onto the real one. A step can fail after it did its work: the read-back after the text was
+  written, the plugin's rename after it removed the old file (Android) or put the new one in
+  place (browser). So after any failed step the file is brought to rest again and read: if
+  it holds the new text, the save succeeded; if it holds the old text, the save failed and
+  nothing changed. If it cannot be read at that moment, the save is reported as failed
+  although its outcome is not known; the next start shows what is on the disk. A truly
+  atomic replace needs native code and can come with the Kotlin engine.
+- **A missing file** is one the plugin reports as missing when it is read by name (error
+  code `OS-PLUG-FILE-0008` on Android, the message `File does not exist.` in a browser).
+  Any other error means the storage could not be read. The folder is never listed: Android
+  can report a folder it failed to read as empty. A limit remains: on Android the plugin
+  asks the system whether the file exists, and the system can also answer no for a folder it
+  cannot reach. Telling those apart needs native code.
 - If the storage cannot be read, nothing is assumed: `src/app/Startup.tsx` shows a message
-  with "Try again" (also when the read takes more than 5 seconds) instead of opening the app
-  as for a new rider, whose first save could replace data that is fine.
+  instead of opening the app as for a new rider, whose first save could replace data that
+  is fine. A read that failed can be tried again ("Try again"). A read that is still
+  running after 5 seconds gets a message without that button: the store does one thing at
+  a time, so a second read would only wait behind the first; the app opens by itself if
+  the read ends well.
 - The profile is read before the app is shown, so no view has a loading state. What a view
   shows is always what was written: a save writes first.
 - **Backup:** every place the app keeps files in is excluded from Android's cloud backup
