@@ -239,7 +239,8 @@ lives above the views so it is still there after a change of tab.
   zone, on a multiple of 5 W). The line under "Power" says "now Z3 Tempo" right after the
   power moved the block into another zone. Power and duration can also be typed
   (`StepperField.tsx`): the value is taken when the field is left or on the keyboard's done
-  key, which does not send the form. A duration is typed as minutes ("45"), minutes and
+  key, which does not send the form. A tap selects the value, a frame after the focus
+  and only if nothing was typed meanwhile, so typing replaces it. A duration is typed as minutes ("45"), minutes and
   seconds ("7:30", also "7.30": number keyboards have no colon) or hours ("1:05:00").
 - **An edit keeps what it does not change.** Watts are a rounded share, so the details
   sheet gives back the block's stored share unless the watts were changed: an edit of the
@@ -248,9 +249,15 @@ lives above the views so it is still there after a change of tab.
 - **One change at a time.** The draft says when a write is running (`saving`). Sheets
   lock themselves while they save; "Undo" is the one change made outside a sheet, so while
   a write runs the view opens no sheet. This also holds after leaving the Builder and
-  coming back during a write.
+  coming back during a write. "Clear", the blocks and the slot are then `aria-disabled`:
+  they keep their look and the focus (the moment is short and comes with every change),
+  and a screen reader hears that they cannot be used.
 - **Delete** is immediate, with "Block deleted · Undo". The offer stays until the next
-  change to the workout or until the Builder is left; there is no timer.
+  change to the workout or until the Builder is left; there is no timer. The offer and
+  its state live with the draft, above the view (`undo` in `DraftContext.tsx`): an undo
+  that was asked for can end after the Builder was left, and if it failed, "The block
+  could not be put back · Try again" is there on return, until the block is back or the
+  workout changes.
 - **Clear** asks first: it cannot be undone.
 - **The graph** (`WorkoutGraph.tsx`, geometry in `graph.ts`) uses the units of the design
   board: time across (60 minutes, or the next half hour that holds the workout), power up
