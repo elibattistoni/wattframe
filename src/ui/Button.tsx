@@ -14,13 +14,14 @@ interface ButtonProps {
 }
 
 /** The primary action: one per view or sheet. */
-export function PrimaryButton({ children, onClick, type = "button", disabled }: ButtonProps) {
+export function PrimaryButton({ children, onClick, type = "button", disabled, held }: ButtonProps) {
   return (
     <button
       type={type}
       className={`${styles.button} ${styles.primary}`}
       onClick={onClick}
       disabled={disabled}
+      aria-disabled={held || undefined}
     >
       {children}
     </button>

@@ -4,6 +4,8 @@ import styles from "./Message.module.css";
 interface MessageProps {
   /** What happened, or null when there is nothing to say. */
   text: string | null;
+  /** More about it, in a lighter weight: "5×3′ VO2max is in Planned". */
+  detail?: string;
   /** "problem" when the text says that something did not work. */
   tone?: "done" | "problem";
   /** A way back, such as "Undo". */
@@ -15,7 +17,7 @@ interface MessageProps {
  * The place it is announced from is always on the page, so a screen reader hears the
  * text when it appears.
  */
-export function Message({ text, tone = "done", action }: MessageProps) {
+export function Message({ text, detail, tone = "done", action }: MessageProps) {
   return (
     <div role="status" className={styles.place}>
       {text === null ? null : (
@@ -25,7 +27,10 @@ export function Message({ text, tone = "done", action }: MessageProps) {
               <CheckIcon size={14} weight={3} />
             </span>
           ) : null}
-          <strong className={styles.text}>{text}</strong>
+          <span className={styles.text}>
+            <strong>{text}</strong>
+            {detail ? <span className={styles.detail}> · {detail}</span> : null}
+          </span>
           {action ? (
             <button
               type="button"
