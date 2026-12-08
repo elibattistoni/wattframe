@@ -11,7 +11,8 @@ vi.mock("./platform/systemBack", async (original) => ({
 }));
 afterEach(() => vi.mocked(leaveApp).mockClear());
 
-const renderApp = () => render(<App store={memoryFileStore()} initialProfile={{ ftp: null }} />);
+const renderApp = () =>
+  render(<App store={memoryFileStore()} initialProfile={{ ftp: 205, name: null }} />);
 
 function currentDestination() {
   const nav = screen.getByRole("navigation", { name: "Main" });

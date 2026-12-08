@@ -6,6 +6,8 @@ interface ProfileContextValue {
   profile: Profile;
   /** Writes the FTP to the phone, then shows it. Rejects if it could not be written. */
   saveFtp: (ftp: number) => Promise<void>;
+  /** The same for the name; null removes it. */
+  saveName: (name: string | null) => Promise<void>;
 }
 
 const ProfileContext = createContext<ProfileContextValue | null>(null);
@@ -24,19 +26,25 @@ export function ProfileProvider({ store, initial, children }: ProfileProviderPro
   const saved = useRef(initial);
   const lastSave = useRef<Promise<unknown>>(Promise.resolve());
 
-  function saveFtp(ftp: number): Promise<void> {
-    const save = lastSave.current.then(async () => {
-      const next = { ...saved.current, ftp };
+  function save(changes: Partial<Profile>): Promise<void> {
+    const write = lastSave.current.then(async () => {
+      const next = { ...saved.current, ...changes };
       await saveProfile(store, next);
       saved.current = next;
       setProfile(next);
     });
     // A save that failed does not hold up the next one.
-    lastSave.current = save.catch(() => undefined);
-    return save;
+    lastSave.current = write.catch(() => undefined);
+    return write;
   }
 
-  return <ProfileContext value={{ profile, saveFtp }}>{children}</ProfileContext>;
+  const value: ProfileContextValue = {
+    profile,
+    saveFtp: (ftp) => save({ ftp }),
+    saveName: (name) => save({ name }),
+  };
+
+  return <ProfileContext value={value}>{children}</ProfileContext>;
 }
 
 export function useProfile(): ProfileContextValue {

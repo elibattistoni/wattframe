@@ -160,3 +160,74 @@ test("if the browser closes the dialog by itself, the app follows", async ({ pag
   await expect(page.locator("dialog")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Set FTP" })).toBeVisible();
 });
+
+test("a new rider is welcomed until the FTP is set", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Welcome to WattFrame" })).toBeVisible();
+
+  // "Not now" keeps the welcome, also after a restart.
+  await page.getByRole("button", { name: /Set your FTP/ }).tap();
+  await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+  await page.getByRole("button", { name: "Not now" }).tap();
+  // The focus is back on the step that opened the sheet.
+  await expect(page.getByRole("button", { name: /Set your FTP/ })).toBeFocused();
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Welcome to WattFrame" })).toBeVisible();
+
+  await page.getByRole("button", { name: /Set your FTP/ }).tap();
+  await field(page).fill("200");
+  const zones = page.getByRole("list", { name: "Your zones at 200 W" }).getByRole("listitem");
+  await expect(zones.first()).toHaveText("Z1Recovery0–110 W");
+  await expect(zones.last()).toHaveText("Z6Anaerobic241+ W");
+  await page.getByRole("button", { name: "Save 200 W" }).tap();
+
+  await expect(page.getByRole("heading", { name: "No planned workouts yet" })).toBeVisible();
+  // The step that opened the sheet is gone: the focus goes to the list that replaced it.
+  await expect(page.locator("dialog")).toHaveCount(0);
+  const planned = page.getByRole("tabpanel", { name: "Planned 0" });
+  await expect(planned).toBeFocused();
+  // After a tap the focus shows no mark; after the keyboard it does, as everywhere.
+  await expect(planned).toHaveCSS("outline-style", "none");
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "No planned workouts yet" })).toBeVisible();
+});
+
+test("the name is saved and is still there after a restart", async ({ page }) => {
+  await openProfile(page);
+  await expect(page.getByText("No name yet")).toBeVisible();
+
+  await page.getByRole("button", { name: "Add name" }).tap();
+  const name = page.getByRole("textbox", { name: "Name" });
+  await expect(name).toBeFocused();
+  await name.fill("Elisa");
+  await page.keyboard.press("Enter");
+
+  const section = page.getByRole("region", { name: "Name" });
+  await expect(section.getByText("Elisa")).toBeVisible();
+
+  await openProfile(page);
+  await expect(section.getByText("Elisa")).toBeVisible();
+  await expect(section.getByRole("button", { name: "Edit name" })).toBeVisible();
+});
+
+test("a name of 40 characters ending in an emoji is typed, kept whole and read back", async ({
+  page,
+}) => {
+  await openProfile(page);
+  await page.getByRole("button", { name: "Add name" }).tap();
+  const name = page.getByRole("textbox", { name: "Name" });
+  const full = `🚴${"x".repeat(38)}🚴`;
+
+  // Typed key by key, as on a phone; the 41st character is not taken.
+  await name.pressSequentially(`${full}y`);
+  await expect(name).toHaveValue(full);
+  await page.keyboard.press("Enter");
+
+  const section = page.getByRole("region", { name: "Name" });
+  await expect(section.getByText(full)).toBeVisible();
+  await expect(section.getByText("🚴", { exact: true })).toBeVisible();
+
+  await openProfile(page);
+  await expect(section.getByText(full)).toBeVisible();
+  await expect(section.getByText("🚴", { exact: true })).toBeVisible();
+});

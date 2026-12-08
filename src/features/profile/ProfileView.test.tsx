@@ -4,9 +4,9 @@ import { App } from "../../App";
 import { listenToSystemBack } from "../../platform/systemBack";
 import { memoryFileStore } from "../../storage/fileStore";
 
-function openProfile(ftp: number | null) {
+function openProfile(ftp: number | null, name: string | null = null) {
   const store = memoryFileStore();
-  const view = render(<App store={store} initialProfile={{ ftp }} />);
+  const view = render(<App store={store} initialProfile={{ ftp, name }} />);
   const nav = screen.getByRole("navigation", { name: "Main" });
   fireEvent.click(within(nav).getByRole("button", { name: "Profile" }));
   return { store, ...view };
@@ -366,4 +366,135 @@ test("if the FTP cannot be saved, the sheet stays open and says so", async () =>
   expect(screen.getByRole("dialog")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(screen.getByText("205")).toBeTruthy();
+});
+
+const nameField = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Name" });
+const savedName = (store: ReturnType<typeof memoryFileStore>) =>
+  (JSON.parse(store.files.get("profile.json") ?? "{}") as { name?: string | null }).name;
+
+test("without a name, Profile says so and offers to add one", () => {
+  openProfile(205);
+
+  const section = screen.getByRole("region", { name: "Name" });
+  expect(within(section).getByText("No name yet")).toBeTruthy();
+  expect(within(section).getByRole("button", { name: "Add name" })).toBeTruthy();
+});
+
+test("the Edit name sheet opens on the field, saves the trimmed name and shows it", async () => {
+  const { store } = openProfile(205);
+  fireEvent.click(screen.getByRole("button", { name: "Add name" }));
+
+  expect(screen.getByRole("dialog", { name: "Edit name" })).toBeTruthy();
+  expect(document.activeElement).toBe(nameField());
+
+  fireEvent.change(nameField(), { target: { value: "  Elisa " } });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(savedName(store)).toBe("Elisa");
+  const section = screen.getByRole("region", { name: "Name" });
+  expect(within(section).getByText("Elisa")).toBeTruthy();
+  expect(within(section).getByText("E")).toBeTruthy();
+  expect(within(section).getByRole("button", { name: "Edit name" })).toBeTruthy();
+  // The FTP is untouched by saving the name.
+  expect(savedFtp(store)).toBe(205);
+});
+
+test("the sheet starts from the saved name; saving it empty removes the name", async () => {
+  const { store } = openProfile(205, "Elisa");
+  fireEvent.click(screen.getByRole("button", { name: "Edit name" }));
+  expect(nameField().value).toBe("Elisa");
+
+  fireEvent.change(nameField(), { target: { value: "   " } });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(savedName(store)).toBeNull();
+  expect(screen.getByText("No name yet")).toBeTruthy();
+});
+
+test("Cancel leaves the name as it was", () => {
+  const { store } = openProfile(205, "Elisa");
+  fireEvent.click(screen.getByRole("button", { name: "Edit name" }));
+  fireEvent.change(nameField(), { target: { value: "Someone else" } });
+
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByText("Elisa")).toBeTruthy();
+  expect(store.files.size).toBe(0);
+});
+
+test("the name field takes 40 characters as a reader counts them, and no more", async () => {
+  const { store } = openProfile(205);
+  fireEvent.click(screen.getByRole("button", { name: "Add name" }));
+  // 40 characters ending in an emoji, which is two units in a JavaScript string.
+  const full = `${"x".repeat(39)}🚴`;
+
+  fireEvent.change(nameField(), { target: { value: full } });
+  expect(nameField().value).toBe(full);
+  fireEvent.change(nameField(), { target: { value: `${full}y` } });
+  expect(nameField().value).toBe(full);
+  // Pasting more than fits keeps the start, whole.
+  fireEvent.change(nameField(), { target: { value: `${"x".repeat(40)}🚴🚴` } });
+  expect(nameField().value).toBe("x".repeat(40));
+
+  fireEvent.change(nameField(), { target: { value: full } });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(savedName(store)).toBe(full);
+});
+
+test.each([
+  ["🚴 Rider", "🚴"],
+  ["émile", "É"],
+  ["e\u0301mile", "E\u0301"],
+])("the initial of %s is its first whole character", (name, initial) => {
+  openProfile(205, name);
+
+  const section = screen.getByRole("region", { name: "Name" });
+  expect(within(section).getByText(name)).toBeTruthy();
+  expect(within(section).getByText(initial, { exact: true })).toBeTruthy();
+});
+
+test("if the name cannot be saved, the sheet says so and the same sheet can try again", async () => {
+  const { store } = openProfile(205);
+  const write = store.write;
+  let fail: ((problem: Error) => void) | null = null;
+  store.write = () => new Promise<void>((_resolve, reject) => (fail = reject));
+  fireEvent.click(screen.getByRole("button", { name: "Add name" }));
+  fireEvent.change(nameField(), { target: { value: "Elisa" } });
+
+  const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save" });
+  const cancel = screen.getByRole<HTMLButtonElement>("button", { name: "Cancel" });
+  fireEvent.click(save);
+
+  // While the write is running the sheet is locked.
+  await waitFor(() => expect(fail).not.toBeNull());
+  fireEvent.keyDown(window, { key: "Escape" });
+  fireEvent.click(screen.getByRole("dialog"));
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  expect(nameField().readOnly).toBe(true);
+  expect(save.disabled).toBe(true);
+  expect(cancel.disabled).toBe(true);
+
+  (fail as unknown as (problem: Error) => void)(new Error("disk full"));
+
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "The name could not be saved. Try again.",
+  );
+  // Open again for the rider, with what was typed.
+  expect(nameField().value).toBe("Elisa");
+  expect(nameField().readOnly).toBe(false);
+  expect(save.disabled).toBe(false);
+  expect(cancel.disabled).toBe(false);
+  expect(store.files.size).toBe(0);
+
+  store.write = write;
+  fireEvent.click(save);
+
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(savedName(store)).toBe("Elisa");
+  expect(within(screen.getByRole("region", { name: "Name" })).getByText("Elisa")).toBeTruthy();
 });
