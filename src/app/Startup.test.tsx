@@ -9,6 +9,9 @@ afterEach(() => vi.useRealTimers());
 /** Lets the promises of a read settle. */
 const settle = () => act(() => vi.advanceTimersByTimeAsync(0));
 const problem = () => screen.queryByRole("heading", { name: "WattFrame can’t read its data" });
+const stillReading = () =>
+  screen.queryByRole("heading", { name: "WattFrame is still reading its data" });
+const tryAgain = () => screen.queryByRole("button", { name: "Try again" });
 const mainNav = () => screen.queryByRole("navigation", { name: "Main" });
 
 test("the app opens once the saved profile is read", async () => {
@@ -43,59 +46,74 @@ test("if the storage cannot be read, the app says so and does not open as for a 
   expect(store.files.get("profile.json")).toBe('{"version":1,"ftp":205}');
 });
 
-test("a read that never ends shows the message after 5 seconds, not a blank screen for ever", async () => {
+test("a read that never ends says so after 5 seconds, with no button that could do nothing", async () => {
   const store = memoryFileStore();
-  store.disk.read = () => new Promise(() => undefined);
+  let reads = 0;
+  store.disk.read = () => {
+    reads += 1;
+    return new Promise(() => undefined);
+  };
   render(<Startup store={store} />);
 
   await act(() => vi.advanceTimersByTimeAsync(SLOW_AFTER_MS - 1));
-  expect(problem()).toBeNull();
+  expect(stillReading()).toBeNull();
 
   await act(() => vi.advanceTimersByTimeAsync(1));
-  expect(problem()).toBeTruthy();
+  expect(stillReading()).toBeTruthy();
+  expect(tryAgain()).toBeNull();
+  expect(problem()).toBeNull();
   expect(mainNav()).toBeNull();
+
+  // However long it lasts, the disk is asked once and the message stays.
+  await act(() => vi.advanceTimersByTimeAsync(10 * SLOW_AFTER_MS));
+  expect(reads).toBe(1);
+  expect(stillReading()).toBeTruthy();
 });
+
+/** A store whose first disk read waits until it is told to go on or to fail. */
+function slowStore(files: Record<string, string>) {
+  const store = memoryFileStore(files);
+  const read = store.disk.read;
+  let go: () => void = () => undefined;
+  let stop: (error: Error) => void = () => undefined;
+  store.disk.read = (name) => {
+    store.disk.read = read;
+    return new Promise<void>((resolve, reject) => {
+      go = resolve;
+      stop = reject;
+    }).then(() => read(name));
+  };
+  return { store, succeed: () => go(), fail: () => stop(new Error("the disk failed")) };
+}
 
 test("a slow read that ends well after the message still opens the app", async () => {
-  const store = memoryFileStore();
-  const read = store.disk.read;
-  let finish: () => void = () => undefined;
-  store.disk.read = (name) =>
-    new Promise<void>((resolve) => (finish = resolve)).then(() => read(name));
+  const { store, succeed } = slowStore({ "profile.json": '{"version":1,"ftp":205}' });
   render(<Startup store={store} />);
   await act(() => vi.advanceTimersByTimeAsync(SLOW_AFTER_MS));
-  expect(problem()).toBeTruthy();
+  expect(stillReading()).toBeTruthy();
 
-  store.disk.read = read;
-  finish();
+  succeed();
   await settle();
 
-  expect(problem()).toBeNull();
+  expect(stillReading()).toBeNull();
   expect(mainNav()).toBeTruthy();
+  expect(screen.queryByText("Welcome to WattFrame")).toBeNull();
 });
 
-test("Try again during a read that is still running does not start a second one beside it", async () => {
-  const store = memoryFileStore({ "profile.json": '{"version":1,"ftp":205}' });
-  const read = store.disk.read;
-  let reads = 0;
-  let finish: () => void = () => undefined;
-  store.disk.read = (name) => {
-    reads += 1;
-    return new Promise<void>((resolve) => (finish = resolve)).then(() => read(name));
-  };
+test("a slow read that then fails offers Try again, and that read can succeed", async () => {
+  const { store, fail } = slowStore({ "profile.json": '{"version":1,"ftp":205}' });
   render(<Startup store={store} />);
   await act(() => vi.advanceTimersByTimeAsync(SLOW_AFTER_MS));
+  expect(tryAgain()).toBeNull();
+
+  fail();
+  await settle();
+  expect(problem()).toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   await settle();
 
-  // The second read waits its turn: the disk has been asked once.
-  expect(reads).toBe(1);
   expect(problem()).toBeNull();
-
-  store.disk.read = read;
-  finish();
-  await settle();
   expect(mainNav()).toBeTruthy();
   expect(store.files.get("profile.json")).toBe('{"version":1,"ftp":205}');
 });

@@ -8,13 +8,22 @@ import styles from "./Startup.module.css";
 /** How long the first read may take before the app says that something is wrong. */
 export const SLOW_AFTER_MS = 5000;
 
-type State = { status: "reading" } | { status: "failed" } | { status: "ready"; profile: Profile };
+type State =
+  | { status: "reading" }
+  /** The read is still running after SLOW_AFTER_MS. */
+  | { status: "slow" }
+  | { status: "failed" }
+  | { status: "ready"; profile: Profile };
 
 /**
  * Reads the rider's data, then shows the app, so no view has a loading state.
  * If the data cannot be read, or the read takes too long, the app is not shown with an
  * empty profile: it would look like a new rider's, and saving would replace data that may
- * be fine. The rider gets a message and "Try again" instead. (Not on the design.)
+ * be fine. The rider gets a message instead. (Not on the design.)
+ *
+ * A read that failed can be tried again. A read that is still running cannot: the store
+ * does one thing at a time, so a second read would only wait behind the first. The app
+ * opens by itself if that read ends well; otherwise the way out is to restart the app.
  */
 export function Startup({ store }: { store: FileStore }) {
   const [state, setState] = useState<State>({ status: "reading" });
@@ -23,10 +32,9 @@ export function Startup({ store }: { store: FileStore }) {
   useEffect(() => {
     let current = true;
     const slow = setTimeout(() => {
-      if (current) setState((now) => (now.status === "reading" ? { status: "failed" } : now));
+      if (current) setState((now) => (now.status === "reading" ? { status: "slow" } : now));
     }, SLOW_AFTER_MS);
     loadProfile(store).then(
-      // A slow read that ends well after all still opens the app.
       (profile) => current && setState({ status: "ready", profile }),
       () => current && setState({ status: "failed" }),
     );
@@ -38,6 +46,18 @@ export function Startup({ store }: { store: FileStore }) {
 
   if (state.status === "ready") return <App store={store} initialProfile={state.profile} />;
   if (state.status === "reading") return null;
+
+  if (state.status === "slow") {
+    return (
+      <main className={styles.failed}>
+        <h1 className={styles.title}>WattFrame is still reading its data</h1>
+        <p className={styles.text}>
+          This is taking longer than it should. Nothing was deleted. If nothing changes, close the
+          app and open it again.
+        </p>
+      </main>
+    );
+  }
 
   return (
     <main className={styles.failed}>
