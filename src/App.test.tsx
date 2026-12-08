@@ -1,6 +1,14 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { App } from "./App";
+import { leaveApp } from "./platform/systemBack";
+
+// Leaving the app does nothing in a browser, so the tests watch whether it was asked for.
+vi.mock("./platform/systemBack", async (original) => ({
+  ...(await original<typeof import("./platform/systemBack")>()),
+  leaveApp: vi.fn(),
+}));
+afterEach(() => vi.mocked(leaveApp).mockClear());
 
 function currentDestination() {
   const nav = screen.getByRole("navigation", { name: "Main" });
@@ -93,10 +101,61 @@ test("system back keeps the Workouts tab that was open", () => {
   );
 });
 
-test("system back on Workouts stays on Workouts in a browser (on Android it leaves the app)", () => {
+test("system back on Workouts leaves the app, and only there", () => {
   render(<App />);
+  goTo("Profile");
+  pressBack();
+  expect(leaveApp).not.toHaveBeenCalled();
 
   pressBack();
 
+  expect(leaveApp).toHaveBeenCalledOnce();
   expect(currentDestination()).toBe("Workouts");
+});
+
+test("each tab controls its own panel, and only the selected panel is shown", () => {
+  render(<App />);
+
+  const planned = screen.getByRole("tab", { name: "Planned 0" });
+  const completed = screen.getByRole("tab", { name: "Completed 0" });
+  const plannedPanel = screen.getByRole("tabpanel", { name: "Planned 0" });
+  expect(planned.getAttribute("aria-controls")).toBe(plannedPanel.id);
+  expect(
+    within(plannedPanel).getByRole("heading", { name: "No planned workouts yet" }),
+  ).toBeTruthy();
+  expect(screen.queryByRole("tabpanel", { name: "Completed 0" })).toBeNull();
+
+  fireEvent.click(completed);
+
+  const completedPanel = screen.getByRole("tabpanel", { name: "Completed 0" });
+  expect(completed.getAttribute("aria-controls")).toBe(completedPanel.id);
+  expect(completedPanel.id).not.toBe(plannedPanel.id);
+  expect(completedPanel.tabIndex).toBe(0);
+  expect(screen.queryByRole("tabpanel", { name: "Planned 0" })).toBeNull();
+});
+
+test("the focus is left alone at the start and when only the tab changes", () => {
+  render(<App />);
+  expect(document.activeElement).toBe(document.body);
+
+  const completed = screen.getByRole("tab", { name: "Completed 0" });
+  completed.focus();
+  fireEvent.click(completed);
+
+  expect(document.activeElement).toBe(completed);
+});
+
+test("after a change of view the focus is on the title of the new view", () => {
+  render(<App />);
+
+  const open = screen.getByRole("button", { name: "Open the Builder" });
+  open.focus();
+  fireEvent.click(open);
+  expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Builder" }));
+
+  pressBack();
+  expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Workouts" }));
+
+  goTo("Profile");
+  expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Profile" }));
 });

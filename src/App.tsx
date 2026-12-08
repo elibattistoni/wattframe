@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useReducer } from "react";
+import { useEffect, useEffectEvent, useReducer, useRef } from "react";
 import styles from "./App.module.css";
 import { initialNavState, navReducer, systemBack, type Destination } from "./app/navigation";
 import { BuilderView } from "./features/builder/BuilderView";
@@ -33,10 +33,21 @@ export function App() {
     };
   }, []);
 
+  // When the view changes, the control that had the focus may be gone. The focus moves to
+  // the title of the new view, so a keyboard or a screen reader continues from there.
+  // Not at the start, and not when only the Workouts tab changes.
+  const viewRef = useRef<HTMLElement>(null);
+  const shownDestination = useRef(nav.destination);
+  useEffect(() => {
+    if (shownDestination.current === nav.destination) return;
+    shownDestination.current = nav.destination;
+    viewRef.current?.querySelector("h1")?.focus({ preventScroll: true });
+  }, [nav.destination]);
+
   return (
     <div className={styles.shell}>
       <TopBar />
-      <main className={styles.view}>
+      <main ref={viewRef} className={styles.view}>
         {nav.destination === "workouts" ? (
           <WorkoutsView
             tab={nav.workoutsTab}

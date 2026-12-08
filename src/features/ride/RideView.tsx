@@ -1,5 +1,6 @@
 import { EmptyState } from "../../ui/EmptyState";
 import { EmptyRideArt } from "../../ui/icons";
+import { ViewTitle } from "../../ui/ViewTitle";
 
 /**
  * Placeholder until riding arrives (R0.2). The destination is already in place,
@@ -8,7 +9,7 @@ import { EmptyRideArt } from "../../ui/icons";
 export function RideView() {
   return (
     <>
-      <h1 className="visually-hidden">Ride</h1>
+      <ViewTitle>Ride</ViewTitle>
       <EmptyState
         art={<EmptyRideArt />}
         title="Riding arrives in the next version"
