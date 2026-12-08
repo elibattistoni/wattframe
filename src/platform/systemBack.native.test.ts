@@ -3,6 +3,7 @@ import { afterEach, expect, test, vi } from "vitest";
 // The Android side, faked: each addListener call keeps its callback and a handle
 // whose remove() is recorded, like Capacitor's plugin does across its bridge.
 const native = vi.hoisted(() => ({
+  events: [] as string[],
   callbacks: [] as (() => void)[],
   removed: [] as number[],
   minimizeApp: vi.fn(() => Promise.resolve()),
@@ -11,7 +12,8 @@ const native = vi.hoisted(() => ({
 vi.mock("@capacitor/core", () => ({ Capacitor: { isNativePlatform: () => true } }));
 vi.mock("@capacitor/app", () => ({
   App: {
-    addListener: (_event: string, callback: () => void) => {
+    addListener: (event: string, callback: () => void) => {
+      native.events.push(event);
       const index = native.callbacks.push(callback) - 1;
       return Promise.resolve({
         remove: () => {
@@ -31,6 +33,7 @@ afterEach(async () => {
   while (cleanups.length > 0) cleanups.pop()?.();
   // Let the removals that the cleanups started reach the fake Android side.
   await new Promise((resolve) => setTimeout(resolve, 0));
+  native.events.length = 0;
   native.callbacks.length = 0;
   native.removed.length = 0;
   native.minimizeApp.mockClear();
@@ -40,6 +43,7 @@ test("on Android the back event reaches the handlers", () => {
   const handler = vi.fn(() => true);
   cleanups.push(addBackHandler(handler), listenToSystemBack());
 
+  expect(native.events).toEqual(["backButton"]);
   native.callbacks[0]?.();
 
   expect(handler).toHaveBeenCalledOnce();
@@ -54,8 +58,10 @@ test("a listener that was stopped no longer handles back, even before Android ha
   stopFirst();
   cleanups.push(listenToSystemBack());
 
-  // The same press arrives at the old and the new listener.
+  // The same press arrives at the old and the new listener: only the new one handles it.
+  expect(native.events).toEqual(["backButton", "backButton"]);
   native.callbacks[0]?.();
+  expect(handler).not.toHaveBeenCalled();
   native.callbacks[1]?.();
   expect(handler).toHaveBeenCalledOnce();
 
