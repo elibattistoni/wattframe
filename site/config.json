@@ -1,0 +1,24 @@
+{
+  "phase": "test",
+  "download": {
+    "test": {
+      "label": "Join the Android test",
+      "note": "Testers wanted: 12 riders for 14 days. You need a phone with Android 12 or later.",
+      "href": "join/"
+    },
+    "release": {
+      "label": "Get it for Android",
+      "note": "",
+      "href": ""
+    }
+  },
+  "join": {
+    "group": "",
+    "invitation": "",
+    "app": ""
+  },
+  "links": {
+    "privacy": "",
+    "contact": ""
+  }
+}

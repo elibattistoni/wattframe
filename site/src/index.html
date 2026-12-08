@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <!-- include:head -->
+    <title>WattFrame: a distraction-free indoor cycling app for Android</title>
+    <meta
+      name="description"
+      content="Build workouts from power zones, let your smart trainer hold the watts, and see every ride afterwards."
+    />
+  </head>
+  <body>
+    <header class="topbar wrap">
+      <a class="logo" href="./" aria-label="WattFrame, home page"><!-- include:logo --></a>
+      <nav class="topbar__nav" aria-label="Page">
+        <a href="#build">Build</a>
+        <a href="#ride">Ride</a>
+        <a href="#review">Review</a>
+      </nav>
+      <a class="topbar__get" href="#get">Get the app</a>
+    </header>
+
+    <main>
+      <section class="hero" aria-labelledby="hero-title">
+        <h1 class="hero__title" id="hero-title">Nothing on screen but the ride.</h1>
+
+        <div class="ladder" aria-hidden="true">
+          <div class="ladder__row">
+            <span class="ladder__bar b-z6"></span>Z6<span class="ladder__name"> Anaerobic</span>
+          </div>
+          <div class="ladder__row ladder__row--now">
+            <span class="ladder__bar b-z5"></span>Z5<span class="ladder__name"> VO2max</span>
+          </div>
+          <div class="ladder__row">
+            <span class="ladder__bar b-z4"></span>Z4<span class="ladder__name"> Threshold</span>
+          </div>
+          <div class="ladder__row">
+            <span class="ladder__bar b-z3"></span>Z3<span class="ladder__name"> Tempo</span>
+          </div>
+          <div class="ladder__row">
+            <span class="ladder__bar b-z2"></span>Z2<span class="ladder__name"> Endurance</span>
+          </div>
+          <div class="ladder__row">
+            <span class="ladder__bar b-z1"></span>Z1<span class="ladder__name"> Recovery</span>
+          </div>
+        </div>
+
+        <div class="readout">
+          <p class="readout__label">Power</p>
+          <p class="readout__power">
+            <span class="readout__number">232</span><span class="readout__unit">W</span>
+          </p>
+          <p class="readout__target">
+            Target <strong>232 W</strong><span class="zone-badge b-z5">Z5</span
+            ><span class="readout__zone">VO2max</span>
+          </p>
+          <p class="readout__ends">Block ends in <span class="readout__time">1:36</span></p>
+        </div>
+
+        <div class="profile">
+          <!-- include:profile-graph -->
+          <span class="profile__now" aria-hidden="true">20:24</span>
+        </div>
+
+        <div class="hero__aside">
+          <p class="lead">
+            WattFrame is a distraction-free indoor cycling app. Build workouts from power zones, let
+            your smart trainer hold the watts, and see every ride afterwards.
+          </p>
+          <!-- include:download -->
+        </div>
+      </section>
+
+      <section class="block wrap" id="build" aria-labelledby="build-title">
+        <div class="block__body block__body--rule-z2">
+          <div class="block__text">
+            <p class="block__label">
+              <span class="tag b-z2">WARM-UP</span>Block 1 of 5 · Build<span class="block__time"
+                >10:00</span
+              >
+            </p>
+            <h2 id="build-title">Build it in minutes.</h2>
+            <p class="lead">
+              Stack warm-ups, zone blocks and intervals into a workout. Type the watts and WattFrame
+              shows the zone. Or import a .zwo file.
+            </p>
+          </div>
+          <div class="phone" aria-hidden="true">
+            <img src="img/builder.webp" alt="" width="390" height="844" loading="lazy" />
+          </div>
+        </div>
+      </section>
+
+      <section class="block block--reverse wrap" id="ride" aria-labelledby="ride-title">
+        <div class="block__body block__body--rule-z4">
+          <div class="block__text">
+            <p class="block__label">
+              <span class="tag b-z4">WORK</span>Block 2 of 5 · Ride<span class="block__time"
+                >12:00</span
+              >
+            </p>
+            <h2 id="ride-title">Then just ride.</h2>
+            <p class="lead">
+              Your trainer holds the target for you. The screen shows your power, the time left in
+              the block and the four metrics you choose.
+            </p>
+          </div>
+          <div class="phone" aria-hidden="true">
+            <img src="img/ride.webp" alt="" width="390" height="844" loading="lazy" />
+          </div>
+        </div>
+      </section>
+
+      <section class="block block--short wrap" id="ride-free" aria-labelledby="free-title">
+        <div class="block__body block__body--rule-z1">
+          <div class="block__text">
+            <p class="block__label">
+              <span class="tag b-z1">RECOVERY</span>Block 3 of 5 · Ride free<span
+                class="block__time"
+                >4:00</span
+              >
+            </p>
+            <h2 id="free-title">Or ride free.</h2>
+            <p class="lead">
+              No plan today? Start in any zone and change it whenever you like. Every change becomes
+              part of the ride.
+            </p>
+          </div>
+          <ul class="tiles" aria-label="The six power zones at an FTP of 205 W">
+            <li class="tile">
+              <span class="zone-badge b-z1">Z1</span
+              ><span><strong>Recovery</strong><span class="tile__watts">0–113 W</span></span>
+            </li>
+            <li class="tile">
+              <span class="zone-badge b-z2">Z2</span
+              ><span><strong>Endurance</strong><span class="tile__watts">114–154 W</span></span>
+            </li>
+            <li class="tile tile--chosen">
+              <span class="zone-badge b-z3">Z3</span
+              ><span><strong>Tempo</strong><span class="tile__watts">155–185 W</span></span>
+            </li>
+            <li class="tile">
+              <span class="zone-badge b-z4">Z4</span
+              ><span><strong>Threshold</strong><span class="tile__watts">186–215 W</span></span>
+            </li>
+            <li class="tile">
+              <span class="zone-badge b-z5">Z5</span
+              ><span><strong>VO2max</strong><span class="tile__watts">216–246 W</span></span>
+            </li>
+            <li class="tile">
+              <span class="zone-badge b-z6">Z6</span
+              ><span><strong>Anaerobic</strong><span class="tile__watts">247+ W</span></span>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="block block--reverse wrap" id="review" aria-labelledby="review-title">
+        <div class="block__body block__body--rule-z5">
+          <div class="block__text">
+            <p class="block__label">
+              <span class="tag b-z5">WORK</span>Block 4 of 5 · Review<span class="block__time"
+                >12:00</span
+              >
+            </p>
+            <h2 id="review-title">See what you did.</h2>
+            <p class="lead">
+              Power, heart rate and cadence on one time axis, block by block, with your time in each
+              zone.
+            </p>
+          </div>
+          <div class="card review">
+            <p class="review__head"><strong>Power</strong><span>avg 153 W</span></p>
+            <!-- include:chart-power -->
+            <p class="review__head review__head--next">
+              <strong>Heart rate</strong><span>avg 134 bpm</span>
+            </p>
+            <!-- include:chart-hr -->
+          </div>
+        </div>
+      </section>
+
+      <section class="block block--closing wrap" id="get" aria-labelledby="get-title">
+        <div class="block__body block__body--rule-z2">
+          <p class="block__label">Block 5 of 5 · Cool-down</p>
+          <h2 class="closing__title" id="get-title">Get WattFrame.</h2>
+          <!-- include:download -->
+        </div>
+      </section>
+    </main>
+
+    <div class="wrap"><!-- include:footer --></div>
+  </body>
+</html>
