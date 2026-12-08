@@ -43,18 +43,28 @@ const inSheet = (name: string | RegExp) =>
 const noSheet = () => waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
 /**
- * Makes every write wait. The returned function lets them through, in order, and gives
- * the store its own write back.
+ * Makes every write wait. Once a write is waiting, `finish` lets them through, in order,
+ * and `fail` makes them fail. Both give the store its own write back.
  */
 function holdWrites(store: ReturnType<typeof memoryFileStore>) {
   const write = store.write;
+  let waiting = 0;
   let release = () => {};
-  const held = new Promise<void>((resolve) => (release = resolve));
-  store.write = (...file) => held.then(() => write(...file));
-  return () => {
-    store.write = write;
-    release();
+  let refuse = () => {};
+  const held = new Promise<void>((resolve, reject) => {
+    release = resolve;
+    refuse = () => reject(new Error("disk full"));
+  });
+  store.write = (...file) => {
+    waiting += 1;
+    return held.then(() => write(...file));
   };
+  const end = (how: () => void) => async () => {
+    await waitFor(() => expect(waiting).toBeGreaterThan(0));
+    store.write = write;
+    how();
+  };
+  return { finish: end(release), fail: end(refuse) };
 }
 
 /** Types in a field and leaves it, as a rider does. */
@@ -565,7 +575,7 @@ test("while a deleted block is being put back, no sheet opens on the workout", a
   fireEvent.click(inSheet(/^Delete block/));
   await noSheet();
 
-  const finish = holdWrites(store);
+  const { finish } = holdWrites(store);
   fireEvent.click(button("Undo"));
   expect(button("Undo").disabled).toBe(true);
 
@@ -576,7 +586,7 @@ test("while a deleted block is being put back, no sheet opens on the workout", a
   fireEvent.click(button("Undo"));
   expect(screen.queryByRole("dialog")).toBeNull();
 
-  finish();
+  await finish();
   await waitFor(() => expect(blockNames()).toHaveLength(2));
   expect(savedBlocks(store)).toEqual([steady(100, 600), steady(170, 300)]);
 
@@ -595,20 +605,50 @@ test("a write that is still running when the Builder is left holds it on return 
   fireEvent.click(inSheet(/^Delete block/));
   await noSheet();
 
-  const finish = holdWrites(store);
+  const { finish } = holdWrites(store);
   fireEvent.click(button("Undo"));
   goTo("Profile");
   goTo("Builder");
 
   expect(blockNames()).toHaveLength(1);
+  // The undo that is running is still on the screen, and still held.
+  expect(button("Undo").disabled).toBe(true);
   fireEvent.click(button(/^Block 1 of 1/));
   fireEvent.click(button("Clear"));
   expect(screen.queryByRole("dialog")).toBeNull();
 
-  finish();
+  await finish();
   await waitFor(() => expect(blockNames()).toHaveLength(2));
+  expect(screen.getByRole("status").textContent).toBe("");
   fireEvent.click(button(/^Block 1 of 2: Z1 Recovery, 100 W/));
   expect(screen.getByRole("dialog", { name: "Block 1 of 2" })).toBeTruthy();
+});
+
+test("an undo that fails while the rider is elsewhere says so on return, and can be tried again", async () => {
+  const { store } = openBuilder([steady(100, 600), steady(170, 300)]);
+  fireEvent.click(button(/^Block 1 of 2/));
+  fireEvent.click(inSheet(/^Delete block/));
+  await noSheet();
+
+  const { fail } = holdWrites(store);
+  fireEvent.click(button("Undo"));
+  goTo("Profile");
+  // The failure arrives while another view is shown.
+  await fail();
+  await new Promise((resolve) => setTimeout(resolve));
+  expect(savedBlocks(store)).toEqual([steady(170, 300)]);
+  goTo("Builder");
+
+  expect(await screen.findByText("The block could not be put back")).toBeTruthy();
+  expect(blockNames()).toEqual(["Block 1 of 1: Z3 Tempo, 170 W, 5:00"]);
+
+  // Still there after leaving again: the rider asked for the block and does not have it.
+  goTo("Profile");
+  goTo("Builder");
+  fireEvent.click(button("Try again"));
+  await waitFor(() => expect(blockNames()).toHaveLength(2));
+  expect(savedBlocks(store)).toEqual([steady(100, 600), steady(170, 300)]);
+  expect(screen.getByRole("status").textContent).toBe("");
 });
 
 test("without an FTP, Set FTP sets it and stays on the Builder", async () => {

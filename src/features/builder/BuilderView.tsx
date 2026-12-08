@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef, useState } from "react";
-import { useDraft } from "../../app/DraftContext";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useDraft, type Deleted } from "../../app/DraftContext";
 import { useProfile } from "../../app/ProfileContext";
 import {
   DURATION_DEFAULT,
@@ -30,13 +30,6 @@ type Open =
   | { sheet: "actions"; index: number }
   | { sheet: "clear" };
 
-/** The block that was just deleted, so it can be put back. */
-interface Deleted {
-  /** The workout as it was before. */
-  before: Block[];
-  index: number;
-}
-
 /**
  * The Builder: a workout as blocks in a graph. A block is added in the dashed slot or
  * beside another block, and a tap on a block opens what can be done with it. The workout
@@ -44,10 +37,8 @@ interface Deleted {
  */
 export function BuilderView() {
   const { profile, saveFtp } = useProfile();
-  const { draft, saveBlocks, saving } = useDraft();
+  const { draft, saveBlocks, saving, undo, putBack, forgetUndo } = useDraft();
   const [open, setOpen] = useState<Open | null>(null);
-  const [deleted, setDeleted] = useState<Deleted | null>(null);
-  const [undo, setUndo] = useState<"ready" | "running" | "failed">("ready");
   const viewRef = useRef<HTMLDivElement>(null);
   /** What gets the focus once the sheets are closed, when what had it is gone. */
   const focusNext = useRef<string | null>(null);
@@ -70,11 +61,13 @@ export function BuilderView() {
     target?.focus({ preventScroll: true });
   });
 
-  /** Writes the workout, then forgets the deleted block unless this change was the deletion. */
+  // The offer to undo ends when the Builder is left. An undo that was asked for does not:
+  // if it fails while the rider is elsewhere, the message is here on return.
+  useEffect(() => forgetUndo, [forgetUndo]);
+
+  /** Writes the workout. Only a deletion can be undone afterwards. */
   async function change(next: Block[], after: { focus?: string; deleted?: Deleted } = {}) {
-    await saveBlocks(next);
-    setDeleted(after.deleted ?? null);
-    setUndo("ready");
+    await saveBlocks(next, { deleted: after.deleted });
     focusNext.current = after.focus ?? null;
   }
 
@@ -91,14 +84,10 @@ export function BuilderView() {
   const adding = (at: number): Open =>
     ftp === null ? { sheet: "ftp", thenAddAt: at } : { sheet: "add", at };
 
-  async function putBack() {
-    if (!deleted || saving) return;
-    setUndo("running");
-    try {
-      await change(deleted.before, { focus: `block-${deleted.index}` });
-    } catch {
-      setUndo("failed");
-    }
+  async function restore() {
+    if (undo === null) return;
+    const { index } = undo.deleted;
+    if (await putBack()) focusNext.current = `block-${index}`;
   }
 
   function placeOfNew(at: number): string {
@@ -170,16 +159,16 @@ export function BuilderView() {
 
       <Message
         text={
-          deleted === null
+          undo === null
             ? null
-            : undo === "failed"
+            : undo.state === "failed"
               ? "The block could not be put back"
               : "Block deleted"
         }
-        tone={undo === "failed" ? "problem" : "done"}
+        tone={undo?.state === "failed" ? "problem" : "done"}
         action={{
-          label: undo === "failed" ? "Try again" : "Undo",
-          onClick: () => void putBack(),
+          label: undo?.state === "failed" ? "Try again" : "Undo",
+          onClick: () => void restore(),
           disabled: saving,
         }}
       />

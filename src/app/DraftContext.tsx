@@ -1,18 +1,41 @@
-import { createContext, use, useRef, useState } from "react";
+import { createContext, use, useCallback, useRef, useState } from "react";
 import type { Block } from "../domain/workout";
 import { saveDraft, type Draft } from "../storage/draftFile";
 import type { FileStore } from "../storage/fileStore";
 
+/** A block that was deleted, so that it can be put back. */
+export interface Deleted {
+  /** The workout as it was before. */
+  before: Block[];
+  /** Where the block was. */
+  index: number;
+}
+
+/** The offer to put the last deleted block back, and how far that is. */
+export interface Undo {
+  deleted: Deleted;
+  state: "ready" | "running" | "failed";
+}
+
 interface DraftContextValue {
   /** The workout in the Builder. */
   draft: Draft;
-  /** Writes the new blocks to the phone, then shows them. Rejects if they could not be written. */
-  saveBlocks: (blocks: Block[]) => Promise<void>;
+  /**
+   * Writes the new blocks to the phone, then shows them. Rejects if they could not be
+   * written. A change that deletes a block says so, and the block can then be put back;
+   * any other change ends that offer.
+   */
+  saveBlocks: (blocks: Block[], change?: { deleted?: Deleted }) => Promise<void>;
   /**
    * True while a save is running or waiting. What is shown is then about to change, so
    * nothing that builds on it may start.
    */
   saving: boolean;
+  undo: Undo | null;
+  /** Puts the deleted block back. Resolves to whether it is back; if not, `undo` says "failed". */
+  putBack: () => Promise<boolean>;
+  /** Ends an offer the rider did not take. One that is running or has failed stays. */
+  forgetUndo: () => void;
 }
 
 const DraftContext = createContext<DraftContextValue | null>(null);
@@ -27,20 +50,25 @@ interface DraftProviderProps {
 /**
  * Holds the Builder's workout above the views, so it is still there after a change of tab.
  * Like the profile, what is shown is always what is saved: a change shows once it is written.
+ *
+ * The undo is kept here too: a write can end after the Builder was left, and what it
+ * ended with must still be there when the rider comes back.
  */
 export function DraftProvider({ store, initial, children }: DraftProviderProps) {
   const [draft, setDraft] = useState(initial);
   // Saves run one after another, in the order they were asked for.
   const lastSave = useRef<Promise<unknown>>(Promise.resolve());
   const [pending, setPending] = useState(0);
+  const [undo, setUndo] = useState<Undo | null>(null);
 
-  function saveBlocks(blocks: Block[]): Promise<void> {
+  function saveBlocks(blocks: Block[], change: { deleted?: Deleted } = {}): Promise<void> {
     setPending((count) => count + 1);
     const write = lastSave.current.then(async () => {
       try {
         const next = { blocks };
         await saveDraft(store, next);
         setDraft(next);
+        setUndo(change.deleted ? { deleted: change.deleted, state: "ready" } : null);
       } finally {
         setPending((count) => count - 1);
       }
@@ -50,7 +78,26 @@ export function DraftProvider({ store, initial, children }: DraftProviderProps) 
     return write;
   }
 
-  return <DraftContext value={{ draft, saveBlocks, saving: pending > 0 }}>{children}</DraftContext>;
+  async function putBack(): Promise<boolean> {
+    if (undo === null || pending > 0) return false;
+    const { deleted } = undo;
+    setUndo({ deleted, state: "running" });
+    try {
+      await saveBlocks(deleted.before);
+      return true;
+    } catch {
+      setUndo({ deleted, state: "failed" });
+      return false;
+    }
+  }
+
+  const forgetUndo = useCallback(() => setUndo((now) => (now?.state === "ready" ? null : now)), []);
+
+  return (
+    <DraftContext value={{ draft, saveBlocks, saving: pending > 0, undo, putBack, forgetUndo }}>
+      {children}
+    </DraftContext>
+  );
 }
 
 export function useDraft(): DraftContextValue {
