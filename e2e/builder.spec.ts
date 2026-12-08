@@ -248,18 +248,27 @@ test("with the keyboard open the block's details scroll, and the block can still
   expect(box.y).toBeGreaterThan(0);
   expect(Math.round(box.y + box.height)).toBe(height);
 
-  // The field being typed in and the button that adds the block can both be brought
-  // into the space that is left.
-  for (const control of [
-    sheet(page).getByRole("textbox", { name: "Duration" }),
-    sheet(page).getByRole("button", { name: "Add block", exact: true }),
-  ]) {
-    await control.scrollIntoViewIfNeeded();
-    const place = await boxOf(control);
-    expect(place.y).toBeGreaterThanOrEqual(box.y);
-    expect(place.y + place.height).toBeLessThanOrEqual(height);
-  }
-  await sheet(page).getByRole("button", { name: "Add block", exact: true }).tap();
+  // The sheet is taller than the space that is left, and it is the rider who can scroll
+  // it: a sheet that only a program can scroll would pass a check that scrolls for them.
+  const scroll = () =>
+    section.evaluate((element) => ({
+      top: element.scrollTop,
+      room: element.scrollHeight - element.clientHeight,
+      overflow: getComputedStyle(element).overflowY,
+    }));
+  const before = await scroll();
+  expect(before.room).toBeGreaterThan(0);
+  expect(before.overflow).toBe("auto");
+
+  // Scrolled as a rider does, the sheet brings "Add block" into the space above the keyboard.
+  const add = sheet(page).getByRole("button", { name: "Add block", exact: true });
+  await page.mouse.move(180, box.y + box.height / 2);
+  await page.mouse.wheel(0, before.room);
+  await expect.poll(async () => (await scroll()).top).toBe(before.room);
+  const place = await boxOf(add);
+  expect(place.y).toBeGreaterThanOrEqual(box.y);
+  expect(place.y + place.height).toBeLessThanOrEqual(height);
+  await add.tap();
 
   await expect(sheet(page)).toHaveCount(0);
   await expect(blocks(page)).toHaveAccessibleName("Block 1 of 1: Z4 Threshold, 200 W, 20:00");
