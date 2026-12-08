@@ -55,7 +55,7 @@ test("the bottom bar switches the view", () => {
   expect(screen.getByRole("heading", { level: 1, name: "Profile" })).toBeTruthy();
 
   goTo("Builder");
-  expect(screen.getByRole("heading", { level: 1, name: "Builder" })).toBeTruthy();
+  expect(screen.getByRole("heading", { level: 1, name: "New workout" })).toBeTruthy();
 });
 
 test("the Completed tab shows its empty state, and Go to Ride opens Ride", () => {
@@ -155,7 +155,9 @@ test("after a change of view the focus is on the title of the new view", () => {
   const open = screen.getByRole("button", { name: "Open the Builder" });
   open.focus();
   fireEvent.click(open);
-  expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Builder" }));
+  expect(document.activeElement).toBe(
+    screen.getByRole("heading", { level: 1, name: "New workout" }),
+  );
 
   pressBack();
   expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Workouts" }));

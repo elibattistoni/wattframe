@@ -1,0 +1,89 @@
+import { expect, test } from "vitest";
+import type { Block } from "../../domain/workout";
+import {
+  axisMinutes,
+  axisTicks,
+  blockBoxes,
+  GRAPH,
+  slotBox,
+  xOfSeconds,
+  yOfPower,
+  zoneBands,
+} from "./graph";
+
+const steady = (power: number, seconds: number): Block => ({ type: "steady", power, seconds });
+
+test("the heights are those of the design board", () => {
+  expect(yOfPower(0)).toBe(176);
+  expect(yOfPower(1)).toBeCloseTo(48.4, 5);
+  expect(yOfPower(0.55)).toBeCloseTo(105.8, 1);
+  expect(yOfPower(1.2)).toBeCloseTo(22.9, 1);
+  // The highest target does not fit the plot: it stops at the top.
+  expect(yOfPower(1.5)).toBe(GRAPH.top);
+});
+
+test("the zone bands fill the plot from 0 W to its top, without gaps", () => {
+  const bands = zoneBands();
+  expect(bands.map(({ zone }) => zone)).toEqual([1, 2, 3, 4, 5, 6]);
+  expect(bands[0]?.y).toBeCloseTo(105.8, 1);
+  expect((bands[0]?.y ?? 0) + (bands[0]?.height ?? 0)).toBe(176);
+  expect(bands[5]?.y).toBe(GRAPH.top);
+  bands.slice(1).forEach((band, index) => {
+    expect(band.y + band.height).toBeCloseTo(bands[index]?.y ?? 0, 5);
+  });
+});
+
+test("the time axis shows 60 minutes, or the next half hour that holds the workout", () => {
+  expect(axisMinutes(0)).toBe(60);
+  expect(axisMinutes(3600)).toBe(60);
+  expect(axisMinutes(3630)).toBe(90);
+  expect(axisMinutes(5400)).toBe(90);
+  expect(axisMinutes(3 * 3600)).toBe(180);
+  expect(axisTicks(60).map(({ x, minutes }) => [x, minutes])).toEqual([
+    [34, 0],
+    [82, 10],
+    [130, 20],
+    [178, 30],
+    [226, 40],
+    [274, 50],
+    [322, 60],
+  ]);
+  expect(axisTicks(90).map(({ minutes }) => minutes)).toEqual([0, 15, 30, 45, 60, 75, 90]);
+  expect(xOfSeconds(2700, 90)).toBe(178);
+});
+
+test("a block is as wide as its time and as tall as its power, as on the board", () => {
+  // The board's second block: 10 minutes after a 10 minute block.
+  const boxes = blockBoxes([steady(0.5, 600), steady(0.683, 600)], 60);
+  expect(boxes[1]?.x).toBe(82);
+  expect(boxes[1]?.width).toBe(47);
+  expect(boxes[1]?.y).toBeCloseTo(88.9, 0);
+  expect((boxes[1]?.y ?? 0) + (boxes[1]?.height ?? 0)).toBe(176);
+});
+
+test("a block of 30 seconds or of 0 W can still be seen", () => {
+  const [short, flat] = blockBoxes([steady(1, 30), steady(0, 600)], 180);
+  expect(short?.width).toBe(2);
+  expect(flat?.height).toBe(2);
+});
+
+test("the empty slot covers the plot up to the FTP line", () => {
+  expect(slotBox([], 60)).toEqual({ x: 34, y: yOfPower(1), width: 288, height: 176 - yOfPower(1) });
+});
+
+test("the slot after the last block is as tall as that block, and never too low to tap", () => {
+  const high = slotBox([steady(0.75, 600)], 60);
+  expect(high.x).toBe(84);
+  expect(high.width).toBe(40);
+  expect(high.y).toBeCloseTo(80.3, 1);
+  expect(high.y + high.height).toBe(176);
+
+  const low = slotBox([steady(0.1, 600)], 60);
+  expect(low.height).toBe(46);
+});
+
+test("the slot stays inside the drawing when the workout fills the axis", () => {
+  const slot = slotBox([steady(0.5, 3600)], 60);
+  expect(slot.x).toBe(324);
+  expect(slot.x + slot.width).toBe(356);
+});

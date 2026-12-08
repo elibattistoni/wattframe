@@ -1,0 +1,91 @@
+{
+  "description": "Three steady blocks built at an FTP of 205 W: 105 W for 10:00, 135 W for 20:00, 170 W for 5:00.",
+  "blocks": [
+    {
+      "type": "steady",
+      "power": 0.5121951219512195,
+      "seconds": 600
+    },
+    {
+      "type": "steady",
+      "power": 0.6585365853658537,
+      "seconds": 1200
+    },
+    {
+      "type": "steady",
+      "power": 0.8292682926829268,
+      "seconds": 300
+    }
+  ],
+  "expanded": [
+    {
+      "ftp": 205,
+      "steps": [
+        {
+          "start": 0,
+          "duration": 600,
+          "watts": 105,
+          "block": 0
+        },
+        {
+          "start": 600,
+          "duration": 1200,
+          "watts": 135,
+          "block": 1
+        },
+        {
+          "start": 1800,
+          "duration": 300,
+          "watts": 170,
+          "block": 2
+        }
+      ]
+    },
+    {
+      "ftp": 250,
+      "steps": [
+        {
+          "start": 0,
+          "duration": 600,
+          "watts": 128,
+          "block": 0
+        },
+        {
+          "start": 600,
+          "duration": 1200,
+          "watts": 165,
+          "block": 1
+        },
+        {
+          "start": 1800,
+          "duration": 300,
+          "watts": 207,
+          "block": 2
+        }
+      ]
+    },
+    {
+      "ftp": 163,
+      "steps": [
+        {
+          "start": 0,
+          "duration": 600,
+          "watts": 83,
+          "block": 0
+        },
+        {
+          "start": 600,
+          "duration": 1200,
+          "watts": 107,
+          "block": 1
+        },
+        {
+          "start": 1800,
+          "duration": 300,
+          "watts": 135,
+          "block": 2
+        }
+      ]
+    }
+  ]
+}

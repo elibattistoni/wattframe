@@ -1,0 +1,108 @@
+/* Nearly as wide as the screen: 6 px at each side, as on the design. */
+.graph {
+  position: relative;
+  margin: var(--space-7) 6px 0;
+}
+
+.drawing {
+  display: block;
+  font-family: var(--font-body);
+}
+
+.band {
+  opacity: 0.08;
+}
+
+.band[data-zone="1"] {
+  opacity: 0.1;
+}
+
+.band[data-zone="1"],
+.block[data-zone="1"] {
+  fill: var(--zone-1);
+}
+.band[data-zone="2"],
+.block[data-zone="2"] {
+  fill: var(--zone-2);
+}
+.band[data-zone="3"],
+.block[data-zone="3"] {
+  fill: var(--zone-3);
+}
+.band[data-zone="4"],
+.block[data-zone="4"] {
+  fill: var(--zone-4);
+}
+.band[data-zone="5"],
+.block[data-zone="5"] {
+  fill: var(--zone-5);
+}
+.band[data-zone="6"],
+.block[data-zone="6"] {
+  fill: var(--zone-6);
+}
+
+.base {
+  stroke: var(--color-border-strong);
+}
+
+.beyond {
+  stroke: var(--color-border-strong);
+  stroke-dasharray: 2 3;
+}
+
+.ftpLine {
+  stroke: var(--color-text-secondary);
+  stroke-dasharray: 3 4;
+  opacity: 0.45;
+}
+
+.ftpLabel {
+  font-size: 8.5px;
+  fill: var(--color-text-secondary);
+  opacity: 0.8;
+}
+
+.axisLabel {
+  font-size: 9px;
+  fill: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.tick {
+  stroke: var(--color-border-bright);
+  stroke-width: 1;
+}
+
+/* The buttons over the drawing. They show nothing of their own: the bar under them does. */
+.blockButton {
+  position: absolute;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.slot,
+.firstSlot {
+  position: absolute;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px dashed var(--color-border-dashed);
+  border-radius: 6px;
+  background: var(--color-slot);
+  color: var(--color-text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.firstSlot {
+  flex-direction: column;
+  gap: var(--space-2);
+  border-radius: 8px;
+  font: var(--text-detail);
+  font-weight: 600;
+}

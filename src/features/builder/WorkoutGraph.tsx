@@ -1,0 +1,211 @@
+import {
+  formatDuration,
+  percentOfFtp,
+  totalSeconds,
+  wattsOf,
+  zoneOfWatts,
+  type Block,
+} from "../../domain/workout";
+import { zoneRanges } from "../../domain/zones";
+import { PlusIcon } from "../../ui/icons";
+import {
+  axisMinutes,
+  axisTicks,
+  blockBoxes,
+  GRAPH,
+  slotBox,
+  yOfPower,
+  zoneBands,
+  type Box,
+} from "./graph";
+import styles from "./WorkoutGraph.module.css";
+
+/** The FTP the zones are worked out with when the rider has none: only the shares matter. */
+const NO_FTP = 1000;
+
+interface WorkoutGraphProps {
+  blocks: readonly Block[];
+  /** The FTP that turns the blocks into watts; null if the rider has none yet. */
+  ftp: number | null;
+  /** The slot: "Add first block" on an empty graph, "+" after the last block. */
+  onAdd: () => void;
+  onBlock: (index: number) => void;
+  /**
+   * True while the workout is being written and nothing may start from it. The buttons
+   * keep their look and the focus: the moment is short, and happens at every change.
+   */
+  held?: boolean;
+}
+
+/** A place on the drawing as a share of its size, for a button laid over it. */
+function over(box: Box): React.CSSProperties {
+  return {
+    left: `${(box.x / GRAPH.width) * 100}%`,
+    top: `${(box.y / GRAPH.height) * 100}%`,
+    width: `${(box.width / GRAPH.width) * 100}%`,
+    height: `${(box.height / GRAPH.height) * 100}%`,
+  };
+}
+
+/** What a block is, in words: "Z2 Endurance, 135 W, 10:00". */
+export function describeBlock(block: Block, ftp: number | null): string {
+  const zone = zoneOfWatts(wattsOf(block.power, ftp ?? NO_FTP), ftp ?? NO_FTP);
+  const power =
+    ftp === null
+      ? `${percentOfFtp(wattsOf(block.power, NO_FTP), NO_FTP)}% FTP`
+      : `${wattsOf(block.power, ftp)} W`;
+  return `Z${zone.id} ${zone.name}, ${power}, ${formatDuration(block.seconds)}`;
+}
+
+/**
+ * The workout as a graph: time across, power up, a bar per block in its zone's colour.
+ * The drawing is a picture; the blocks and the slot are buttons laid over it.
+ */
+export function WorkoutGraph({ blocks, ftp, onAdd, onBlock, held }: WorkoutGraphProps) {
+  const total = totalSeconds(blocks);
+  const axis = axisMinutes(total);
+  const ticks = axisTicks(axis);
+  const boxes = blockBoxes(blocks, axis);
+  const slot = slotBox(blocks, axis);
+  const ranges = ftp === null ? null : zoneRanges(ftp);
+  const zoneOf = (block: Block) =>
+    zoneOfWatts(wattsOf(block.power, ftp ?? NO_FTP), ftp ?? NO_FTP).id;
+  const label =
+    blocks.length === 0
+      ? "Empty workout graph"
+      : `Workout graph: ${blocks.length} ${blocks.length === 1 ? "block" : "blocks"}, ${formatDuration(total)} in total`;
+
+  const bands = zoneBands();
+
+  return (
+    <section aria-label="Workout graph" className={styles.graph}>
+      <svg
+        viewBox={`0 0 ${GRAPH.width} ${GRAPH.height}`}
+        width="100%"
+        role="img"
+        aria-label={label}
+        className={styles.drawing}
+      >
+        {bands.map((band) => (
+          <rect
+            key={band.zone}
+            className={styles.band}
+            data-zone={band.zone}
+            x={GRAPH.left}
+            y={band.y}
+            width={GRAPH.right - GRAPH.left}
+            height={band.height}
+          />
+        ))}
+        <line
+          className={styles.base}
+          x1={GRAPH.left}
+          x2={GRAPH.right}
+          y1={GRAPH.base}
+          y2={GRAPH.base}
+        />
+        <line
+          className={styles.ftpLine}
+          x1={GRAPH.left}
+          x2={GRAPH.right}
+          y1={yOfPower(1)}
+          y2={yOfPower(1)}
+        />
+        <text
+          className={styles.ftpLabel}
+          x={GRAPH.right - 2}
+          y={yOfPower(1) - 3.4}
+          textAnchor="end"
+        >
+          FTP
+        </text>
+        {ranges ? (
+          <g className={styles.axisLabel} textAnchor="end">
+            {ranges.map(({ zone, to }) =>
+              to === null || zone.upTo === null ? null : (
+                <text key={zone.id} x={GRAPH.left - 4} y={yOfPower(zone.upTo / 100) + 3}>
+                  {to}
+                </text>
+              ),
+            )}
+            <text x={GRAPH.left - 4} y={GRAPH.base + 3}>
+              0 W
+            </text>
+          </g>
+        ) : null}
+        <line
+          className={styles.beyond}
+          x1={GRAPH.right}
+          x2={GRAPH.right + 30}
+          y1={GRAPH.base}
+          y2={GRAPH.base}
+        />
+        <g className={styles.tick}>
+          {ticks.map(({ x }) => (
+            <line key={x} x1={x} x2={x} y1={GRAPH.base} y2={GRAPH.base + 4} />
+          ))}
+        </g>
+        <g className={styles.axisLabel} textAnchor="middle">
+          {ticks.map(({ x, minutes }, index) => (
+            <text key={x} x={x} y={GRAPH.base + 15} textAnchor={index === 0 ? "start" : undefined}>
+              {index < ticks.length - 1 ? minutes : axis === 60 ? "60+ min" : `${minutes} min`}
+            </text>
+          ))}
+        </g>
+        {boxes.map((box, index) => (
+          <rect
+            // Blocks have no identity of their own: the place in the list tells them apart.
+            key={index}
+            className={styles.block}
+            data-zone={zoneOf(blocks[index] as Block)}
+            x={box.x}
+            y={box.y}
+            width={box.width}
+            height={box.height}
+            rx={Math.min(2, box.width / 2)}
+          />
+        ))}
+      </svg>
+
+      {boxes.map((box, index) => (
+        <button
+          key={index}
+          type="button"
+          className={styles.blockButton}
+          data-focus={`block-${index}`}
+          // As tall as the plot, so a low block is as easy to tap as a high one.
+          style={over({ ...box, y: GRAPH.top, height: GRAPH.base - GRAPH.top })}
+          aria-label={`Block ${index + 1} of ${blocks.length}: ${describeBlock(blocks[index] as Block, ftp)}`}
+          aria-disabled={held || undefined}
+          onClick={() => onBlock(index)}
+        />
+      ))}
+
+      {blocks.length === 0 ? (
+        <button
+          type="button"
+          className={styles.firstSlot}
+          data-focus="slot"
+          style={over(slot)}
+          aria-disabled={held || undefined}
+          onClick={onAdd}
+        >
+          <PlusIcon size={24} />
+          <span>Add first block</span>
+        </button>
+      ) : (
+        <button
+          type="button"
+          className={styles.slot}
+          data-focus="slot"
+          style={over(slot)}
+          aria-label="Add block after the last one"
+          aria-disabled={held || undefined}
+          onClick={onAdd}
+        >
+          <PlusIcon size={18} />
+        </button>
+      )}
+    </section>
+  );
+}

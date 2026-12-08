@@ -6,6 +6,11 @@ interface ButtonProps {
   /** "submit" sends the form the button is in. */
   type?: "button" | "submit";
   disabled?: boolean;
+  /**
+   * True while the button cannot be used for a moment. It keeps its look and the focus,
+   * and says "unavailable" to a screen reader; the code behind it ignores the press.
+   */
+  held?: boolean;
 }
 
 /** The primary action: one per view or sheet. */
@@ -31,10 +36,29 @@ export function SecondaryButton({ children, onClick, type = "button", disabled }
   );
 }
 
-/** A small action next to a value, such as "Edit FTP". It looks 32 px tall and is 44 px to tap. */
-export function SmallButton({ children, onClick }: ButtonProps) {
+/** The action that removes something, in a sheet that asks first. */
+export function DangerButton({ children, onClick, type = "button", disabled }: ButtonProps) {
   return (
-    <button type="button" className={styles.small} onClick={onClick}>
+    <button
+      type={type}
+      className={`${styles.button} ${styles.danger}`}
+      onClick={onClick}
+      disabled={disabled}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** A small action next to a value, such as "Edit FTP". It looks 32 px tall and is 44 px to tap. */
+export function SmallButton({ children, onClick, held }: ButtonProps) {
+  return (
+    <button
+      type="button"
+      className={styles.small}
+      onClick={onClick}
+      aria-disabled={held || undefined}
+    >
       <span>{children}</span>
     </button>
   );

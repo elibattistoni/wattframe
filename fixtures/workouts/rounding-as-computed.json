@@ -1,0 +1,9 @@
+{
+  "description": "The product of the share and the FTP is rounded as the computer holds it, not as it is on paper. A block built as 115 W at an FTP of 100 W keeps the share 1.15. At 50 W that is 57.5 W on paper and 57.49999999999999 in double precision, so 57 W. At 70 W it is 80.5 W on paper and as held, so 81 W.",
+  "blocks": [{ "type": "steady", "power": 1.15, "seconds": 300 }],
+  "expanded": [
+    { "ftp": 100, "steps": [{ "start": 0, "duration": 300, "watts": 115, "block": 0 }] },
+    { "ftp": 50, "steps": [{ "start": 0, "duration": 300, "watts": 57, "block": 0 }] },
+    { "ftp": 70, "steps": [{ "start": 0, "duration": 300, "watts": 81, "block": 0 }] }
+  ]
+}

@@ -1,0 +1,66 @@
+/* Pinned to the bottom of the view, above the bottom bar. */
+.place {
+  position: sticky;
+  bottom: var(--space-3);
+  margin: auto var(--gutter) var(--space-3);
+}
+
+.message {
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--color-border-bright);
+  border-radius: var(--radius-button);
+  background: var(--color-selected);
+  box-shadow: var(--shadow-message);
+}
+
+.mark {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--color-positive);
+  color: var(--color-on-primary);
+}
+
+.text {
+  flex: 1;
+  font: var(--text-body);
+  font-weight: 600;
+}
+
+/* 44 px to tap, 32 px to look at; it does not make the message taller. */
+.action {
+  flex: none;
+  height: var(--touch-min);
+  margin: -10px -4px -10px 0;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.action > span {
+  height: 32px;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--color-border-dashed);
+  border-radius: 8px;
+  font: var(--text-detail);
+  font-weight: 600;
+}
+
+.action:disabled {
+  color: var(--color-text-muted);
+  cursor: default;
+}

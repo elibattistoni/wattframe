@@ -1,0 +1,10 @@
+.options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.problem {
+  font: var(--text-detail);
+  color: var(--color-danger-text);
+}
