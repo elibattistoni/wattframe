@@ -34,8 +34,11 @@ The core knows nothing about real time or Bluetooth. Four things are passed in:
 - `TrainerLink` and `HeartRateLink`: the devices. `sim/SimulatedTrainer` and
   `sim/SimulatedHeartRate` implement them in memory; the Bluetooth ones come in R0.3.
 
-`SessionEngine` runs one ride at a time and hands every recorded second to a `RideLog`. The
-tests keep that in memory; the writer of the files on the phone is the next step.
+`SessionEngine` runs one ride at a time and hands every step, second and event to a
+`RideLog`. `recording/` writes them to the phone's files (`SessionStore` makes a ride's
+folder, `FileRideLog` writes it) and reads a ride back (`SessionStore.read`). The format is in
+[docs/architecture.md](../docs/architecture.md), "Recorded rides". The engine's tests keep a
+ride in memory; the recording's tests use the same files in a temporary folder.
 
 ## Rules for code in `engine/core`
 

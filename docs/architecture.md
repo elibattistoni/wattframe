@@ -115,6 +115,7 @@ start.
 | `Links.kt`         | What the engine needs from a trainer and a heart rate monitor            |
 | `Clock.kt`         | The time and "run this later", passed in from outside                    |
 | `sim/`             | A simulated trainer and heart rate monitor that implement the same links |
+| `recording/`       | The files of a recorded ride: writing them, and reading them back        |
 
 Rules the engine keeps. Each one has a test named after it:
 
@@ -185,13 +186,65 @@ Decisions:
 - **JUnit 4 through `kotlin-test-junit`**, the JUnit the Android project already uses. It is
   the only dependency of the engine, and only of its tests.
 
-Not built yet: the files of a recording on the phone, the Capacitor plugin that connects the
-engine to the interface (both R0.2), Bluetooth and the foreground service (R0.3).
+### Recorded rides: `engine/core/recording`
+
+One folder per ride, in `sessions/` in the app's private folder. The folder's name is the
+ride's id: its start time in UTC, as `20261208-204512`; a second ride started in the same
+second gets `-2`, and so on. Only `SessionStore` and `FileRideLog` write there. An id that
+comes from outside is used only if it has that form, so it can never point out of the folder.
+
+| File         | What it holds                                                                                   | Written                                                    |
+| ------------ | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `header.csv` | `key,value` lines: version (1), id, mode, start time, data source, the ride's FTP               | Once, last of the start files: no header, no ride          |
+| `info.json`  | What the interface keeps with the ride (the workout as built, a name), as given                 | Once, at the start; absent if the interface gave nothing   |
+| `steps.csv`  | `index,start_ms,duration_ms,start_w,end_w,tag`                                                  | At the start for a plan; one line per new target when free |
+| `rows.csv`   | `slot,wall_ms,state,hold,workout_ms,step,target_w,applied_w,power_w,cadence_rpm,heart_rate_bpm` | One line per second of the session clock                   |
+| `events.csv` | `wall_ms,session_ms,workout_ms,type,detail`: pause, hold, target, link error…                   | As they happen                                             |
+| `end.csv`    | `key,value` lines: version, how it ended, end time, times, rows, missed seconds, write errors   | Once, at the end: without it the ride did not end properly |
+
+Rules, each with a test:
+
+- **A line counts only when it ends with a line feed.** A reader keeps every complete line
+  and leaves out a last line without one. A ride that was cut short is read up to its last
+  whole second, and nothing is made up.
+- **A missing value is an empty field, never 0.** A second without a row stays missing: it
+  is counted (`missed_seconds`), not filled in.
+- **Free text is the last field and is escaped** (`\\`, `\n`, `\r`, `\0`), so a step's tag or
+  an event's detail can hold commas and line feeds.
+- **Every line goes to the operating system as it is written**, so it survives the app being
+  stopped. Every 5 rows, and at the end, the files are also put on the disk (`force`), so a
+  power cut loses a few seconds at most.
+- **A write that fails is counted and the ride goes on**: a rider on the bike is not stopped
+  by a full disk. The line after a failed write starts with a NUL character and a line feed,
+  so a half-written line is never read as a shorter, valid one.
+- **The small files are written whole**: `header.csv`, `info.json` and `end.csv` go to a
+  temporary file, are put on the disk and renamed. A reader sees all of the file or none.
+- **A ride that cannot be recorded does not start**: `SessionStore.create` throws if the
+  folder or its first files cannot be written, and leaves nothing behind. A discarded ride's
+  folder is removed.
+- **A recording from a newer version is not read**, but it stays listed, so nothing removes
+  it by mistake.
+
+Decisions:
+
+- **Plain CSV files, one per kind of line, only ever appended to.** Reason: a line is written
+  in one call and never rewritten, so a ride stopped at any moment is readable up to its last
+  whole line, and the files open in a spreadsheet as they are. One JSON file would have to be
+  rewritten every second.
+- **The engine stores `info.json` without reading it.** Reason: what the interface shows of a
+  ride later (its blocks, its name, the zones) changes with the interface; the engine needs
+  only the steps.
+- **A ride that did not end properly is read, not repaired.** It has no `end.csv`; what the app
+  does with it (finish it, offer to keep it) is slice 10.
+
+Not built yet: the Capacitor plugin that connects the engine to the interface (R0.2),
+Bluetooth and the foreground service (R0.3).
 
 ## Storage
 
 **JSON files in the app's private folder**, written through `@capacitor/filesystem`:
-`profile.json` and `draft.json` today; later one `workouts/<id>.json` per workout, `sessions/`.
+`profile.json` and `draft.json` today; later one `workouts/<id>.json` per workout. Recorded
+rides are in `sessions/`, written by the engine (see "Recorded rides" above).
 
 `draft.json` holds `{ version, blocks }`: the workout in the Builder. It is written after
 every change, and an emptied Builder is written as an empty list. Both files are read before
