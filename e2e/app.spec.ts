@@ -2,6 +2,15 @@ import { expect, test, type Page } from "@playwright/test";
 
 const mainNav = (page: Page) => page.getByRole("navigation", { name: "Main" });
 
+/** Opens the app as a rider who has set an FTP, so the welcome of a new rider is past. */
+async function openAsRider(page: Page) {
+  await page.goto("/");
+  await page.getByRole("button", { name: /Set your FTP/ }).tap();
+  await page.getByRole("textbox", { name: "FTP in watts" }).fill("205");
+  await page.getByRole("button", { name: "Save 205 W" }).tap();
+  await expect(page.getByRole("heading", { name: "No planned workouts yet" })).toBeVisible();
+}
+
 test("opens on a dark screen in the design's typefaces, with nothing fetched from outside", async ({
   page,
   baseURL,
@@ -16,7 +25,7 @@ test("opens on a dark screen in the design's typefaces, with nothing fetched fro
 
   await page.goto("/");
 
-  const title = page.getByRole("heading", { name: "No planned workouts yet" });
+  const title = page.getByRole("heading", { name: "Welcome to WattFrame" });
   await expect(title).toBeVisible();
   await expect(title).toHaveCSS("font-family", /Space Grotesk/);
   await expect(page.locator("body")).toHaveCSS("background-color", "rgb(15, 17, 20)");
@@ -29,7 +38,7 @@ test("opens on a dark screen in the design's typefaces, with nothing fetched fro
         (face) => `${face.family.replace(/["']/g, "")}: ${face.status}`,
       );
     return {
-      display: await faces('600 20px "Space Grotesk"', "No planned workouts yet"),
+      display: await faces('600 24px "Space Grotesk"', "Welcome to WattFrame"),
       body: await faces('400 14px "Inter"', "Build a workout"),
     };
   });
@@ -76,7 +85,7 @@ test("the Planned and Completed tabs show their empty states", async ({ page }) 
 });
 
 test("Open the Builder opens the Builder, and back returns to Workouts", async ({ page }) => {
-  await page.goto("/");
+  await openAsRider(page);
 
   await page.getByRole("button", { name: "Open the Builder" }).tap();
   await expect(mainNav(page).getByRole("button", { name: "Builder" })).toHaveAttribute(
@@ -92,7 +101,7 @@ test("Open the Builder opens the Builder, and back returns to Workouts", async (
 test("fits a small phone: no sideways scroll, bars in view, touch targets at least 44 px", async ({
   page,
 }) => {
-  await page.goto("/");
+  await openAsRider(page);
 
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -112,7 +121,7 @@ test("fits a small phone: no sideways scroll, bars in view, touch targets at lea
 test("with the keyboard: the focus follows the view, and Tab stops on the panel's text", async ({
   page,
 }) => {
-  await page.goto("/");
+  await openAsRider(page);
 
   // From the selected tab, Tab goes to the panel (its text), then to its button.
   await page.getByRole("tab", { name: "Planned" }).focus();
