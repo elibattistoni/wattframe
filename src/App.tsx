@@ -1,16 +1,35 @@
 import { useEffect, useEffectEvent, useReducer, useRef } from "react";
 import styles from "./App.module.css";
 import { initialNavState, navReducer, systemBack, type Destination } from "./app/navigation";
+import { ProfileProvider } from "./app/ProfileContext";
 import { BuilderView } from "./features/builder/BuilderView";
 import { ProfileView } from "./features/profile/ProfileView";
 import { RideView } from "./features/ride/RideView";
 import { WorkoutsView } from "./features/workouts/WorkoutsView";
 import { addBackHandler, leaveApp, listenToSystemBack } from "./platform/systemBack";
+import type { FileStore } from "./storage/fileStore";
+import type { Profile } from "./storage/profileFile";
 import { BottomBar } from "./ui/BottomBar";
 import { TopBar } from "./ui/TopBar";
 
+interface AppProps {
+  /** Where the app keeps its files. */
+  store: FileStore;
+  /** The profile read from the phone before the app is shown. */
+  initialProfile: Profile;
+}
+
+/** The app: what every view shares, around the shell. */
+export function App({ store, initialProfile }: AppProps) {
+  return (
+    <ProfileProvider store={store} initial={initialProfile}>
+      <Shell />
+    </ProfileProvider>
+  );
+}
+
 /** The shell: top bar, the current view, bottom bar. */
-export function App() {
+function Shell() {
   const [nav, dispatch] = useReducer(navReducer, initialNavState);
   const go = (destination: Destination) => dispatch({ type: "go", destination });
 
