@@ -180,7 +180,10 @@ function emailAddress(raw) {
   if (typeof raw !== "string") fail(`${configName}: "email" must be text.`);
   const value = raw.trim();
   // A plain address only: it is shown as text and becomes a mailto: link.
-  if (value && !/^[\w.+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(value)) {
+  // No empty part between dots, and no domain part that starts or ends with a hyphen.
+  const local = /[\w+-]+(\.[\w+-]+)*/.source;
+  const label = /[a-z0-9]([a-z0-9-]*[a-z0-9])?/.source;
+  if (value && !new RegExp(`^${local}@${label}(\\.${label})+$`, "i").test(value)) {
     fail(`${configName}: "email" must be a plain email address, like name@example.com.`);
   }
   return value;

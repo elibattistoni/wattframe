@@ -262,7 +262,18 @@ test.describe("build script", () => {
   });
 
   test("the contact email must be a plain address, and publishing needs it", () => {
-    for (const email of ["mailto:a@example.com", "a@example.com?subject=hi", "a b@example.com"]) {
+    for (const email of [
+      "mailto:a@example.com",
+      "a@example.com?subject=hi",
+      "a b@example.com",
+      "a..b@example.com",
+      ".a@example.com",
+      "a@-example.com",
+      "a@example-.com",
+    ]) {
+    expect(run({ ...settings("closed-test"), email: "a.b+c@sub.my-site.example" })).toMatch(
+      /built/,
+    );
       expect(() => run({ ...settings("closed-test"), email }), email).toThrow(/"email" must be/);
     }
     expect(() => run({ ...settings("closed-test"), email: "" }, "--publish")).toThrow(
