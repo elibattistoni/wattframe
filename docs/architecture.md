@@ -612,6 +612,6 @@ Measured with `npm run size` after `npm run build`.
 | 2026-12-08 | Slice 2: storage, Profile, sheet | 253.8 kB (80.9 kB) | 12.5 kB (3.3 kB) | 170.5 kB |
 | 2026-12-08 | Slice 3: first launch, name      | 259.6 kB (82.7 kB) | 15.5 kB (3.7 kB) | 170.5 kB |
 | 2026-12-08 | Slice 4: Builder, zone blocks    | 279.2 kB (88.9 kB) | 26.1 kB (5.3 kB) | 170.5 kB |
-| 2026-12-08 | Slice 5: save, Planned list      | 286.7 kB (91.4 kB) | 29.2 kB (5.8 kB) | 170.5 kB |
+| 2026-12-08 | Slice 5: save, Planned list      | 287.0 kB (91.5 kB) | 29.7 kB (5.8 kB) | 170.5 kB |
 
 The baseline is React itself plus the four font files. The debug APK is 9.1 MB.
