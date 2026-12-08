@@ -185,7 +185,7 @@ not the newest ones. Upgrades are their own pull requests.
 
 ## Product page
 
-`site/` holds the website of wattframe.org: static HTML and CSS built by `site/build.mjs`, with no
+`site/` holds the website of wattframe.app: static HTML and CSS built by `site/build.mjs`, with no
 packages and no scripts in the pages. It shares nothing with the app at run time: it keeps its own
 copies of the tokens and fonts, and only its browser checks use the app's installed Playwright.
 The app's lint and format checks cover it too. Details in `site/README.md`.

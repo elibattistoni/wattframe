@@ -1,6 +1,6 @@
 # Product page
 
-The website of wattframe.org: one product page and a small "Join the test" page. Static HTML and
+The website of wattframe.app: one product page and a small "Join the test" page. Static HTML and
 CSS, no packages, no scripts in the pages, nothing loaded from another site. It is not part of the
 app and nothing here is bundled into it.
 
@@ -92,8 +92,9 @@ screenshots of the real app at the same size.
 
 ## Going online (not set up yet)
 
-Hosting is GitHub Pages, published by a GitHub Actions workflow, with wattframe.org pointed to
-it. The workflow that publishes and the domain are later steps that need the owner's go. Before
+Hosting is GitHub Pages, published by a GitHub Actions workflow, with wattframe.app pointed to
+it (.app addresses work only over HTTPS; GitHub Pages provides the certificate). The workflow
+that publishes and the domain are later steps that need the owner's go. Before
 that, every address in `config.json` must exist, the texts must be approved, and the Privacy
 page must say that GitHub records visitors' IP addresses. `.github/workflows/site.yml` only builds
 and checks the page.
