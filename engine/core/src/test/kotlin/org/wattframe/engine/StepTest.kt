@@ -39,6 +39,8 @@ class StepTest {
         assertNotNull(RideSetup(RideMode.PLAN, listOf(Step(60_000, 100, 2_001))).problem())
         assertNotNull(RideSetup(RideMode.PLAN, listOf(Step(60_000, -1, 100))).problem())
         assertNull(RideSetup(RideMode.PLAN, listOf(Step(60_000, 100, 100), Step(30_000, 100, 180))).problem())
+        // Each duration is fine, but together they are more than a number can hold.
+        assertNotNull(RideSetup(RideMode.PLAN, listOf(Step(Long.MAX_VALUE, 100, 100), Step(1, 100, 100))).problem())
 
         // A free ride starts with one step; a steady one needs no duration, a ramp does.
         assertNull(RideSetup(RideMode.FREE, listOf(Step(0, 150, 150))).problem())

@@ -54,9 +54,13 @@ class RideSetup(val mode: RideMode, steps: List<Step>) {
     fun problem(): String? {
         if (steps.isEmpty()) return "no steps"
         if (mode == RideMode.FREE && steps.size != 1) return "a free ride starts with one step"
+        var totalMs = 0L
         for ((i, step) in steps.withIndex()) {
             val problem = stepProblem(mode, step)
             if (problem != null) return "step $i: $problem"
+            // No duration is negative here, so a total below zero is one that overflowed.
+            totalMs += step.durationMs
+            if (totalMs < 0L) return "the steps together are too long"
         }
         return null
     }
