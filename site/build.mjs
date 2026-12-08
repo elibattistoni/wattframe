@@ -20,6 +20,7 @@ import {
 } from "node:fs";
 import { createServer } from "node:http";
 import { dirname, extname, join, relative, resolve, sep } from "node:path";
+import { homedir } from "node:os";
 import process from "node:process";
 import { URL, fileURLToPath } from "node:url";
 // The app's colour checker, so the site follows the same rule (read-only use).
@@ -32,7 +33,10 @@ const option = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : u
 const publish = args.includes("--publish");
 const serveAt = Number(option("--serve") ?? 0);
 const CONFIG = resolve(option("--config") ?? join(SITE, "config.json"));
-const DIST = resolve(option("--out") ?? join(SITE, "dist"));
+const DEFAULT_DIST = join(SITE, "dist");
+const DIST = resolve(option("--out") ?? DEFAULT_DIST);
+// Written into every output folder other than the default, so a later build knows it may replace it.
+const MARKER = ".wattframe-site-build";
 const configName = relative(process.cwd(), CONFIG).startsWith("..")
   ? CONFIG
   : relative(process.cwd(), CONFIG);
@@ -41,6 +45,30 @@ const fail = (message) => {
   console.error(`site: ${message}`);
   process.exit(1);
 };
+
+// ---- Output folder -------------------------------------------------------------------
+
+/**
+ * The build empties the output folder first, so it refuses any folder it might not own:
+ * the repository, site/, the sources, a folder holding one of them, the home folder, or an
+ * existing folder with other content that this script did not write. Runs before anything is
+ * written or removed.
+ */
+function checkOutputFolder() {
+  if (DIST === DEFAULT_DIST) return;
+  const REPO = resolve(SITE, "..");
+  const covers = (folder, path) => path === folder || path.startsWith(folder + sep);
+  const kept = [REPO, SITE, SRC, CONFIG, process.cwd(), homedir()];
+  if (kept.some((path) => covers(DIST, path)) || covers(SRC, DIST)) {
+    fail(`--out ${DIST}: refused, it is or holds the repository, the sources or the settings.`);
+  }
+  if (!existsSync(DIST)) return;
+  if (!statSync(DIST).isDirectory()) fail(`--out ${DIST}: refused, it is a file.`);
+  if (readdirSync(DIST).length > 0 && !existsSync(join(DIST, MARKER))) {
+    fail(`--out ${DIST}: refused, the folder has content this build did not write.`);
+  }
+}
+checkOutputFolder();
 
 // ---- Settings -------------------------------------------------------------------------
 
@@ -56,7 +84,9 @@ for (const key of ["label", "note", "href"]) {
 }
 if (!button.label.trim()) fail(`${configName}: download.${config.phase}.label is empty.`);
 
-const SITE_BASE = "https://site.invalid/";
+// Paths inside the site are checked as if the site lived in a subfolder, so a path that climbs
+// out of it (also when written as %2e%2e) is caught even though wattframe.app serves it at "/".
+const SITE_BASE = new URL("https://site.invalid/a/site/");
 
 /**
  * Checks one address and returns it ready for an href, or "" when it is missing.
@@ -86,7 +116,8 @@ function address(name, raw) {
   // A path inside the site: relative to its root, never leaving it.
   const inside = new URL(value, SITE_BASE);
   if (
-    inside.origin !== new URL(SITE_BASE).origin ||
+    inside.origin !== SITE_BASE.origin ||
+    !inside.pathname.startsWith(SITE_BASE.pathname) ||
     /^[/\\]/.test(value) ||
     value.split(/[/\\]/).includes("..")
   ) {
@@ -154,17 +185,21 @@ function checkColours() {
     const path = join(entry.parentPath, entry.name);
     const name = relative(SRC, path).split(sep).join("/");
     if (allowed.has(name)) continue;
-    const text = readFileSync(path, "utf8");
+    // Exception: transparent black for shadows. Only that value is blanked, so other colours on
+    // the same line are still found; the blanks keep every position the same.
+    const text = readFileSync(path, "utf8").replace(/rgb\(0 0 0 \/ \d+%\)/g, (shadow) =>
+      " ".repeat(shadow.length),
+    );
     const lines = text.split("\n");
     const found = findRawColours(name, text);
     if (!name.endsWith(".css")) {
       // Markup: colour attributes and style attributes are checked as CSS declarations.
       lines.forEach((line, index) => {
         const declarations = [
-          ...[...line.matchAll(/\s(fill|stroke|stop-color|flood-color|color)="([^"]*)"/g)].map(
-            (m) => `${m[1]}: ${m[2]};`,
-          ),
-          ...[...line.matchAll(/\sstyle="([^"]*)"/g)].map((m) => `${m[1]};`),
+          ...[
+            ...line.matchAll(/\s(fill|stroke|stop-color|flood-color|color)\s*=\s*(["'])(.*?)\2/g),
+          ].map((m) => `${m[1]}: ${m[3]};`),
+          ...[...line.matchAll(/\sstyle\s*=\s*(["'])(.*?)\1/g)].map((m) => `${m[2]};`),
         ];
         for (const declaration of declarations) {
           for (const { value } of findRawColours("attribute.css", `x{${declaration}}`)) {
@@ -175,9 +210,8 @@ function checkColours() {
     }
     for (const { line, value } of found) {
       const source = lines[line - 1] ?? "";
-      // Exceptions: the browser's theme colour, read before any CSS; transparent black shadows.
+      // Exception: the browser's theme colour, read before any CSS.
       if (source.includes('name="theme-color"')) continue;
-      if (/^rgb\($/.test(value) && /rgb\(0 0 0 \/ \d+%\)/.test(source)) continue;
       problems.push(`site/src/${name}:${line}  ${value}`);
     }
   }
@@ -227,6 +261,7 @@ for (const folder of ["css", "fonts", "img"]) {
 cpSync(join(SRC, "favicon.svg"), join(DIST, "favicon.svg"));
 writeFileSync(join(DIST, "index.html"), home);
 writeFileSync(join(DIST, "join", "index.html"), joinPage);
+if (DIST !== DEFAULT_DIST) writeFileSync(join(DIST, MARKER), "");
 
 console.log(`site: built ${relative(process.cwd(), DIST) || "."} (phase "${config.phase}").`);
 
@@ -260,7 +295,8 @@ if (serveAt) {
       if (!path.endsWith("/")) {
         // Built from the folder's place in the output, so it always stays on this server.
         const inside = relative(DIST, file).split(sep).map(encodeURIComponent).join("/");
-        response.writeHead(301, { Location: `/${inside}/${url.search}` }).end();
+        const folder = inside ? `/${inside}/` : "/";
+        response.writeHead(301, { Location: `${folder}${url.search}` }).end();
         return;
       }
       file = join(file, "index.html");
