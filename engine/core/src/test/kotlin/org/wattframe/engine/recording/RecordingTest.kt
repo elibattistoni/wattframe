@@ -1,0 +1,366 @@
+package org.wattframe.engine.recording
+
+import java.io.File
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.file.Files
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import org.wattframe.engine.Bench
+import org.wattframe.engine.EndReason
+import org.wattframe.engine.Events
+import org.wattframe.engine.MemoryLog
+import org.wattframe.engine.RideEvent
+import org.wattframe.engine.RideLog
+import org.wattframe.engine.RideMode
+import org.wattframe.engine.RideResult
+import org.wattframe.engine.RideSetup
+import org.wattframe.engine.RideState
+import org.wattframe.engine.Row
+import org.wattframe.engine.StartResult
+import org.wattframe.engine.Step
+import org.wattframe.engine.steady
+
+/** Hands everything to two recordings: the files under test, and one in memory to compare. */
+private class Tee(val file: RideLog, val memory: MemoryLog) : RideLog {
+    override fun step(index: Int, startMs: Long, step: Step) {
+        memory.step(index, startMs, step)
+        file.step(index, startMs, step)
+    }
+
+    override fun row(row: Row) {
+        // The file first: when it fails, the row is not in the memory copy either.
+        file.row(row)
+        memory.row(row)
+    }
+
+    override fun event(event: RideEvent) {
+        file.event(event)
+        memory.event(event)
+    }
+
+    override fun close(result: RideResult) {
+        memory.close(result)
+        file.close(result)
+    }
+}
+
+/** A file that can be told to write only the first half of its next line and then fail. */
+private class TearingSink(file: File) : FileLineSink(file) {
+    var tearNext = false
+    var failNext = 0
+
+    override fun put(bytes: ByteBuffer) {
+        if (failNext > 0) {
+            failNext--
+            throw IOException("disk full")
+        }
+        if (tearNext) {
+            tearNext = false
+            val half = bytes.duplicate()
+            half.limit(bytes.remaining() / 2)
+            super.put(half)
+            throw IOException("disk full")
+        }
+        super.put(bytes)
+    }
+}
+
+class RecordingTest {
+    private val folder: File = Files.createTempDirectory("wattframe-recording-test").toFile()
+    private val root = File(folder, "sessions")
+    private val store = SessionStore(root)
+
+    @AfterTest
+    fun removeFolder() {
+        folder.deleteRecursively()
+    }
+
+    private class Ride(val bench: Bench, val log: FileRideLog, val memory: MemoryLog) {
+        val id: String
+            get() = log.id
+    }
+
+    private fun start(
+        mode: RideMode,
+        steps: List<Step>,
+        info: String? = null,
+        on: SessionStore = store,
+    ): Ride {
+        val bench = Bench()
+        val log = on.create(mode, bench.time.wallMs(), "simulated", 200, info)
+        val memory = MemoryLog()
+        assertEquals(StartResult.STARTED, bench.engine.start(RideSetup(mode, steps), Tee(log, memory)))
+        return Ride(bench, log, memory)
+    }
+
+    private fun file(ride: Ride, name: String) = File(File(root, ride.id), name)
+
+    // ----------------------------------------------------------- read back
+
+    @Test
+    fun `a recorded ride read back gives the same steps, rows and events`() {
+        val info = "{\"name\":\"Sweet spot\",\n \"blocks\":[1,2,3],\"note\":\"più forte, 100 %\"}"
+        val ride = start(
+            RideMode.PLAN,
+            listOf(
+                steady(30, 100, "Z2"),
+                Step(20_000, 100, 180, "ramp, up"),
+                steady(10, 120, "two\nlines \\ and a slash"),
+            ),
+            info,
+        )
+        ride.bench.time.advance(15_000)
+        ride.bench.engine.pause()
+        ride.bench.time.advance(5_000)
+        ride.bench.engine.resume()
+        ride.bench.time.advance(60_000)
+        assertEquals(EndReason.COMPLETE, ride.bench.ended.single().reason)
+
+        val read = assertNotNull(store.read(ride.id))
+        assertTrue(read.finished)
+        assertEquals(ride.bench.ended.single(), read.end)
+        assertEquals(0, read.droppedLines)
+
+        assertEquals(RideHeader(ride.id, RideMode.PLAN, read.header.startedWallMs, "simulated", 200), read.header)
+        assertEquals(info, read.info)
+        assertEquals(ride.memory.steps.map { it.second }, read.steps.map { it.step })
+        assertEquals(listOf(0L, 30_000L, 50_000L), read.steps.map { it.startMs })
+        assertEquals(listOf(0, 1, 2), read.steps.map { it.index })
+        assertEquals(ride.memory.rows, read.rows)
+        assertEquals(ride.memory.events, read.events)
+        // One row a second, and some of them without a value: before the first packet,
+        // and the applied target while paused.
+        assertEquals(65, read.rows.size)
+        assertNull(read.rows[0].powerW)
+        assertNull(read.rows[17].appliedW)
+        assertEquals(RideState.PAUSED, read.rows[17].state)
+    }
+
+    @Test
+    fun `a free ride's steps are recorded as the rider chooses them`() {
+        val ride = start(RideMode.FREE, listOf(steady(0, 120, "Z2")))
+        ride.bench.time.advance(30_000)
+        ride.bench.engine.changeTarget(Step(60_000, 120, 180, "ramp"))
+        ride.bench.time.advance(90_000)
+        ride.bench.engine.changeTarget(steady(0, 150, "Z3"))
+        ride.bench.time.advance(10_000)
+        ride.bench.engine.end()
+
+        val read = assertNotNull(store.read(ride.id))
+        assertEquals(RideMode.FREE, read.header.mode)
+        assertEquals(EndReason.USER_END, read.end?.reason)
+        assertEquals(
+            listOf(
+                RecordedStep(0, 0, steady(0, 120, "Z2")),
+                RecordedStep(1, 30_000, Step(60_000, 120, 180, "ramp")),
+                RecordedStep(2, 120_000, steady(0, 150, "Z3")),
+            ),
+            read.steps,
+        )
+        assertEquals(ride.memory.rows, read.rows)
+    }
+
+    @Test
+    fun `a ride with nothing from the interface has no info`() {
+        val ride = start(RideMode.PLAN, listOf(steady(2, 100)))
+        ride.bench.time.advance(2_000)
+        assertNull(assertNotNull(store.read(ride.id)).info)
+    }
+
+    // ------------------------------------------------------ unfinished rides
+
+    @Test
+    fun `a ride that never ended is read as unfinished, up to its last row`() {
+        val ride = start(RideMode.PLAN, listOf(steady(600, 100)))
+        ride.bench.time.advance(10_000)
+        // The app is stopped here: nothing is closed.
+
+        val read = assertNotNull(store.read(ride.id))
+        assertFalse(read.finished)
+        assertNull(read.end)
+        assertEquals((0L..10L).toList(), read.rows.map { it.slot })
+        assertEquals(ride.memory.rows, read.rows)
+        assertEquals(ride.memory.events, read.events)
+        assertEquals(0, read.droppedLines)
+    }
+
+    @Test
+    fun `a recording cut at every position of its last line still reads`() {
+        val ride = start(RideMode.FREE, listOf(steady(0, 120, "Z2")))
+        ride.bench.time.advance(3_000)
+        ride.bench.engine.changeTarget(steady(0, 150, "a tag, with a comma"))
+        ride.bench.time.advance(2_000)
+        val whole = assertNotNull(store.read(ride.id))
+        assertEquals(0, whole.droppedLines)
+
+        var cuts = 0
+        for (name in listOf(Format.ROWS_FILE, Format.EVENTS_FILE, Format.STEPS_FILE)) {
+            val file = file(ride, name)
+            val bytes = file.readBytes()
+            // The last line starts after the line feed before the final one.
+            val lastLine = bytes.dropLast(1).lastIndexOf('\n'.code.toByte()) + 1
+            for (kept in lastLine until bytes.size) {
+                file.writeBytes(bytes.copyOf(kept))
+                val read = assertNotNull(store.read(ride.id), "$name cut at $kept")
+                val expectDropped = if (kept == lastLine) 0 else 1
+                assertEquals(expectDropped, read.droppedLines, "$name cut at $kept")
+                when (name) {
+                    Format.ROWS_FILE -> assertEquals(whole.rows.dropLast(1), read.rows, "cut at $kept")
+                    Format.EVENTS_FILE -> assertEquals(whole.events.dropLast(1), read.events, "cut at $kept")
+                    else -> assertEquals(whole.steps.dropLast(1), read.steps, "cut at $kept")
+                }
+                cuts++
+            }
+            file.writeBytes(bytes)
+        }
+        assertTrue(cuts > 100, "only $cuts cuts were tried")
+    }
+
+    @Test
+    fun `a ride whose end file is damaged is read as unfinished`() {
+        val ride = start(RideMode.PLAN, listOf(steady(3, 100)))
+        ride.bench.time.advance(3_000)
+        assertTrue(assertNotNull(store.read(ride.id)).finished)
+
+        file(ride, Format.END_FILE).writeText("version,1\nreason,comp")
+        val read = assertNotNull(store.read(ride.id))
+        assertFalse(read.finished)
+        assertEquals(3, read.rows.size)
+    }
+
+    // --------------------------------------------------------- failed writes
+
+    @Test
+    fun `a row that cannot be written is counted, the ride goes on, and the rest is recorded`() {
+        val sinks = ArrayList<TearingSink>()
+        val failing = SessionStore(root) { file, columns ->
+            TearingSink(file).also {
+                it.line(columns)
+                sinks.add(it)
+            }
+        }
+        val ride = start(RideMode.PLAN, listOf(steady(600, 100)), on = failing)
+        val rows = sinks[1]
+        ride.bench.time.advance(3_000)
+
+        // The disk is full for two rows, then half of a third one gets through.
+        rows.failNext = 2
+        ride.bench.time.advance(2_000)
+        rows.tearNext = true
+        ride.bench.time.advance(1_000)
+        ride.bench.time.advance(4_000)
+
+        assertEquals(RideState.RUNNING, ride.bench.snap.state)
+        assertEquals(3, ride.bench.snap.logErrors)
+        assertEquals(10_000, ride.bench.snap.workoutMs)
+
+        val read = assertNotNull(failing.read(ride.id))
+        assertEquals(listOf(0L, 1L, 2L, 3L, 7L, 8L, 9L, 10L), read.rows.map { it.slot })
+        assertEquals(ride.memory.rows, read.rows)
+        // The half row is left out. It is not taken for a shorter row with other values.
+        assertEquals(1, read.droppedLines)
+        assertEquals(3, read.events.count { it.type == Events.LOG_ERROR })
+    }
+
+    @Test
+    fun `a ride that cannot be recorded does not get a folder`() {
+        root.parentFile.mkdirs()
+        root.writeText("a file where the sessions folder should be")
+        assertFailsWith<IOException> { store.create(RideMode.PLAN, 1_796_760_000_000, "simulated", 200, null) }
+
+        root.delete()
+        val broken = SessionStore(root) { _, _ -> throw IOException("disk full") }
+        assertFailsWith<IOException> { broken.create(RideMode.PLAN, 1_796_760_000_000, "simulated", 200, "{}") }
+        assertEquals(emptyList(), root.list()?.toList())
+        assertEquals(emptyList(), store.ids())
+    }
+
+    // ------------------------------------------------- discard, list, delete
+
+    @Test
+    fun `a discarded ride leaves nothing behind`() {
+        val ride = start(RideMode.PLAN, listOf(steady(600, 100)), "{}")
+        ride.bench.time.advance(5_000)
+        assertTrue(ride.bench.engine.discard())
+
+        assertEquals(EndReason.DISCARDED, ride.bench.ended.single().reason)
+        assertEquals(0, ride.bench.ended.single().logErrors)
+        assertNull(store.read(ride.id))
+        assertEquals(emptyList(), root.list()?.toList())
+    }
+
+    @Test
+    fun `a ride that did not start is removed with discard`() {
+        val bench = Bench()
+        bench.trainer.disconnect()
+        val log = store.create(RideMode.PLAN, bench.time.wallMs(), "simulated", 200, null)
+        assertEquals(
+            StartResult.TRAINER_NOT_READY,
+            bench.engine.start(RideSetup(RideMode.PLAN, listOf(steady(60, 100))), log),
+        )
+        log.discard()
+        assertEquals(emptyList(), store.ids())
+    }
+
+    @Test
+    fun `rides are listed oldest first, and two in the same second get their own folders`() {
+        val later = store.create(RideMode.FREE, 1_796_760_100_000, "simulated", 200, null)
+        val first = store.create(RideMode.PLAN, 1_796_760_000_000, "simulated", 200, null)
+        val second = store.create(RideMode.PLAN, 1_796_760_000_500, "simulated", null, null)
+        // A folder without a header is not a ride, and neither is anything else lying there.
+        File(root, "20270101-000000").mkdirs()
+        File(root, "notes.txt").writeText("x")
+
+        assertEquals(listOf(first.id, second.id, later.id), store.ids())
+        assertEquals("${first.id}-2", second.id)
+        assertTrue(SessionStore.isId(first.id) && SessionStore.isId(second.id))
+        assertNull(assertNotNull(store.read(second.id)).header.ftpW)
+        assertEquals(1_796_760_100_000, assertNotNull(store.read(later.id)).header.startedWallMs)
+    }
+
+    @Test
+    fun `more than nine rides in one second are listed in the order they started`() {
+        val made = (1..11).map { store.create(RideMode.FREE, 1_796_760_000_000, "simulated", 200, null).id }
+        assertEquals("${made[0]}-10", made[9])
+        assertEquals(made, store.ids())
+    }
+
+    @Test
+    fun `an id that is not a ride's id is refused`() {
+        val ride = start(RideMode.PLAN, listOf(steady(2, 100)))
+        ride.bench.time.advance(2_000)
+        File(folder, "outside").mkdirs()
+
+        for (id in listOf("../outside", "..", "", ".", "${ride.id}/../${ride.id}", "20261208-20451", "abc")) {
+            assertFalse(SessionStore.isId(id), id)
+            assertNull(store.read(id), id)
+            assertFalse(store.delete(id), id)
+        }
+        assertTrue(File(folder, "outside").isDirectory)
+        assertNotNull(store.read(ride.id))
+
+        assertTrue(store.delete(ride.id))
+        assertNull(store.read(ride.id))
+        // Deleting what is not there is not a failure.
+        assertTrue(store.delete(ride.id))
+    }
+
+    @Test
+    fun `a recording from a newer version of the app is not read`() {
+        val ride = start(RideMode.PLAN, listOf(steady(2, 100)))
+        ride.bench.time.advance(2_000)
+        val header = file(ride, Format.HEADER_FILE)
+        header.writeText(header.readText().replace("version,1", "version,2"))
+
+        assertNull(store.read(ride.id))
+        // It is still listed, so that nothing removes it by mistake.
+        assertEquals(listOf(ride.id), store.ids())
+    }
+}
