@@ -1,0 +1,39 @@
+// Session logic in plain Kotlin. No Android library is on this module's classpath,
+// so the compiler itself refuses Android code here.
+plugins {
+    id 'org.jetbrains.kotlin.jvm'
+}
+
+kotlin {
+    compilerOptions {
+        // Bytecode the Android build can consume, whatever JDK runs Gradle.
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+        allWarningsAsErrors = true
+    }
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+dependencies {
+    testImplementation 'org.jetbrains.kotlin:kotlin-test-junit:2.2.20'
+}
+
+test {
+    useJUnit()
+    // Always run: the tests take about a second, and a run that reports nothing misleads.
+    outputs.upToDateWhen { false }
+    testLogging {
+        events = ['failed']
+        exceptionFormat = 'full'
+    }
+    // Print the totals, so a run that executed no test is visible.
+    afterSuite { desc, result ->
+        if (!desc.parent) {
+            println "engine tests: ${result.testCount} run, ${result.failedTestCount} failed, " +
+                "${result.skippedTestCount} skipped"
+        }
+    }
+}

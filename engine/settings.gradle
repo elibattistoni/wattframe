@@ -1,0 +1,22 @@
+// The session engine as a build of its own, so its tests run on a plain JVM:
+// no Android SDK, no node_modules. Run with: npm run engine:test
+pluginManagement {
+    repositories {
+        gradlePluginPortal()
+        mavenCentral()
+    }
+    plugins {
+        // The Kotlin version the Capacitor plugins of the Android app already build with.
+        id 'org.jetbrains.kotlin.jvm' version '2.2.20'
+    }
+}
+
+dependencyResolutionManagement {
+    repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
+    repositories {
+        mavenCentral()
+    }
+}
+
+rootProject.name = 'wattframe-engine'
+include ':core'

@@ -1,0 +1,100 @@
+package org.wattframe.engine
+
+enum class RideState {
+    /** No ride. */
+    NONE,
+
+    RUNNING,
+
+    /** The rider paused: the resistance is released and the workout clock stands still. */
+    PAUSED,
+
+    /** The engine stopped the workout after a gap. Only the rider's Resume continues it. */
+    HOLD,
+}
+
+enum class HoldReason {
+    TRAINER_DISCONNECTED,
+
+    /** The trainer is connected but sent nothing for too long. */
+    TRAINER_SILENT,
+
+    /** The engine itself did not run for a while, or the app asked for a hold. */
+    INTERRUPTED,
+}
+
+enum class EndReason {
+    /** The last step of a planned workout ended. */
+    COMPLETE,
+
+    /** The rider chose "End and save". */
+    USER_END,
+
+    /** The rider chose "Discard ride". */
+    DISCARDED,
+}
+
+/**
+ * One second of a ride. A value that was not measured is null: missing is not zero.
+ * [slot] counts the seconds of the session clock since Start; a second in which the engine
+ * did not run has no row.
+ */
+data class Row(
+    val slot: Long,
+    val wallMs: Long,
+    val state: RideState,
+    val holdReason: HoldReason?,
+    val workoutMs: Long,
+    val stepIndex: Int,
+    val targetW: Int,
+    val appliedW: Int?,
+    val powerW: Int?,
+    val cadenceRpm: Double?,
+    val heartRateBpm: Int?,
+)
+
+/** Something that happened during a ride, with both clocks at that moment. */
+data class RideEvent(
+    val wallMs: Long,
+    val sessionMs: Long,
+    val workoutMs: Long,
+    val type: String,
+    val detail: String,
+)
+
+/**
+ * Where a ride is recorded. The engine calls it for every row and event as they happen and
+ * keeps nothing back, so a recording is complete up to the moment the process stops.
+ */
+interface RideLog {
+    fun row(row: Row)
+
+    fun event(event: RideEvent)
+
+    /** The ride is over. No call follows. */
+    fun close(reason: EndReason)
+}
+
+/** Event types, as they appear in a recording. */
+object Events {
+    const val SESSION_START = "session_start"
+    const val SESSION_END = "session_end"
+    const val STEP = "step"
+    const val RAMP_END = "ramp_end"
+    const val TARGET_WRITE = "target_write"
+    const val TARGET_ACK = "target_ack"
+    const val TARGET_RETRY = "target_retry"
+    const val TARGET_FAIL = "target_fail"
+    const val TARGET_RESPONSE_UNEXPECTED = "target_response_unexpected"
+    const val PAUSE = "pause"
+    const val RESUME = "resume"
+    const val RESUME_IGNORED = "resume_ignored"
+    const val HOLD = "hold"
+    const val STALL = "stall"
+    const val NO_DATA = "no_data"
+    const val TICK_GAP = "tick_gap"
+    const val RELEASE = "release"
+    const val LINK = "link"
+    const val HR_LINK = "hr_link"
+    const val LOG_ERROR = "log_error"
+}
