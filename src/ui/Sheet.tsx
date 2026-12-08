@@ -58,6 +58,22 @@ export function Sheet({ title, subtitle, onClose, busy = false, children }: Shee
     return () => dialog.close();
   }, []);
 
+  /**
+   * The browser closed the dialog by itself: it does so when asked twice in a row. The
+   * app follows, so a sheet is never open for the app and closed on the screen. A sheet
+   * that is saving opens again. A close that belongs to an earlier opening is ignored.
+   */
+  function onNativeClose() {
+    const dialog = dialogRef.current;
+    if (!dialog || dialog.open) return;
+    if (busy) {
+      dialog.showModal();
+      sheetRef.current?.focus({ preventScroll: true });
+    } else {
+      onClose();
+    }
+  }
+
   function onPointerDown(event: React.PointerEvent<HTMLDivElement>) {
     if (drag.current) return;
     drag.current = { pointer: event.pointerId, startY: event.clientY };
@@ -95,9 +111,13 @@ export function Sheet({ title, subtitle, onClose, busy = false, children }: Shee
       onClick={(event) => {
         if (event.target === event.currentTarget) dismiss();
       }}
-      // Escape arrives as system back (see systemBack.ts); the browser must not close the
-      // dialog by itself, or the app would not know.
-      onCancel={(event) => event.preventDefault()}
+      // The browser asks to close the dialog (Escape on a keyboard that did not arrive as
+      // system back): it does not close by itself, it takes the same way out as the rest.
+      onCancel={(event) => {
+        event.preventDefault();
+        dismiss();
+      }}
+      onClose={onNativeClose}
     >
       <section
         ref={sheetRef}

@@ -235,9 +235,9 @@ test("while a save is running the sheet cannot be dismissed or changed, and it c
   const write = store.write;
   let finish: () => void = () => undefined;
   let writes = 0;
-  store.write = (name, text) => {
+  store.write = (...file) => {
     writes += 1;
-    return new Promise<void>((resolve) => (finish = resolve)).then(() => write(name, text));
+    return new Promise<void>((resolve) => (finish = resolve)).then(() => write(...file));
   };
   fireEvent.click(screen.getByRole("button", { name: "Edit FTP" }));
   type("210");
@@ -269,6 +269,71 @@ test("while a save is running the sheet cannot be dismissed or changed, and it c
   expect(writes).toBe(1);
   expect(savedFtp(store)).toBe(210);
   stopListening();
+});
+
+const askToClose = () =>
+  fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+/** What the browser does when it is asked to close a dialog twice in a row. */
+function closeByItself() {
+  const dialog = screen.getByRole<HTMLDialogElement>("dialog");
+  dialog.close();
+  fireEvent(dialog, new Event("close"));
+}
+
+test("when the browser asks to close the dialog, the sheet closes the safe way", () => {
+  const { store } = openProfile(205);
+  fireEvent.click(screen.getByRole("button", { name: "Edit FTP" }));
+  type("210");
+
+  expect(askToClose()).toBe(false);
+
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(store.files.size).toBe(0);
+});
+
+test("when the browser closes the dialog by itself, the app follows and the sheet opens again", () => {
+  openProfile(205);
+  fireEvent.click(screen.getByRole("button", { name: "Edit FTP" }));
+
+  closeByItself();
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "Edit FTP" }));
+  expect(screen.getByRole<HTMLDialogElement>("dialog", { name: "Edit FTP" }).open).toBe(true);
+});
+
+test("a close that belongs to an earlier opening of the dialog is ignored", () => {
+  openProfile(205);
+  fireEvent.click(screen.getByRole("button", { name: "Edit FTP" }));
+
+  fireEvent(screen.getByRole("dialog"), new Event("close"));
+
+  expect(screen.getByRole<HTMLDialogElement>("dialog").open).toBe(true);
+});
+
+test("while a save is running the browser cannot close the dialog either", async () => {
+  const { store } = openProfile(205);
+  const write = store.write;
+  let finish: (() => void) | null = null;
+  store.write = (...file) =>
+    new Promise<void>((resolve) => (finish = resolve)).then(() => write(...file));
+  fireEvent.click(screen.getByRole("button", { name: "Edit FTP" }));
+  type("210");
+  fireEvent.click(screen.getByRole("button", { name: "Save 210 W" }));
+  await waitFor(() => expect(finish).not.toBeNull());
+
+  askToClose();
+  expect(screen.getByRole<HTMLDialogElement>("dialog").open).toBe(true);
+  // jsdom's stand-in removes the dialog from the accessibility tree while closed.
+  const dialog = screen.getByRole<HTMLDialogElement>("dialog");
+  dialog.close();
+  fireEvent(dialog, new Event("close"));
+  expect(dialog.open).toBe(true);
+  expect(dialog.isConnected).toBe(true);
+
+  (finish as unknown as () => void)();
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(savedFtp(store)).toBe(210);
 });
 
 test("after a save that failed, the same sheet can save again", async () => {

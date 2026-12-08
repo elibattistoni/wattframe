@@ -136,3 +136,27 @@ test("the sheet fits a small phone: everything in view, the view behind switched
     }),
   ).toBe(false);
 });
+
+test("if the browser closes the dialog by itself, the app follows", async ({ page }) => {
+  await openProfile(page);
+  await page.getByRole("button", { name: "Set FTP" }).tap();
+  const sheet = page.getByRole("dialog", { name: "Set your FTP" });
+  await expect(sheet).toBeVisible();
+
+  // A request to close that does not arrive as a key press, as on the phone.
+  await sheet.evaluate((dialog) => dialog.dispatchEvent(new Event("cancel", { cancelable: true })));
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Set FTP" }).tap();
+  await expect(sheet).toBeVisible();
+  // The browser closing it for good, as it does on a second request in a row.
+  await sheet.evaluate((dialog: HTMLDialogElement) => dialog.close());
+  await expect(page.locator("dialog")).toHaveCount(0);
+
+  // The app is in step: the button opens the sheet again, and back does not leave Profile.
+  await page.getByRole("button", { name: "Set FTP" }).tap();
+  await expect(sheet).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("dialog")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Set FTP" })).toBeVisible();
+});
