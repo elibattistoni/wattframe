@@ -514,8 +514,9 @@ test("the workout saved on the phone is read before the app is shown", async () 
 });
 
 test("an edit of the duration leaves the power as it is stored, at any FTP", async () => {
-  // Built as 300 W and 155 W at other FTPs: 1.5 and 0.756… of the FTP.
-  const built = [steady(300, 600, 200), steady(155, 600, 205)];
+  // Built as 300 W at 200 W and 155 W at 250 W: 1.5 and 0.62 of the FTP, which are
+  // 307.5 W and 127.1 W now. Neither is the share that 308 W or 127 W would give.
+  const built = [steady(300, 600, 200), steady(155, 600, 250)];
   const { store } = openBuilder(built, 205);
   expect(blockNames()[0]).toBe("Block 1 of 2: Z6 Anaerobic, 308 W, 10:00");
 
@@ -535,7 +536,7 @@ test("an edit of the duration leaves the power as it is stored, at any FTP", asy
 
   expect(savedBlocks(store)).toEqual([
     { type: "steady", power: 1.5, seconds: 720 },
-    { type: "steady", power: 155 / 205, seconds: 480 },
+    { type: "steady", power: 155 / 250, seconds: 480 },
   ]);
   // The file is one the app reads back: the workout is there after a restart.
   expect((await loadDraft(store)).blocks).toHaveLength(2);
