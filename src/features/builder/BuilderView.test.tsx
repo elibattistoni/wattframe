@@ -622,6 +622,8 @@ test("without an FTP, Set FTP sets it and stays on the Builder", async () => {
   await noSheet();
   expect(screen.getByText("200 W")).toBeTruthy();
   expect(screen.getByRole("list", { name: "Power zones at 200 W FTP" })).toBeTruthy();
+  // "Set FTP" is gone: the focus is on the slot, not lost.
+  expect(document.activeElement).toBe(button("Add first block"));
 });
 
 test("while a block is being saved the sheet is locked, and it closes when the save is done", async () => {

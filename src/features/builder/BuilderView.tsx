@@ -23,7 +23,7 @@ import { WorkoutGraph } from "./WorkoutGraph";
 
 /** The sheet that is open over the Builder, if any. `at` is where a new block goes. */
 type Open =
-  | { sheet: "ftp"; thenAddAt: number | null }
+  | { sheet: "ftp"; thenAddAt: number | null; focusAfter?: string }
   | { sheet: "add"; at: number }
   | { sheet: "new"; at: number; zone: ZoneId }
   | { sheet: "edit"; index: number }
@@ -126,7 +126,10 @@ export function BuilderView() {
           <>
             {/* Not on the design: the boards always show an FTP. */}
             <span className={styles.noFtp}>Not set</span>
-            <SmallButton onClick={() => show({ sheet: "ftp", thenAddAt: null })}>
+            {/* Once an FTP is saved this button is gone: the focus goes to the slot. */}
+            <SmallButton
+              onClick={() => show({ sheet: "ftp", thenAddAt: null, focusAfter: "slot" })}
+            >
               Set FTP
             </SmallButton>
           </>
@@ -191,6 +194,7 @@ export function BuilderView() {
           onClose={() => {
             // With an FTP the rider goes on to what they came for: the block types.
             const next = ftpSaved.current ? open.thenAddAt : null;
+            if (ftpSaved.current && next === null) focusNext.current = open.focusAfter ?? null;
             ftpSaved.current = false;
             setOpen(next === null ? null : { sheet: "add", at: next });
           }}
