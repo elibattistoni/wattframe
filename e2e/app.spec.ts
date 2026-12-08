@@ -1,9 +1,15 @@
 import { expect, test } from "@playwright/test";
 
-test("opens on a dark screen with the app name in the design's typeface", async ({ page }) => {
+test("opens on a dark screen with the app name in the design's typeface", async ({
+  page,
+  baseURL,
+}) => {
+  const appOrigin = new URL(baseURL ?? "").origin;
   const outside: string[] = [];
   page.on("request", (request) => {
-    if (!request.url().startsWith("http://localhost:4173")) outside.push(request.url());
+    const url = new URL(request.url());
+    const inline = ["data:", "blob:", "about:"].includes(url.protocol);
+    if (!inline && url.origin !== appOrigin) outside.push(request.url());
   });
 
   await page.goto("/");
@@ -13,10 +19,20 @@ test("opens on a dark screen with the app name in the design's typeface", async 
   await expect(name).toHaveCSS("font-family", /Space Grotesk/);
   await expect(page.locator("body")).toHaveCSS("background-color", "rgb(15, 17, 20)");
 
-  // The bundled fonts are really loaded, not a fallback.
-  await page.evaluate(() => document.fonts.ready);
-  expect(await page.evaluate(() => document.fonts.check('600 30px "Space Grotesk"'))).toBe(true);
-  expect(await page.evaluate(() => document.fonts.check('400 14px "Inter"'))).toBe(true);
+  // The bundled fonts are really loaded. document.fonts.check() is not enough: it is also
+  // true for a family that was never registered, when the browser shows a fallback.
+  const loaded = await page.evaluate(async () => {
+    const faces = async (font: string, text: string) =>
+      (await document.fonts.load(font, text)).map(
+        (face) => `${face.family.replace(/["']/g, "")}: ${face.status}`,
+      );
+    return {
+      display: await faces('600 30px "Space Grotesk"', "WattFrame"),
+      body: await faces('400 14px "Inter"', "Build a workout"),
+    };
+  });
+  expect(loaded.display).toContain("Space Grotesk: loaded");
+  expect(loaded.body).toContain("Inter: loaded");
 
   // Nothing is fetched from another origin: the app works offline.
   expect(outside).toEqual([]);
