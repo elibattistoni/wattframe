@@ -67,9 +67,14 @@ export function StepperField({
         onFocus={(event) => {
           if (disabled) return;
           setText(typed);
-          // Typing replaces the value; the rider does not have to delete it first.
+          // Typing replaces the value; the rider does not have to delete it first. The
+          // browser places its caret after this event, so the selection comes a frame
+          // later, and only if nothing was typed meanwhile: a late frame must not select
+          // the first digits so that the next one replaces them.
           const field = event.currentTarget;
-          requestAnimationFrame(() => field.select());
+          requestAnimationFrame(() => {
+            if (field.value === typed) field.select();
+          });
         }}
         onChange={(event) => setText(event.target.value)}
         onBlur={take}
