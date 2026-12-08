@@ -30,6 +30,11 @@ interface WorkoutGraphProps {
   /** The slot: "Add first block" on an empty graph, "+" after the last block. */
   onAdd: () => void;
   onBlock: (index: number) => void;
+  /**
+   * True while the workout is being written and nothing may start from it. The buttons
+   * keep their look and the focus: the moment is short, and happens at every change.
+   */
+  held?: boolean;
 }
 
 /** A place on the drawing as a share of its size, for a button laid over it. */
@@ -56,7 +61,7 @@ export function describeBlock(block: Block, ftp: number | null): string {
  * The workout as a graph: time across, power up, a bar per block in its zone's colour.
  * The drawing is a picture; the blocks and the slot are buttons laid over it.
  */
-export function WorkoutGraph({ blocks, ftp, onAdd, onBlock }: WorkoutGraphProps) {
+export function WorkoutGraph({ blocks, ftp, onAdd, onBlock, held }: WorkoutGraphProps) {
   const total = totalSeconds(blocks);
   const axis = axisMinutes(total);
   const ticks = axisTicks(axis);
@@ -171,6 +176,7 @@ export function WorkoutGraph({ blocks, ftp, onAdd, onBlock }: WorkoutGraphProps)
           // As tall as the plot, so a low block is as easy to tap as a high one.
           style={over({ ...box, y: GRAPH.top, height: GRAPH.base - GRAPH.top })}
           aria-label={`Block ${index + 1} of ${blocks.length}: ${describeBlock(blocks[index] as Block, ftp)}`}
+          aria-disabled={held || undefined}
           onClick={() => onBlock(index)}
         />
       ))}
@@ -181,6 +187,7 @@ export function WorkoutGraph({ blocks, ftp, onAdd, onBlock }: WorkoutGraphProps)
           className={styles.firstSlot}
           data-focus="slot"
           style={over(slot)}
+          aria-disabled={held || undefined}
           onClick={onAdd}
         >
           <PlusIcon size={24} />
@@ -193,6 +200,7 @@ export function WorkoutGraph({ blocks, ftp, onAdd, onBlock }: WorkoutGraphProps)
           data-focus="slot"
           style={over(slot)}
           aria-label="Add block after the last one"
+          aria-disabled={held || undefined}
           onClick={onAdd}
         >
           <PlusIcon size={18} />

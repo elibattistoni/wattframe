@@ -105,7 +105,9 @@ export function BuilderView() {
           New workout
         </h1>
         {blocks.length > 0 ? (
-          <SmallButton onClick={() => show({ sheet: "clear" })}>Clear</SmallButton>
+          <SmallButton onClick={() => show({ sheet: "clear" })} held={saving}>
+            Clear
+          </SmallButton>
         ) : null}
       </div>
 
@@ -118,6 +120,7 @@ export function BuilderView() {
             {/* Once an FTP is saved this button is gone: the focus goes to the slot. */}
             <SmallButton
               onClick={() => show({ sheet: "ftp", thenAddAt: null, focusAfter: "slot" })}
+              held={saving}
             >
               Set FTP
             </SmallButton>
@@ -141,6 +144,7 @@ export function BuilderView() {
       <WorkoutGraph
         blocks={blocks}
         ftp={ftp}
+        held={saving}
         onAdd={() => show(adding(blocks.length))}
         onBlock={(index) =>
           show(ftp === null ? { sheet: "ftp", thenAddAt: null } : { sheet: "actions", index })

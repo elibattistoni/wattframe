@@ -67,6 +67,8 @@ function holdWrites(store: ReturnType<typeof memoryFileStore>) {
   return { finish: end(release), fail: end(refuse) };
 }
 
+const held = (control: HTMLElement) => control.getAttribute("aria-disabled") === "true";
+
 /** Types in a field and leaves it, as a rider does. */
 function type(field: HTMLInputElement, text: string) {
   fireEvent.focus(field);
@@ -578,6 +580,10 @@ test("while a deleted block is being put back, no sheet opens on the workout", a
   const { finish } = holdWrites(store);
   fireEvent.click(button("Undo"));
   expect(button("Undo").disabled).toBe(true);
+  // What cannot be used for this moment says so to a screen reader, and keeps the focus.
+  expect(
+    [button(/^Block 1 of 1/), button("Add block after the last one"), button("Clear")].map(held),
+  ).toEqual([true, true, true]);
 
   // The block that is "1 of 1" now is "2 of 2" in a moment: nothing may start from it.
   fireEvent.click(button(/^Block 1 of 1/));
@@ -589,6 +595,9 @@ test("while a deleted block is being put back, no sheet opens on the workout", a
   await finish();
   await waitFor(() => expect(blockNames()).toHaveLength(2));
   expect(savedBlocks(store)).toEqual([steady(100, 600), steady(170, 300)]);
+  expect(
+    [button(/^Block 1 of 2/), button("Add block after the last one"), button("Clear")].map(held),
+  ).toEqual([false, false, false]);
 
   // With the workout at rest the same tap opens the block it names.
   fireEvent.click(button(/^Block 2 of 2: Z3 Tempo, 170 W/));
