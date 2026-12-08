@@ -58,7 +58,8 @@ and intervals join it in later slices.
 
 - **`power` is a share of the FTP** (1 is the FTP), not a number of watts and not a whole
   percent. The rider types watts; the block keeps `watts / ftp` in full precision, so the
-  same watts come back at the same FTP (`Math.round(power × ftp)`, halves up), and another
+  same watts come back at the same FTP (`Math.round(power × ftp)`: the product as the
+  computer holds it, a half up; see `fixtures/README.md`), and another
   FTP gives other watts. The limits are 0 W and 150 % of the FTP.
 - **`seconds`** is a whole number of 30 s steps, from 30 s to 3 hours.
 - **The zone is not stored.** It follows the watts, with the same limits as the zone list
@@ -240,6 +241,14 @@ lives above the views so it is still there after a change of tab.
   (`StepperField.tsx`): the value is taken when the field is left or on the keyboard's done
   key, which does not send the form. A duration is typed as minutes ("45"), minutes and
   seconds ("7:30", also "7.30": number keyboards have no colon) or hours ("1:05:00").
+- **An edit keeps what it does not change.** Watts are a rounded share, so the details
+  sheet gives back the block's stored share unless the watts were changed: an edit of the
+  duration never moves the power, at any FTP. `saveDraft` refuses a draft that
+  `loadDraft` would not accept, so a wrong block fails the save, not the next start.
+- **One change at a time.** The draft says when a write is running (`saving`). Sheets
+  lock themselves while they save; "Undo" is the one change made outside a sheet, so while
+  a write runs the view opens no sheet. This also holds after leaving the Builder and
+  coming back during a write.
 - **Delete** is immediate, with "Block deleted · Undo". The offer stays until the next
   change to the workout or until the Builder is left; there is no timer.
 - **Clear** asks first: it cannot be undone.
