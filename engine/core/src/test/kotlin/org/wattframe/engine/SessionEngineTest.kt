@@ -802,6 +802,23 @@ class SessionEngineTest {
         assertEquals(1, b.ended[0].logErrors)
     }
 
+    @Test
+    fun `the steps are handed to the recording, and one that cannot be written is counted`() {
+        val b = Bench()
+        b.startFree(steady(0, 100, "Z2"))
+        b.time.advance(2_000)
+        b.log.failSteps = true
+        assertTrue(b.engine.changeTarget(steady(0, 150, "Z3")))
+        b.time.advance(2_000)
+
+        assertEquals(listOf(0L to steady(0, 100, "Z2")), b.log.steps)
+        assertEquals(1, b.snap.logErrors)
+        assertEquals(listOf("step=1"), b.log.eventsOf(Events.LOG_ERROR).map { it.detail })
+        // The ride goes on with the step that could not be written.
+        assertEquals(150, b.snap.targetW)
+        assertEquals(RideState.RUNNING, b.snap.state)
+    }
+
     // ---------------------------------------------------- review round 2
 
     @Test

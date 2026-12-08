@@ -50,9 +50,12 @@ class VirtualTime(start: Long = 50_000L) : Clock, Scheduler {
 
 /** A recording kept in memory. */
 class MemoryLog : RideLog {
+    val steps = ArrayList<Pair<Long, Step>>()
     val rows = ArrayList<Row>()
     val events = ArrayList<RideEvent>()
-    var closed: EndReason? = null
+    var result: RideResult? = null
+    val closed: EndReason?
+        get() = result?.reason
 
     /** Slots whose row cannot be written, as when the disk is full. */
     var failingSlots: LongRange = LongRange.EMPTY
@@ -62,6 +65,15 @@ class MemoryLog : RideLog {
     /** How often the recording was closed, and what was handed to it after that. */
     var closes = 0
     var callsAfterClose = 0
+
+    var failSteps = false
+
+    override fun step(index: Int, startMs: Long, step: Step) {
+        if (closes > 0) callsAfterClose++
+        if (failSteps) throw IllegalStateException("disk full")
+        check(index == steps.size) { "step $index handed over out of order" }
+        steps.add(startMs to step)
+    }
 
     override fun row(row: Row) {
         if (closes > 0) callsAfterClose++
@@ -75,10 +87,10 @@ class MemoryLog : RideLog {
         events.add(event)
     }
 
-    override fun close(reason: EndReason) {
+    override fun close(result: RideResult) {
         closes++
         if (failClose) throw IllegalStateException("disk full")
-        closed = reason
+        this.result = result
     }
 
     fun eventsOf(type: String): List<RideEvent> = events.filter { it.type == type }
