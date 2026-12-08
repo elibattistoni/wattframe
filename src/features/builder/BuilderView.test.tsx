@@ -42,6 +42,21 @@ const inSheet = (name: string | RegExp) =>
   within(screen.getByRole("dialog")).getByRole<HTMLButtonElement>("button", { name });
 const noSheet = () => waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
+/**
+ * Makes every write wait. The returned function lets them through, in order, and gives
+ * the store its own write back.
+ */
+function holdWrites(store: ReturnType<typeof memoryFileStore>) {
+  const write = store.write;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  store.write = (...file) => held.then(() => write(...file));
+  return () => {
+    store.write = write;
+    release();
+  };
+}
+
 /** Types in a field and leaves it, as a rider does. */
 function type(field: HTMLInputElement, text: string) {
   fireEvent.focus(field);
@@ -541,6 +556,58 @@ test("a power changed at the limit is saved inside it", async () => {
 
   expect(savedBlocks(store)).toEqual([{ type: "steady", power: 307 / 205, seconds: 600 }]);
   expect((await loadDraft(store)).blocks).toHaveLength(1);
+});
+
+test("while a deleted block is being put back, no sheet opens on the workout", async () => {
+  const { store } = openBuilder([steady(100, 600), steady(170, 300)]);
+  fireEvent.click(button(/^Block 1 of 2/));
+  fireEvent.click(inSheet(/^Delete block/));
+  await noSheet();
+
+  const finish = holdWrites(store);
+  fireEvent.click(button("Undo"));
+  expect(button("Undo").disabled).toBe(true);
+
+  // The block that is "1 of 1" now is "2 of 2" in a moment: nothing may start from it.
+  fireEvent.click(button(/^Block 1 of 1/));
+  fireEvent.click(button("Add block after the last one"));
+  fireEvent.click(button("Clear"));
+  fireEvent.click(button("Undo"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  finish();
+  await waitFor(() => expect(blockNames()).toHaveLength(2));
+  expect(savedBlocks(store)).toEqual([steady(100, 600), steady(170, 300)]);
+
+  // With the workout at rest the same tap opens the block it names.
+  fireEvent.click(button(/^Block 2 of 2: Z3 Tempo, 170 W/));
+  fireEvent.click(inSheet(/^Edit block/));
+  type(duration(), "6");
+  fireEvent.click(inSheet("Save changes"));
+  await noSheet();
+  expect(savedBlocks(store)).toEqual([steady(100, 600), steady(170, 360)]);
+});
+
+test("a write that is still running when the Builder is left holds it on return too", async () => {
+  const { store } = openBuilder([steady(100, 600), steady(170, 300)]);
+  fireEvent.click(button(/^Block 1 of 2/));
+  fireEvent.click(inSheet(/^Delete block/));
+  await noSheet();
+
+  const finish = holdWrites(store);
+  fireEvent.click(button("Undo"));
+  goTo("Profile");
+  goTo("Builder");
+
+  expect(blockNames()).toHaveLength(1);
+  fireEvent.click(button(/^Block 1 of 1/));
+  fireEvent.click(button("Clear"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  finish();
+  await waitFor(() => expect(blockNames()).toHaveLength(2));
+  fireEvent.click(button(/^Block 1 of 2: Z1 Recovery, 100 W/));
+  expect(screen.getByRole("dialog", { name: "Block 1 of 2" })).toBeTruthy();
 });
 
 test("without an FTP, Set FTP sets it and stays on the Builder", async () => {

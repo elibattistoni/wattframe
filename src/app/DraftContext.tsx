@@ -8,6 +8,11 @@ interface DraftContextValue {
   draft: Draft;
   /** Writes the new blocks to the phone, then shows them. Rejects if they could not be written. */
   saveBlocks: (blocks: Block[]) => Promise<void>;
+  /**
+   * True while a save is running or waiting. What is shown is then about to change, so
+   * nothing that builds on it may start.
+   */
+  saving: boolean;
 }
 
 const DraftContext = createContext<DraftContextValue | null>(null);
@@ -27,19 +32,25 @@ export function DraftProvider({ store, initial, children }: DraftProviderProps) 
   const [draft, setDraft] = useState(initial);
   // Saves run one after another, in the order they were asked for.
   const lastSave = useRef<Promise<unknown>>(Promise.resolve());
+  const [pending, setPending] = useState(0);
 
   function saveBlocks(blocks: Block[]): Promise<void> {
+    setPending((count) => count + 1);
     const write = lastSave.current.then(async () => {
-      const next = { blocks };
-      await saveDraft(store, next);
-      setDraft(next);
+      try {
+        const next = { blocks };
+        await saveDraft(store, next);
+        setDraft(next);
+      } finally {
+        setPending((count) => count - 1);
+      }
     });
     // A save that failed does not hold up the next one.
     lastSave.current = write.catch(() => undefined);
     return write;
   }
 
-  return <DraftContext value={{ draft, saveBlocks }}>{children}</DraftContext>;
+  return <DraftContext value={{ draft, saveBlocks, saving: pending > 0 }}>{children}</DraftContext>;
 }
 
 export function useDraft(): DraftContextValue {

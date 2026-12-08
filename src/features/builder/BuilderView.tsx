@@ -44,7 +44,7 @@ interface Deleted {
  */
 export function BuilderView() {
   const { profile, saveFtp } = useProfile();
-  const { draft, saveBlocks } = useDraft();
+  const { draft, saveBlocks, saving } = useDraft();
   const [open, setOpen] = useState<Open | null>(null);
   const [deleted, setDeleted] = useState<Deleted | null>(null);
   const [undo, setUndo] = useState<"ready" | "running" | "failed">("ready");
@@ -78,13 +78,21 @@ export function BuilderView() {
     focusNext.current = after.focus ?? null;
   }
 
-  // Without an FTP there are no watts to build with: the FTP comes first.
-  function add(at: number) {
-    setOpen(ftp === null ? { sheet: "ftp", thenAddAt: at } : { sheet: "add", at });
+  /**
+   * Opens a sheet from the view. Not while the workout is being written (an Undo, or a
+   * save that began before the Builder was left and came back to): the sheet would be
+   * about blocks that are about to change.
+   */
+  function show(sheet: Open) {
+    if (!saving) setOpen(sheet);
   }
 
+  // Without an FTP there are no watts to build with: the FTP comes first.
+  const adding = (at: number): Open =>
+    ftp === null ? { sheet: "ftp", thenAddAt: at } : { sheet: "add", at };
+
   async function putBack() {
-    if (!deleted || undo === "running") return;
+    if (!deleted || saving) return;
     setUndo("running");
     try {
       await change(deleted.before, { focus: `block-${deleted.index}` });
@@ -108,7 +116,7 @@ export function BuilderView() {
           New workout
         </h1>
         {blocks.length > 0 ? (
-          <SmallButton onClick={() => setOpen({ sheet: "clear" })}>Clear</SmallButton>
+          <SmallButton onClick={() => show({ sheet: "clear" })}>Clear</SmallButton>
         ) : null}
       </div>
 
@@ -118,7 +126,7 @@ export function BuilderView() {
           <>
             {/* Not on the design: the boards always show an FTP. */}
             <span className={styles.noFtp}>Not set</span>
-            <SmallButton onClick={() => setOpen({ sheet: "ftp", thenAddAt: null })}>
+            <SmallButton onClick={() => show({ sheet: "ftp", thenAddAt: null })}>
               Set FTP
             </SmallButton>
           </>
@@ -141,9 +149,9 @@ export function BuilderView() {
       <WorkoutGraph
         blocks={blocks}
         ftp={ftp}
-        onAdd={() => add(blocks.length)}
+        onAdd={() => show(adding(blocks.length))}
         onBlock={(index) =>
-          setOpen(ftp === null ? { sheet: "ftp", thenAddAt: null } : { sheet: "actions", index })
+          show(ftp === null ? { sheet: "ftp", thenAddAt: null } : { sheet: "actions", index })
         }
       />
 
@@ -169,7 +177,7 @@ export function BuilderView() {
         action={{
           label: undo === "failed" ? "Try again" : "Undo",
           onClick: () => void putBack(),
-          disabled: undo === "running",
+          disabled: saving,
         }}
       />
 
@@ -234,8 +242,8 @@ export function BuilderView() {
           title={`Block ${open.index + 1} of ${blocks.length}`}
           detail={`Zone block · ${formatDuration(edited.seconds)}`}
           onEdit={() => setOpen({ sheet: "edit", index: open.index })}
-          onAddBefore={() => add(open.index)}
-          onAddAfter={() => add(open.index + 1)}
+          onAddBefore={() => setOpen(adding(open.index))}
+          onAddAfter={() => setOpen(adding(open.index + 1))}
           onDelete={() =>
             change(
               blocks.filter((_, index) => index !== open.index),
