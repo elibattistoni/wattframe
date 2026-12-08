@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -238,7 +246,7 @@ test.describe("build script", () => {
     }
   });
 
-  test("--out never replaces the sources or a folder it did not write", () => {
+  test("--out never replaces the settings, a link to them, or files it did not write", () => {
     // Only temporary folders here, so a broken guard could never delete real files. The
     // folder holding the settings stands in for the repository and the sources (same rule).
     expect(() => runInto(folder, settings("closed-test"))).toThrow(/refused/);
@@ -246,10 +254,16 @@ test.describe("build script", () => {
     const other = join(folder, "other");
     mkdirSync(other);
     writeFileSync(join(other, "keep.txt"), "keep");
-    expect(() => runInto(other, settings("closed-test"))).toThrow(/did not write/);
+    expect(() => runInto(other, settings("closed-test"))).toThrow(/holds keep.txt/);
     expect(existsSync(join(other, "keep.txt"))).toBe(true);
-    // A folder this script wrote can be built again.
+    // A symbolic link to the settings' folder is the same folder: refused.
+    symlinkSync(folder, join(folder, "link"));
+    expect(() => runInto(join(folder, "link"), settings("closed-test"))).toThrow(/refused/);
+    // A folder this script wrote can be built again, until someone adds a file of their own.
     run(settings("closed-test"));
     expect(run(settings("closed-test"))).toMatch(/built/);
+    writeFileSync(join(folder, "out", "CNAME"), "example.com");
+    expect(() => run(settings("closed-test"))).toThrow(/holds CNAME/);
+    expect(existsSync(join(folder, "out", "CNAME"))).toBe(true);
   });
 });
