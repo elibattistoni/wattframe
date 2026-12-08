@@ -1,0 +1,84 @@
+.host {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: flex-end;
+}
+
+.scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--color-scrim);
+  animation: fade 160ms ease-out;
+}
+
+.sheet {
+  position: relative;
+  width: 100%;
+  /* Never the whole screen: the view behind stays visible above the sheet. */
+  max-height: calc(90% - var(--inset-top));
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  /* The board's 28 px at the bottom, or Android's navigation bar plus 16 px if that is more. */
+  padding: 10px calc(var(--gutter) + var(--inset-right))
+    max(28px, calc(var(--space-4) + var(--inset-bottom))) calc(var(--gutter) + var(--inset-left));
+  border-top: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+  background: var(--color-surface);
+  transition: transform 160ms ease-out;
+  animation: rise 200ms ease-out;
+}
+
+.sheet:focus-visible {
+  outline-offset: -2px;
+}
+
+/* The handle, the title and the line under it: the part that can be dragged down. */
+.grip {
+  touch-action: none;
+  cursor: grab;
+}
+
+.handle {
+  width: 40px;
+  height: 5px;
+  margin: 0 auto 14px;
+  border-radius: 3px;
+  background: var(--color-border-bright);
+}
+
+.title {
+  font: var(--text-title);
+}
+
+.subtitle {
+  margin-top: 2px;
+  font: var(--text-field);
+  font-weight: 400;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes rise {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Android's "Remove animations" setting. */
+@media (prefers-reduced-motion: reduce) {
+  .scrim,
+  .sheet {
+    animation: none;
+    transition: none;
+  }
+}

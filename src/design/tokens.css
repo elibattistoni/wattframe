@@ -22,6 +22,7 @@
   --color-bar: #12151a; /* Bottom bar, pinned footers */
   --color-selected-card: #1c2027; /* Chosen option, new row */
   --color-border-bright: #3a414d; /* Handles, ticks, switch off */
+  --color-scrim: rgba(5, 6, 8, 0.62); /* Dims the view behind a sheet */
   --color-positive: #3dd68c; /* Connected, done, saved */
   --color-danger-text: #ff8a80; /* Delete text, lost-device icon */
   --color-danger: #e5484d; /* Alert border */

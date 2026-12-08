@@ -73,6 +73,25 @@ export function ProfileIcon(props: IconProps) {
   );
 }
 
+export function PencilIcon(props: IconProps) {
+  return (
+    <Stroke {...props}>
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+    </Stroke>
+  );
+}
+
+/** "becomes": between an old value and a new one. */
+export function ArrowRightIcon(props: IconProps) {
+  return (
+    <Stroke {...props}>
+      <path d="M5 12h14" />
+      <path d="m13 6 6 6-6 6" />
+    </Stroke>
+  );
+}
+
 /** Empty Planned workouts list: three dashed blocks on a baseline. */
 export function EmptyBlocksArt() {
   return (
