@@ -16,3 +16,12 @@
   display: flex;
   flex-direction: column;
 }
+
+/*
+ * After a change of view the focus is on the view's title, which only screen readers see.
+ * With a keyboard, the view itself shows the focus mark until Tab moves on.
+ */
+.view:has(h1:focus-visible) {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}

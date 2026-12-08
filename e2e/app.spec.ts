@@ -121,11 +121,29 @@ test("with the keyboard: the focus follows the view, and Tab stops on the panel'
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Open the Builder" })).toBeFocused();
 
+  // The title that takes the focus is not visible, so the view shows the focus mark.
+  const view = page.getByRole("main");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { level: 1, name: "Builder" })).toBeFocused();
+  await expect(view).toHaveCSS("outline-style", "solid");
 
   await page.keyboard.press("Escape");
   await expect(page.getByRole("heading", { level: 1, name: "Workouts" })).toBeFocused();
+  await expect(view).toHaveCSS("outline-style", "solid");
+
+  // It clears when Tab moves to the next control.
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("tab", { name: "Planned" })).toBeFocused();
+  await expect(view).toHaveCSS("outline-style", "none");
+});
+
+test("a tap shows no focus mark on the view", async ({ page }) => {
+  await page.goto("/");
+
+  await mainNav(page).getByRole("button", { name: "Profile" }).tap();
+
+  await expect(page.getByRole("heading", { level: 1, name: "Profile" })).toBeFocused();
+  await expect(page.getByRole("main")).toHaveCSS("outline-style", "none");
 });
 
 test("keeps clear of a camera cutout or a bar at the side", async ({ page }) => {
