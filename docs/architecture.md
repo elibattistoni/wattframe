@@ -87,14 +87,27 @@ start.
 `profile.json` today; later `draft.json`, one `workouts/<id>.json` per workout, `sessions/`.
 
 - `src/storage/fileStore.ts` is the only code that touches the file system. Everything else
-  uses its three functions (`read`, `write`, `setAside`); tests use the in-memory version.
+  uses its two functions, `read` and `write`. They are built on four file operations
+  (`Disk`: list, read, write, rename), which are the plugin on the phone and a fake in tests,
+  so the tests run the real logic and make each step fail in turn.
 - Each file carries a schema version and is checked when it is read (`profileFile.ts`).
-  A file the app cannot read (damaged, or written by a newer version) is renamed to
-  `<name>.unreadable`, not deleted, and the app starts as if the file were not there.
-- A write goes to `<name>.tmp`, which is then renamed onto the file, so a crash cannot leave
-  half a file. If only the temporary file is found, it is read.
-- The profile is read before the first screen is drawn (`src/main.tsx`), so no view has a
-  loading state. What a view shows is always what was written: `saveFtp` writes first.
+- **Writing:** the new text goes to `<name>.tmp` in full, and that file is then renamed onto
+  the real one. If either step fails, the save fails and the old file is still there.
+- **Reading:** a usable file is returned. If the file is missing or unusable and the
+  temporary file is usable (a write was interrupted), the temporary file becomes the file.
+  Anything unusable is renamed to `<name>.unreadable-<time>`, never deleted or overwritten,
+  and the app starts as if the file were not there.
+- The plugin's rename is not one indivisible step: on Android it removes the old file, then
+  renames. A stop in between is covered by the rule above. A truly atomic replace needs
+  native code and can come with the Kotlin engine.
+- If the folder cannot be read at all, nothing is assumed: `src/app/Startup.tsx` shows a
+  message with "Try again" (also when the read takes more than 5 seconds) instead of opening
+  the app as for a new rider, whose first save could replace data that is fine.
+- The profile is read before the app is shown, so no view has a loading state. What a view
+  shows is always what was written: a save writes first. Saves run one after another.
+- **Backup:** Android's cloud backup is off for the app (`allowBackup="false"` and
+  `res/xml/data_extraction_rules.xml`), so the data never goes to the rider's Google
+  account. A direct phone-to-phone transfer still carries it to a new phone.
 - Reason: the Kotlin engine can read and write the same folder directly; a damaged file costs
   one workout, not everything; files are easy to inspect and export.
 - In a browser, Capacitor keeps these files in IndexedDB. That is for development and the
@@ -153,12 +166,21 @@ FTP: until the rider sets one, views say so.
 
 ## Sheets
 
-`src/ui/Sheet.tsx` is the bottom sheet for every form, menu and confirmation. While it is
-open, the rest of the page is `inert` (it cannot be used or focused) and the focus is in the
-sheet; on closing, the focus returns to where it was. System back, a tap outside and a swipe
-down on the top of the sheet all call the sheet's `onClose`, which is always the safe way
-out: nothing is saved or confirmed. A sheet without a safe way out (the Paused sheet, later)
-will need a variant without these.
+`src/ui/Sheet.tsx` is the bottom sheet for every form, menu and confirmation. It is the
+browser's own modal dialog (`<dialog>` opened with `showModal()`): the page behind cannot be
+used or focused, in every web view; the focus returns to where it was on closing; sheets can
+open over one another. The dialog covers the screen and dims it, and the sheet is the panel
+at its bottom, so a tap on the dialog itself is a tap outside the sheet.
+
+System back, a tap outside and a swipe down on the top of the sheet all call the sheet's
+`onClose`, which is always the safe way out: nothing is saved or confirmed. While a sheet is
+saving (`busy`), none of them does anything and its form is locked; it closes by itself when
+the save is done. A sheet without a safe way out (the Paused sheet, later) will need a
+variant without these.
+
+jsdom, which runs the component tests, has no dialog methods; `src/test/setup.ts` adds a
+minimal stand-in. What only a real browser does (blocking the page behind, returning the
+focus) is checked in `e2e/`.
 
 ## Design tokens
 
