@@ -1,0 +1,29 @@
+.empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: var(--space-6) 40px;
+  text-align: center;
+}
+
+.art {
+  display: inline-flex;
+  color: var(--color-border-bright);
+}
+
+.title {
+  font: var(--text-title);
+}
+
+.text {
+  font: var(--text-body);
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+
+.action {
+  margin-top: 6px;
+}
