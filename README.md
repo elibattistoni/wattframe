@@ -25,7 +25,8 @@ More in [docs/architecture.md](docs/architecture.md).
 
 ## Requirements
 
-- Node.js 22 or newer
+- Node.js 22.22.2 or newer on the 22 line, 24.15 or newer on the 24 line, or 26 and later
+  (the range the build and test tools need; `npm ci` stops on any other version)
 - For the Android app: the Android SDK (installed with Android Studio) and a JDK 21.
   On macOS: `brew install openjdk@21`. Android Studio's own Java 25 does not work with the
   Gradle version Capacitor 8 uses.

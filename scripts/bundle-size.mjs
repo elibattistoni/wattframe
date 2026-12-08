@@ -2,9 +2,10 @@
 // Run after "npm run build". The baseline is recorded in docs/architecture.md.
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
-const DIST = new URL("../dist", import.meta.url).pathname;
+const DIST = fileURLToPath(new URL("../dist", import.meta.url));
 const groups = { JavaScript: /\.js$/, CSS: /\.css$/, Fonts: /\.woff2$/, Other: /./ };
 const totals = Object.fromEntries(Object.keys(groups).map((key) => [key, { raw: 0, gzip: 0 }]));
 
