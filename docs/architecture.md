@@ -88,7 +88,11 @@ start.
 
 `profile.json` holds `{ version, ftp, name }`. The name was added without raising the
 version: a file without it reads as "no name". A name is optional, trimmed and at most 40
-characters (`cleanName` in `profileFile.ts`); it is only shown in Profile.
+characters (`cleanName` in `profileFile.ts`); it is only shown in Profile. The 40 are
+characters as a reader counts them (`characters` in `src/domain/characters.ts`, on the
+browser's `Intl.Segmenter`), not units of a JavaScript string: an emoji is one, and neither
+the limit nor the avatar's initial can cut one in half. For the same reason the name field
+has no `maxLength` of its own.
 
 - `src/storage/fileStore.ts` is the only code that touches the file system. Everything else
   uses its two functions, `read` and `write`. They are built on four file operations
@@ -213,6 +217,9 @@ system back) takes the same way out, and if the browser closes the dialog by its
 
 A sheet opens with the focus on itself, so the keyboard stays closed; a sheet with a single
 text field (Edit name) passes the field as `initialFocus`, because the rider came to type.
+On closing, the browser returns the focus to what opened the sheet. If saving removes that
+element, the view that owns the sheet moves the focus itself: after the first FTP is saved
+the welcome is gone, and `WorkoutsView` puts the focus on the Planned list.
 A sheet without a safe way out (the Paused sheet, later) will need a
 variant without these.
 
@@ -303,6 +310,6 @@ Measured with `npm run size` after `npm run build`.
 | 2026-12-08 | Baseline: one screen, no app     | 217.8 kB (67.9 kB) | 4.2 kB (1.5 kB)  | 170.5 kB |
 | 2026-12-08 | Slice 1: shell, bars, tabs       | 234.6 kB (74.2 kB) | 6.3 kB (2.1 kB)  | 170.5 kB |
 | 2026-12-08 | Slice 2: storage, Profile, sheet | 253.8 kB (80.9 kB) | 12.5 kB (3.3 kB) | 170.5 kB |
-| 2026-12-08 | Slice 3: first launch, name      | 259.3 kB (82.6 kB) | 15.5 kB (3.7 kB) | 170.5 kB |
+| 2026-12-08 | Slice 3: first launch, name      | 259.6 kB (82.7 kB) | 15.5 kB (3.7 kB) | 170.5 kB |
 
 The baseline is React itself plus the four font files. The debug APK is 9.1 MB.
