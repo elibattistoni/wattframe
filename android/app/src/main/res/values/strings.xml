@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">WattFrame</string>
+    <string name="title_activity_main">WattFrame</string>
+    <string name="package_name">org.wattframe.app</string>
+    <string name="custom_url_scheme">org.wattframe.app</string>
+</resources>
