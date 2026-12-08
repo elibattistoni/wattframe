@@ -1,0 +1,85 @@
+import { useId, useRef } from "react";
+import type { Destination, WorkoutsTab } from "../../app/navigation";
+import { PrimaryButton } from "../../ui/Button";
+import { EmptyState } from "../../ui/EmptyState";
+import { EmptyBlocksArt, EmptyRideArt } from "../../ui/icons";
+import styles from "./WorkoutsView.module.css";
+
+const TABS: { tab: WorkoutsTab; label: string }[] = [
+  { tab: "planned", label: "Planned" },
+  { tab: "completed", label: "Completed" },
+];
+
+interface WorkoutsViewProps {
+  tab: WorkoutsTab;
+  onShowTab: (tab: WorkoutsTab) => void;
+  onGo: (destination: Destination) => void;
+}
+
+/** The Workouts view: the Planned and the Completed list. Both are empty until workouts can be saved. */
+export function WorkoutsView({ tab, onShowTab, onGo }: WorkoutsViewProps) {
+  const id = useId();
+  const tabRefs = useRef(new Map<WorkoutsTab, HTMLButtonElement>());
+  const counts: Record<WorkoutsTab, number> = { planned: 0, completed: 0 };
+
+  // Arrow keys move between the tabs, as in any tab list.
+  function onKeyDown(event: React.KeyboardEvent) {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    const other: WorkoutsTab = tab === "planned" ? "completed" : "planned";
+    onShowTab(other);
+    tabRefs.current.get(other)?.focus();
+    event.preventDefault();
+  }
+
+  return (
+    <>
+      <h1 className="visually-hidden">Workouts</h1>
+      {/* The key handler is on the tab list; the tabs inside it take the focus. */}
+      {/* eslint-disable-next-line jsx-a11y/interactive-supports-focus */}
+      <div role="tablist" aria-label="Workouts" className={styles.tabs} onKeyDown={onKeyDown}>
+        {TABS.map(({ tab: item, label }) => (
+          <button
+            key={item}
+            ref={(element) => {
+              if (element) tabRefs.current.set(item, element);
+              else tabRefs.current.delete(item);
+            }}
+            type="button"
+            role="tab"
+            id={`${id}-tab-${item}`}
+            aria-selected={item === tab}
+            aria-controls={`${id}-panel`}
+            tabIndex={item === tab ? 0 : -1}
+            className={styles.tab}
+            onClick={() => onShowTab(item)}
+          >
+            {label} <span className={styles.count}>{counts[item]}</span>
+          </button>
+        ))}
+      </div>
+
+      <div
+        role="tabpanel"
+        id={`${id}-panel`}
+        aria-labelledby={`${id}-tab-${tab}`}
+        className={styles.panel}
+      >
+        {tab === "planned" ? (
+          <EmptyState
+            art={<EmptyBlocksArt />}
+            title="No planned workouts yet"
+            text="Build a workout from power zones, or import a .zwo file."
+            action={<PrimaryButton onClick={() => onGo("builder")}>Open the Builder</PrimaryButton>}
+          />
+        ) : (
+          <EmptyState
+            art={<EmptyRideArt />}
+            title="No completed rides yet"
+            text="Every ride you finish is saved here, planned or free."
+            action={<PrimaryButton onClick={() => onGo("ride")}>Go to Ride</PrimaryButton>}
+          />
+        )}
+      </div>
+    </>
+  );
+}
