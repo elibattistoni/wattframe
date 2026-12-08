@@ -22,9 +22,12 @@ Playwright):
 
 The app uses ports 5173 and 4173; the site uses 4310 (preview), 4311 and 4312 (checks).
 `--config <file>` and `--out <folder>` build from another settings file into another folder (the
-checks use them). The build empties the output folder first, so `--out` refuses the repository,
-`site/`, the sources, the settings' folder, the home folder, and any folder with content it did not
-write (it marks its own with `.wattframe-site-build`).
+checks use them). The build empties the output folder first, so it refuses (for `site/dist` too) a folder that is or
+holds the repository, `site/`, the sources, the settings, the working folder or the home folder; a
+folder inside the sources; a symbolic link; and a folder holding anything at its top level that the
+build does not write (e.g. a `CNAME` added by hand). It compares folders by their identity on disk,
+so links and upper/lower-case variants of a path are caught. A non-empty `--out` folder also needs
+the `.wattframe-site-build` marker the build leaves in it.
 
 ## The download button: one setting
 
