@@ -82,6 +82,15 @@ export function PencilIcon(props: IconProps) {
   );
 }
 
+/** On a row that opens something. */
+export function ChevronRightIcon(props: IconProps) {
+  return (
+    <Stroke {...props}>
+      <path d="m9 18 6-6-6-6" />
+    </Stroke>
+  );
+}
+
 /** "becomes": between an old value and a new one. */
 export function ArrowRightIcon(props: IconProps) {
   return (

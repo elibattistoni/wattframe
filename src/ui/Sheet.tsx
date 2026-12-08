@@ -16,6 +16,12 @@ interface SheetProps {
   onClose: () => void;
   /** While true (a save is running) the sheet cannot be dismissed. */
   busy?: boolean;
+  /**
+   * What gets the focus when the sheet opens. Without it the sheet itself does, so the
+   * keyboard stays closed. A sheet with one text field passes the field: the rider
+   * came to type.
+   */
+  initialFocus?: React.RefObject<HTMLElement | null>;
   children: React.ReactNode;
 }
 
@@ -24,7 +30,14 @@ interface SheetProps {
  * dialog: while it is open the page behind cannot be used or focused, in every web view,
  * and on closing the focus returns to where it was. Sheets can open over one another.
  */
-export function Sheet({ title, subtitle, onClose, busy = false, children }: SheetProps) {
+export function Sheet({
+  title,
+  subtitle,
+  onClose,
+  busy = false,
+  initialFocus,
+  children,
+}: SheetProps) {
   const titleId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const sheetRef = useRef<HTMLElement>(null);
@@ -54,8 +67,10 @@ export function Sheet({ title, subtitle, onClose, busy = false, children }: Shee
     if (!dialog) return;
     if (!dialog.open) dialog.showModal();
     // The sheet itself takes the focus, not its first field: that would open the keyboard.
-    sheetRef.current?.focus({ preventScroll: true });
+    (initialFocus?.current ?? sheetRef.current)?.focus({ preventScroll: true });
     return () => dialog.close();
+    // Only when the sheet opens: a later change of the prop must not move the focus.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   /**
