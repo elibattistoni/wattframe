@@ -113,13 +113,24 @@ Rules the engine keeps. Each one has a test named after it:
 - **One command at a time.** A trainer's answer does not say which command it answers, so
   the next target is sent only after the last one was answered, or after 3 s without an
   answer. That also holds for a command given up by a pause, a hold or the end of a ride:
-  its late answer changes nothing and cannot be taken for the answer to a newer one.
+  an answer that arrives within those 3 s changes nothing and is not taken for the answer
+  to a newer command. **Known limit:** an answer that arrives later than 3 s, when the next
+  command is already out, is taken for that command's answer. If the two answers differ,
+  "applied" is wrong until the next target is sent. Closing it needs a trainer link that
+  can tell such an answer apart, or that resets the connection after a timeout; to decide
+  on a real trainer in R0.3.
+- **The engine finishes one thing before it starts the next.** A callback of a link that
+  arrives while the engine is busy (a link may call back from inside a target or a release)
+  waits until the engine is done. A ride is over before the trainer is released, so nothing
+  can end it twice.
 - **Every target is sent from one place**, after the gap rule was checked and only if it is
   still the target that is due. A target without an answer after 3 s is sent once more, and
   a trainer that answers "not permitted" is asked for control and gets the target again,
-  once: both go through that same place, so a retry is never sent after a gap or for a
-  target the workout has moved past. A refused target is not repeated; the next different
-  one is sent. "Applied" is only what the trainer confirmed.
+  once: both go through that same place, so neither a retry nor a request for control is
+  sent after a gap or for a target the workout has moved past. A refused target is not
+  repeated; the next different one is sent. While a target is being tried, the engine does
+  not assume the trainer still holds the one before: if the workout goes back to it, it is
+  sent again. "Applied" is only what the trainer confirmed.
 - **Silence is judged before the packet that ends it.** A packet that arrives after more
   than 5 s of silence does not undo the gap; what it measured is shown all the same.
 - **No invented values.** Power, cadence and heart rate older than 3 s are missing. Seconds
@@ -131,7 +142,9 @@ Rules the engine keeps. Each one has a test named after it:
 - **The listener is called last.** The engine finishes what it is doing (state, row, next
   timer) and then tells the listener, once, and never from inside another call to the
   listener. So the code that listens may call back into the engine, for example pause or
-  end a ride and start the next one.
+  end a ride and start the next one. A listener that throws is reported (an event in the
+  recording, and a handler the app can set) and changes nothing else. Every heart rate and
+  trainer packet tells the listener, with or without a ride.
 
 Decisions:
 
