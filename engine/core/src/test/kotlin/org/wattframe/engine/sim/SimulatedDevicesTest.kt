@@ -167,6 +167,31 @@ class SimulatedDevicesTest {
     }
 
     @Test
+    fun `a trainer whose listener throws keeps sending packets`() {
+        val time = VirtualTime()
+        val trainer = SimulatedTrainer(time, time)
+        var packets = 0
+        trainer.listener = object : TrainerListener {
+            override fun onLinkState(state: LinkState) = Unit
+
+            override fun onData(data: TrainerData) {
+                packets++
+                if (packets == 1) throw IllegalStateException("the listener broke")
+            }
+
+            override fun onTargetResponse(result: ControlResult) = Unit
+        }
+        trainer.connect()
+        try {
+            time.advance(1_000)
+        } catch (e: IllegalStateException) {
+            // The first packet's listener threw, as the test asked it to.
+        }
+        time.advance(3_000)
+        assertEquals(4, packets)
+    }
+
+    @Test
     fun `a trainer disconnected from inside the news of its connection sends nothing`() {
         val time = VirtualTime()
         val trainer = SimulatedTrainer(time, time)

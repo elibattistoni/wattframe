@@ -56,9 +56,13 @@ class SimulatedHeartRate(
         ticker = scheduler.schedule(PACKET_MS) {
             if (owner == connection) {
                 ticker = null
-                tick()
-                // The listener may have dropped the connection, or made a new one, meanwhile.
-                if (owner == connection) scheduleTick(owner)
+                try {
+                    tick()
+                } finally {
+                    // Also if the listener threw. It may have dropped the connection, or
+                    // made a new one, meanwhile.
+                    if (owner == connection) scheduleTick(owner)
+                }
             }
         }
     }
