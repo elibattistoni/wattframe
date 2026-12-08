@@ -521,4 +521,281 @@ class SessionEngineTest {
         b.time.advance(3_000)
         assertTrue(b.updates >= running + 3)
     }
+
+    // ------------------------------------------- one command at a time
+
+    @Test
+    fun `the late answer to a command given up by a pause does not confirm the next one`() {
+        val b = Bench()
+        b.trainer.ackDelayMs = 500
+        b.startPlan(steady(60, 100))
+        b.time.advance(100)
+        b.engine.pause()
+        b.trainer.answerNextWith(ControlResult.REJECTED)
+        assertTrue(b.engine.resume())
+
+        // The first command is not answered yet, so the target is not sent again yet.
+        b.time.advance(300)
+        assertEquals(listOf(100), b.trainer.targetsReceived)
+        // Its answer arrives at 500 ms and changes nothing; then the target goes out.
+        b.time.advance(200)
+        assertEquals(listOf(100, 100), b.trainer.targetsReceived)
+        assertNull(b.snap.appliedW)
+        // The trainer refuses it: the app does not claim a target the trainer does not hold.
+        b.time.advance(600)
+        assertNull(b.snap.appliedW)
+        assertNull(b.trainer.targetW)
+        assertEquals(1, b.log.eventsOf(Events.TARGET_FAIL).size)
+        assertEquals(RideState.RUNNING, b.snap.state)
+    }
+
+    @Test
+    fun `a command given up and never answered holds the next one back for 3 seconds`() {
+        val b = Bench()
+        b.trainer.dropNextAnswer()
+        b.startPlan(steady(60, 100))
+        b.time.advance(100)
+        b.engine.pause()
+        assertTrue(b.engine.resume())
+
+        b.time.advance(2_800)
+        assertEquals(listOf(100), b.trainer.targetsReceived)
+        b.time.advance(300)
+        assertEquals(listOf(100, 100), b.trainer.targetsReceived)
+        assertEquals(100, b.snap.appliedW)
+        assertTrue(b.log.eventsOf(Events.TARGET_FAIL).isEmpty())
+    }
+
+    @Test
+    fun `a new ride's first target waits for the answer to the last ride's command`() {
+        val b = Bench()
+        b.trainer.ackDelayMs = 500
+        b.startPlan(steady(60, 100))
+        b.time.advance(100)
+        b.engine.end()
+        b.trainer.answerNextWith(ControlResult.REJECTED)
+        val second = MemoryLog()
+        assertEquals(StartResult.STARTED, b.engine.start(RideSetup(RideMode.PLAN, listOf(steady(60, 150))), second))
+
+        assertEquals(listOf(100), b.trainer.targetsReceived)
+        b.time.advance(500)
+        assertEquals(listOf(100, 150), b.trainer.targetsReceived)
+        b.time.advance(600)
+        // The old ride's answer did not confirm the new ride's target.
+        assertNull(b.snap.appliedW)
+        assertEquals(150, b.snap.targetW)
+        assertEquals(1, second.eventsOf(Events.TARGET_FAIL).size)
+    }
+
+    @Test
+    fun `a target is not sent again after the engine did not run`() {
+        val b = Bench()
+        b.trainer.dropNextAnswer()
+        b.startPlan(steady(60, 200))
+        b.time.advance(2_500)
+        // The answer's 3 seconds run out while the process is stopped for 4.
+        b.time.freeze(4_000)
+        b.time.runDue()
+
+        assertEquals(RideState.HOLD, b.snap.state)
+        assertEquals(HoldReason.INTERRUPTED, b.snap.holdReason)
+        assertEquals(listOf(200), b.trainer.targetsReceived)
+    }
+
+    @Test
+    fun `a target that is no longer due is not sent again`() {
+        val b = Bench()
+        b.trainer.dropNextAnswer()
+        b.startPlan(steady(1, 100), steady(60, 200))
+        b.time.advance(3_500)
+
+        assertEquals(listOf(100, 200), b.trainer.targetsReceived)
+        assertEquals(200, b.snap.appliedW)
+        assertTrue(b.log.eventsOf(Events.TARGET_RETRY).isEmpty())
+    }
+
+    @Test
+    fun `after a trainer asked for control, the target that is due by then is sent`() {
+        val b = Bench()
+        b.trainer.ackDelayMs = 1_500
+        b.trainer.answerNextWith(ControlResult.NOT_PERMITTED)
+        b.startPlan(steady(1, 100), steady(60, 200))
+        b.time.advance(1_600)
+
+        assertEquals(1, b.trainer.controlRequests)
+        assertEquals(listOf(100, 200), b.trainer.targetsReceived)
+        b.time.advance(1_600)
+        assertEquals(200, b.snap.appliedW)
+    }
+
+    // ------------------------------------------------ more about the gaps
+
+    @Test
+    fun `a packet that arrives after more than 5 seconds of silence does not undo the gap`() {
+        val b = Bench()
+        b.trainer.silent = true
+        b.startPlan(steady(60, 100))
+        b.time.advance(5_000)
+        assertEquals(RideState.RUNNING, b.snap.state)
+
+        // Between two timer ticks, 5.5 seconds after the start, the first packet arrives.
+        b.time.advance(500)
+        b.trainer.listener!!.onData(TrainerData(100, 90.0))
+
+        assertEquals(RideState.HOLD, b.snap.state)
+        assertEquals(HoldReason.TRAINER_SILENT, b.snap.holdReason)
+        assertEquals(5_000, b.snap.workoutMs)
+        // What it measured is shown all the same.
+        assertEquals(100, b.snap.powerW)
+    }
+
+    @Test
+    fun `seconds without a row are counted when a workout completes late`() {
+        val b = Bench()
+        b.startPlan(steady(3, 100))
+        b.time.advance(1_500)
+        b.time.freeze(2_000)
+        b.time.runDue()
+
+        assertEquals(EndReason.COMPLETE, b.ended.single().reason)
+        assertEquals(listOf(0L, 1L), b.log.rows.map { it.slot })
+        // Second 2 has no row. Second 3 had only begun, so it is not missing.
+        assertEquals(1, b.ended.single().missedSeconds)
+        assertEquals(1, b.log.eventsOf(Events.TICK_GAP).size)
+    }
+
+    @Test
+    fun `seconds without a row are counted when a paused ride is ended late`() {
+        val b = Bench()
+        b.startPlan(steady(60, 100))
+        b.time.advance(5_500)
+        b.engine.pause()
+        b.time.freeze(4_000)
+        assertTrue(b.engine.end())
+
+        assertEquals(5L, b.log.rows.last().slot)
+        assertEquals(3, b.ended.single().missedSeconds)
+    }
+
+    // ------------------------------------------ a listener that calls back
+
+    @Test
+    fun `a listener may pause the ride from inside an update`() {
+        val b = Bench()
+        var inside = false
+        var nested = false
+        b.engine.listener = object : SessionEngine.Listener {
+            override fun onUpdate() {
+                if (inside) nested = true
+                inside = true
+                if (b.engine.snapshot().state == RideState.RUNNING) b.engine.pause()
+                inside = false
+            }
+
+            override fun onRideEnded(result: RideResult) = Unit
+        }
+
+        assertEquals(StartResult.STARTED, b.startPlan(steady(60, 100)))
+        assertEquals(RideState.PAUSED, b.snap.state)
+        assertEquals(1, b.trainer.releases)
+        assertFalse(nested)
+    }
+
+    @Test
+    fun `a ride started from inside an update keeps its own timer`() {
+        val b = Bench()
+        b.trainer.silent = true
+        var restarted = false
+        b.engine.listener = object : SessionEngine.Listener {
+            override fun onUpdate() {
+                if (!restarted && b.engine.snapshot().sessionMs >= 1_000) {
+                    restarted = true
+                    b.engine.end()
+                    b.engine.start(RideSetup(RideMode.PLAN, listOf(Step(250, 100, 100), steady(60, 150))), MemoryLog())
+                }
+            }
+
+            override fun onRideEnded(result: RideResult) = Unit
+        }
+        b.startPlan(steady(60, 100))
+        b.time.advance(1_000)
+        assertTrue(restarted)
+
+        // The new ride's first step ends 250 ms in, between two seconds.
+        b.time.advance(300)
+        assertEquals(1, b.snap.stepIndex)
+        assertEquals(2, b.snap.stepCount)
+    }
+
+    @Test
+    fun `nothing runs on after a ride was ended from inside an update`() {
+        val b = Bench()
+        b.trainer.silent = true
+        var updates = 0
+        b.engine.listener = object : SessionEngine.Listener {
+            override fun onUpdate() {
+                updates++
+                if (b.engine.snapshot().sessionMs >= 1_000) b.engine.end()
+            }
+
+            override fun onRideEnded(result: RideResult) = Unit
+        }
+        b.startPlan(steady(60, 100))
+        b.time.advance(1_000)
+        assertEquals(RideState.NONE, b.snap.state)
+
+        val after = updates
+        b.time.advance(10_000)
+        assertEquals(after, updates)
+    }
+
+    @Test
+    fun `the listener hears that a ride ended before it hears the update`() {
+        val b = Bench()
+        val heard = ArrayList<String>()
+        b.engine.listener = object : SessionEngine.Listener {
+            override fun onUpdate() {
+                heard.add("update:${b.engine.snapshot().state}")
+            }
+
+            override fun onRideEnded(result: RideResult) {
+                heard.add("ended:${result.reason}")
+            }
+        }
+        b.startPlan(steady(60, 100))
+        heard.clear()
+        b.engine.end()
+        assertEquals(listOf("ended:USER_END", "update:NONE"), heard)
+    }
+
+    // ------------------------------------------- a recording that fails
+
+    @Test
+    fun `an event that cannot be written is counted and the ride goes on`() {
+        val b = Bench()
+        b.startPlan(steady(60, 100))
+        b.time.advance(1_000)
+        assertEquals(0, b.snap.logErrors)
+
+        b.log.failEvents = true
+        assertTrue(b.engine.pause())
+        // The pause and the release could not be written.
+        assertEquals(2, b.snap.logErrors)
+        assertEquals(RideState.PAUSED, b.snap.state)
+        assertEquals(1, b.trainer.releases)
+    }
+
+    @Test
+    fun `a recording that cannot be closed still ends the ride, once`() {
+        val b = Bench()
+        b.log.failClose = true
+        b.startPlan(steady(60, 100))
+        b.time.advance(2_000)
+        assertTrue(b.engine.end())
+
+        assertEquals(RideState.NONE, b.snap.state)
+        assertEquals(1, b.ended.size)
+        assertEquals(EndReason.USER_END, b.ended[0].reason)
+        assertEquals(1, b.ended[0].logErrors)
+    }
 }

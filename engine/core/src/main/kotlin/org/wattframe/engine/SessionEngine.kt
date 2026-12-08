@@ -22,6 +22,14 @@ package org.wattframe.engine
  * the workout clock stands still and nothing is sent to the trainer. Only the rider's
  * Resume continues, and it applies again the target that is due at that moment.
  *
+ * Targets go to the trainer one at a time: the next one waits until the last one is
+ * answered or [TARGET_TIMEOUT_MS] have passed. Every target, a retry included, is sent from
+ * one place ([advance]), after the gap rule was checked and only if it is still the target
+ * that is due.
+ *
+ * The listener is called last, after the engine finished what it was doing, and never from
+ * inside another call to the listener. So a listener may call back into the engine.
+ *
  * A heart rate monitor is optional and read-only. Losing it never stops anything: the heart
  * rate is missing until it is back.
  */
@@ -40,8 +48,14 @@ class SessionEngine(
 
     var listener: Listener? = null
 
-    private class Pending(val watts: Int) {
-        var attempts = 1
+    /** A target the trainer was asked for and has not answered yet. */
+    private class Command(val watts: Int) {
+        /**
+         * Given up by a pause, a hold or the end of the ride. Its answer changes nothing, but
+         * no other target is sent until it arrived or timed out: a trainer's answer does not
+         * say which command it answers, so two unanswered ones could be mixed up.
+         */
+        var abandoned = false
     }
 
     private class Ride(val mode: RideMode, val log: RideLog, val t0Mono: Long) {
@@ -62,13 +76,20 @@ class SessionEngine(
         var rows = 0L
         var logErrors = 0
 
-        /** The last target handed to the trainer link, acknowledged or not. */
-        var lastSentW: Int? = null
+        /** The target whose outcome is known: confirmed, refused or given up. */
+        var settledW: Int? = null
+
+        /** The target being tried, how often it was sent, and why it is sent again. */
+        var tryingW: Int? = null
+        var attempts = 0
+        var retryReason: String? = null
+
+        /** What the trainer last confirmed. */
         var appliedW: Int? = null
-        var pending: Pending? = null
     }
 
     private var ride: Ride? = null
+    private var inFlight: Command? = null
     private var pumpTimer: Cancellable? = null
     private var targetTimer: Cancellable? = null
 
@@ -77,16 +98,22 @@ class SessionEngine(
     private var lastHeartRate: Int? = null
     private var lastHeartRateMono = Long.MIN_VALUE
 
+    /** What the listener is owed, handed over by [deliver] when the engine is done. */
+    private var depth = 0
+    private var delivering = false
+    private var updateDue = false
+    private val ended = ArrayDeque<RideResult>()
+
     init {
         trainer.listener = object : TrainerListener {
-            override fun onLinkState(state: LinkState) = onTrainerState(state)
+            override fun onLinkState(state: LinkState) = act { onTrainerState(state) }
 
-            override fun onData(data: TrainerData) = onTrainerData(data)
+            override fun onData(data: TrainerData) = act { onTrainerData(data) }
 
-            override fun onTargetResponse(result: ControlResult) = onTargetAnswer(result)
+            override fun onTargetResponse(result: ControlResult) = act { onTargetAnswer(result) }
         }
         heartRate?.listener = object : HeartRateListener {
-            override fun onLinkState(state: LinkState) = onHeartRateState(state)
+            override fun onLinkState(state: LinkState) = act { onHeartRateState(state) }
 
             override fun onHeartRate(bpm: Int) {
                 lastHeartRate = bpm
@@ -97,10 +124,10 @@ class SessionEngine(
 
     // ------------------------------------------------------------ commands
 
-    fun start(setup: RideSetup, log: RideLog): StartResult {
-        if (ride != null) return StartResult.ALREADY_RIDING
-        if (setup.problem() != null) return StartResult.INVALID_SETUP
-        if (trainer.state != LinkState.READY) return StartResult.TRAINER_NOT_READY
+    fun start(setup: RideSetup, log: RideLog): StartResult = act {
+        if (ride != null) return@act StartResult.ALREADY_RIDING
+        if (setup.problem() != null) return@act StartResult.INVALID_SETUP
+        if (trainer.state != LinkState.READY) return@act StartResult.TRAINER_NOT_READY
 
         val r = Ride(setup.mode, log, clock.monoMs())
         var at = 0L
@@ -114,32 +141,32 @@ class SessionEngine(
         event(r, Events.SESSION_START, "mode=${r.mode} steps=${r.steps.size} total_ms=${r.totalMs}")
         event(r, Events.STEP, "index=0 tag=${r.steps[0].tag}")
         pump()
-        return StartResult.STARTED
+        StartResult.STARTED
     }
 
     /** The rider's Pause: the resistance is released and the workout clock stops. */
-    fun pause(): Boolean {
-        val r = runningRide() ?: return false
+    fun pause(): Boolean = act {
+        val r = runningRide() ?: return@act false
         r.state = RideState.PAUSED
-        clearPending(r)
-        r.lastSentW = null
+        abandonCommand()
+        forgetTarget(r)
         r.appliedW = null
         event(r, Events.PAUSE, "")
         release(r)
         pump()
-        return true
+        true
     }
 
     /**
      * The rider's Resume, after a pause or a hold. It does nothing, and returns false, until
      * the trainer is connected: the resistance never comes back by itself.
      */
-    fun resume(): Boolean {
-        val r = ride ?: return false
-        if (r.state != RideState.PAUSED && r.state != RideState.HOLD) return false
+    fun resume(): Boolean = act {
+        val r = ride ?: return@act false
+        if (r.state != RideState.PAUSED && r.state != RideState.HOLD) return@act false
         if (trainer.state != LinkState.READY) {
             event(r, Events.RESUME_IGNORED, "trainer=${trainer.state}")
-            return false
+            return@act false
         }
         val now = clock.monoMs()
         event(r, Events.RESUME, "from=${r.state} reason=${r.holdReason ?: ""}")
@@ -149,38 +176,38 @@ class SessionEngine(
         r.lastPumpMono = now
         r.dataGraceFromMono = now
         // Whatever the trainer held before no longer counts: the target is applied again.
-        r.lastSentW = null
+        forgetTarget(r)
         pump()
-        return true
+        true
     }
 
     /** Puts a running ride on hold because the app can no longer be trusted to run. */
-    fun holdForInterruption(): Boolean {
-        val r = runningRide() ?: return false
+    fun holdForInterruption(): Boolean = act {
+        val r = runningRide() ?: return@act false
         hold(r, HoldReason.INTERRUPTED)
         pump()
-        return true
+        true
     }
 
     /** Free mode only: the rider chose a new target. It starts a new step now. */
-    fun changeTarget(step: Step): Boolean {
-        if (ride?.mode != RideMode.FREE) return false
-        if (RideSetup.stepProblem(RideMode.FREE, step) != null) return false
-        val r = runningRide() ?: return false
+    fun changeTarget(step: Step): Boolean = act {
+        if (ride?.mode != RideMode.FREE) return@act false
+        if (RideSetup.stepProblem(RideMode.FREE, step) != null) return@act false
+        val r = runningRide() ?: return@act false
         r.steps.add(step)
         r.starts.add(r.workoutMs)
         r.stepIndex = r.steps.lastIndex
         r.rampEndLogged = false
         event(r, Events.STEP, "index=${r.stepIndex} tag=${step.tag}")
         pump()
-        return true
+        true
     }
 
     /** "End and save". */
-    fun end(): Boolean = finishByRider(EndReason.USER_END)
+    fun end(): Boolean = act { finishByRider(EndReason.USER_END) }
 
     /** "Discard ride". */
-    fun discard(): Boolean = finishByRider(EndReason.DISCARDED)
+    fun discard(): Boolean = act { finishByRider(EndReason.DISCARDED) }
 
     fun snapshot(): Snapshot {
         val now = clock.monoMs()
@@ -214,20 +241,58 @@ class SessionEngine(
         )
     }
 
+    // ------------------------------------------------------- the listener
+
+    /**
+     * Every way into the engine goes through here: a command, a callback of a link, a timer.
+     * The listener hears about it once the outermost one is done.
+     */
+    private inline fun <T> act(block: () -> T): T {
+        depth++
+        try {
+            return block()
+        } finally {
+            depth--
+            if (depth == 0) deliver()
+        }
+    }
+
+    private fun deliver() {
+        // The listener called back into the engine: the loop below hands over what that left.
+        if (delivering) return
+        delivering = true
+        try {
+            while (true) {
+                val result = ended.removeFirstOrNull()
+                if (result != null) {
+                    listener?.onRideEnded(result)
+                } else if (updateDue) {
+                    updateDue = false
+                    listener?.onUpdate()
+                } else {
+                    break
+                }
+            }
+        } finally {
+            delivering = false
+        }
+    }
+
     // ------------------------------------------------------------ the pump
 
-    private fun pump() {
-        val r = ride
-        if (r == null) {
-            listener?.onUpdate()
-            return
-        }
+    /**
+     * Brings the ride up to now: the gap rule, the workout clock, the target, the row of this
+     * second, the next timer. [silenceSince] is when the trainer was last heard before now.
+     */
+    private fun pump(silenceSince: Long = lastDataMono) {
+        updateDue = true
+        val r = ride ?: return
         val now = clock.monoMs()
         val delta = (now - r.lastPumpMono).coerceAtLeast(0L)
         r.lastPumpMono = now
 
         if (r.state == RideState.RUNNING) {
-            val dataAge = now - maxOf(lastDataMono, r.dataGraceFromMono)
+            val dataAge = now - maxOf(silenceSince, r.dataGraceFromMono)
             if (delta > STALL_MS) {
                 // This engine did not run for a while. That time is not ridden, and the
                 // workout does not move on to a later target.
@@ -244,7 +309,6 @@ class SessionEngine(
         }
 
         writeRow(r, now)
-        listener?.onUpdate()
         schedule(r, now)
     }
 
@@ -271,8 +335,8 @@ class SessionEngine(
             }
         }
         val target = targetNow(r)
-        // One command at a time: the next one goes out when this one is answered.
-        if (r.pending == null && target != r.lastSentW) sendTarget(r, target)
+        // One command at a time: the next one goes out when the last one is answered.
+        if (inFlight == null && target != r.settledW) sendTarget(r, target)
     }
 
     private fun targetNow(r: Ride): Int =
@@ -282,13 +346,7 @@ class SessionEngine(
     private fun writeRow(r: Ride, now: Long) {
         val slot = (now - r.t0Mono) / 1000
         if (slot <= r.lastSlot) return
-        if (slot > r.lastSlot + 1) {
-            // Seconds went by without a row. They are not filled in afterwards: the gap
-            // stays in the recording as missing rows.
-            val missed = slot - r.lastSlot - 1
-            r.missedSeconds += missed
-            event(r, Events.TICK_GAP, "missed=$missed first_missing_slot=${r.lastSlot + 1}")
-        }
+        countMissed(r, slot)
         r.lastSlot = slot
         val data = freshData(now)
         val row = Row(
@@ -314,6 +372,17 @@ class SessionEngine(
         }
     }
 
+    /**
+     * Counts the whole seconds before [slot] that went by without a row. They are not filled
+     * in afterwards: the gap stays in the recording as missing rows.
+     */
+    private fun countMissed(r: Ride, slot: Long) {
+        val missed = slot - r.lastSlot - 1
+        if (missed <= 0) return
+        r.missedSeconds += missed
+        event(r, Events.TICK_GAP, "missed=$missed first_missing_slot=${r.lastSlot + 1}")
+    }
+
     /** Sets the timer for the next thing that is due: the next second, or the next step. */
     private fun schedule(r: Ride, now: Long) {
         pumpTimer?.cancel()
@@ -327,84 +396,104 @@ class SessionEngine(
         }
         pumpTimer = scheduler.schedule(delay) {
             pumpTimer = null
-            pump()
+            act { pump() }
         }
     }
 
     // ------------------------------------------------------------- targets
 
-    /** The only place a target is sent from, and only while the ride is RUNNING. */
+    /** The only place a target is sent from. [advance] calls it, and only while RUNNING. */
     private fun sendTarget(r: Ride, watts: Int) {
-        r.lastSentW = watts
-        event(r, Events.TARGET_WRITE, "watts=$watts")
+        if (r.tryingW != watts) {
+            r.tryingW = watts
+            r.attempts = 0
+            r.retryReason = null
+        }
+        r.attempts++
+        if (r.attempts == 1) {
+            event(r, Events.TARGET_WRITE, "watts=$watts")
+        } else {
+            event(r, Events.TARGET_RETRY, "watts=$watts reason=${r.retryReason ?: ""}")
+        }
         if (!trainer.setTargetPower(watts)) {
             event(r, Events.TARGET_FAIL, "watts=$watts reason=not_sent")
+            settle(r, watts)
             return
         }
-        r.pending = Pending(watts)
-        armTargetTimer()
-    }
-
-    private fun armTargetTimer() {
+        inFlight = Command(watts)
         targetTimer?.cancel()
         targetTimer = scheduler.schedule(TARGET_TIMEOUT_MS) {
             targetTimer = null
-            onTargetTimeout()
+            act { onTargetTimeout() }
         }
     }
 
-    private fun clearPending(r: Ride) {
-        r.pending = null
+    /** The outcome of [watts] is known. It is not sent again until the target changes. */
+    private fun settle(r: Ride, watts: Int) {
+        r.settledW = watts
+        r.tryingW = null
+        r.attempts = 0
+        r.retryReason = null
+    }
+
+    /** Nothing is known about what the trainer holds: the target that is due is sent again. */
+    private fun forgetTarget(r: Ride) {
+        r.settledW = null
+        r.tryingW = null
+        r.attempts = 0
+        r.retryReason = null
+    }
+
+    private fun abandonCommand() {
+        inFlight?.abandoned = true
+    }
+
+    private fun dropCommand() {
+        inFlight = null
         targetTimer?.cancel()
         targetTimer = null
     }
 
     private fun onTargetTimeout() {
-        val r = ride ?: return
-        val p = r.pending ?: return
-        if (r.state == RideState.RUNNING && p.attempts < MAX_ATTEMPTS && trainer.state == LinkState.READY) {
-            p.attempts++
-            event(r, Events.TARGET_RETRY, "watts=${p.watts} reason=timeout")
-            if (trainer.setTargetPower(p.watts)) {
-                armTargetTimer()
-                return
+        val command = inFlight ?: return
+        inFlight = null
+        val r = ride
+        if (r != null && !command.abandoned) {
+            if (r.attempts < MAX_ATTEMPTS) {
+                r.retryReason = "timeout"
+            } else {
+                event(r, Events.TARGET_FAIL, "watts=${command.watts} reason=timeout")
+                settle(r, command.watts)
             }
         }
-        r.pending = null
-        event(r, Events.TARGET_FAIL, "watts=${p.watts} reason=timeout")
+        // Whether it is sent again is decided where every target is: after the gap rule,
+        // and only if it is still the target that is due.
+        pump()
     }
 
     private fun onTargetAnswer(result: ControlResult) {
-        val r = ride ?: return
-        val p = r.pending
-        if (p == null) {
-            // An answer to a command that was given up: after a pause, a hold or a timeout.
-            // It changes nothing.
-            event(r, Events.TARGET_RESPONSE_UNEXPECTED, "result=$result")
+        val command = inFlight
+        val r = ride
+        if (command == null) {
+            // An answer to a command that timed out. It changes nothing.
+            if (r != null) event(r, Events.TARGET_RESPONSE_UNEXPECTED, "result=$result")
             return
         }
-        when {
-            result == ControlResult.SUCCESS -> {
-                clearPending(r)
-                r.appliedW = p.watts
-                event(r, Events.TARGET_ACK, "watts=${p.watts} attempts=${p.attempts}")
-            }
-            result == ControlResult.NOT_PERMITTED && p.attempts < MAX_ATTEMPTS -> {
-                p.attempts++
-                event(r, Events.TARGET_RETRY, "watts=${p.watts} reason=not_permitted")
-                trainer.requestControl()
-                if (trainer.setTargetPower(p.watts)) {
-                    armTargetTimer()
-                } else {
-                    clearPending(r)
-                    event(r, Events.TARGET_FAIL, "watts=${p.watts} reason=not_sent")
-                }
-            }
-            else -> {
-                // Refused. The same target is not sent again; the next different one is.
-                clearPending(r)
-                event(r, Events.TARGET_FAIL, "watts=${p.watts} result=$result")
-            }
+        dropCommand()
+        if (r == null || command.abandoned) {
+            // An answer to a command given up by a pause, a hold or the end of a ride.
+            if (r != null) event(r, Events.TARGET_RESPONSE_UNEXPECTED, "result=$result watts=${command.watts}")
+        } else if (result == ControlResult.SUCCESS) {
+            r.appliedW = command.watts
+            event(r, Events.TARGET_ACK, "watts=${command.watts} attempts=${r.attempts}")
+            settle(r, command.watts)
+        } else if (result == ControlResult.NOT_PERMITTED && r.attempts < MAX_ATTEMPTS) {
+            r.retryReason = "not_permitted"
+            trainer.requestControl()
+        } else {
+            // Refused. The same target is not sent again; the next different one is.
+            event(r, Events.TARGET_FAIL, "watts=${command.watts} result=$result")
+            settle(r, command.watts)
         }
         pump()
     }
@@ -412,14 +501,17 @@ class SessionEngine(
     // ---------------------------------------------------------------- links
 
     private fun onTrainerState(state: LinkState) {
-        if (state != LinkState.READY) lastData = null
+        if (state != LinkState.READY) {
+            lastData = null
+            // An answer on its way is lost with the connection.
+            dropCommand()
+        }
         val r = ride
         if (r != null) {
             event(r, Events.LINK, "state=$state")
             if (state != LinkState.READY) {
                 // Whatever the trainer held is gone with the connection.
                 r.appliedW = null
-                clearPending(r)
                 hold(r, HoldReason.TRAINER_DISCONNECTED)
             }
         }
@@ -427,9 +519,12 @@ class SessionEngine(
     }
 
     private fun onTrainerData(data: TrainerData) {
+        // The silence is judged before this packet ends it: a packet that arrives after too
+        // long a silence does not undo the gap.
+        val silenceSince = lastDataMono
         lastData = data
         lastDataMono = clock.monoMs()
-        pump()
+        pump(silenceSince)
     }
 
     private fun onHeartRateState(state: LinkState) {
@@ -437,7 +532,7 @@ class SessionEngine(
         if (state != LinkState.READY) lastHeartRate = null
         val r = ride
         if (r != null) event(r, Events.HR_LINK, "state=$state")
-        listener?.onUpdate()
+        updateDue = true
     }
 
     /** Values older than [DATA_FRESH_MS] count as missing. */
@@ -461,7 +556,7 @@ class SessionEngine(
         if (r.state != RideState.RUNNING) return
         r.state = RideState.HOLD
         r.holdReason = reason
-        clearPending(r)
+        abandonCommand()
         event(r, Events.HOLD, "reason=$reason step=${r.stepIndex} target_w=${targetNow(r)} trainer=${trainer.state}")
     }
 
@@ -483,9 +578,11 @@ class SessionEngine(
     private fun finish(r: Ride, reason: EndReason) {
         pumpTimer?.cancel()
         pumpTimer = null
-        clearPending(r)
+        abandonCommand()
         release(r)
         val sessionMs = clock.monoMs() - r.t0Mono
+        // The second the ride ends in is not a whole one, so it is not missing.
+        countMissed(r, sessionMs / 1000)
         event(
             r, Events.SESSION_END,
             "reason=$reason workout_ms=${r.workoutMs} rows=${r.rows} missed_seconds=${r.missedSeconds}",
@@ -496,10 +593,8 @@ class SessionEngine(
         } catch (e: Exception) {
             r.logErrors++
         }
-        listener?.onRideEnded(
-            RideResult(reason, r.mode, sessionMs, r.workoutMs, r.rows, r.missedSeconds, r.logErrors),
-        )
-        listener?.onUpdate()
+        ended.addLast(RideResult(reason, r.mode, sessionMs, r.workoutMs, r.rows, r.missedSeconds, r.logErrors))
+        updateDue = true
     }
 
     private fun event(r: Ride, type: String, detail: String) {

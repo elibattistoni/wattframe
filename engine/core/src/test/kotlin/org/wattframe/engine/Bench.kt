@@ -56,6 +56,8 @@ class MemoryLog : RideLog {
 
     /** Slots whose row cannot be written, as when the disk is full. */
     var failingSlots: LongRange = LongRange.EMPTY
+    var failEvents = false
+    var failClose = false
 
     override fun row(row: Row) {
         if (row.slot in failingSlots) throw IllegalStateException("disk full")
@@ -63,10 +65,12 @@ class MemoryLog : RideLog {
     }
 
     override fun event(event: RideEvent) {
+        if (failEvents) throw IllegalStateException("disk full")
         events.add(event)
     }
 
     override fun close(reason: EndReason) {
+        if (failClose) throw IllegalStateException("disk full")
         closed = reason
     }
 

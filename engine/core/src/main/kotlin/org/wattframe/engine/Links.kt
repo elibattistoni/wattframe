@@ -37,11 +37,19 @@ interface TrainerLink {
 
     /**
      * Asks the trainer to hold [watts]. Returns false if the request could not be sent.
-     * The answer arrives later through [TrainerListener.onTargetResponse].
+     * The answer arrives later through [TrainerListener.onTargetResponse], once or never.
+     *
+     * An answer does not say which request it answers. So the engine sends one request at
+     * a time: the next one only after the answer to the last one, or after 3 seconds
+     * without one. A link must not answer a request that was sent on an earlier connection.
      */
     fun setTargetPower(watts: Int): Boolean
 
-    /** Gives the resistance back to the trainer: the app's target no longer applies. */
+    /**
+     * Gives the resistance back to the trainer: the app's target no longer applies. It may
+     * be called while a target is not answered yet; the trainer then gets the two in that
+     * order. A release has no answer of its own.
+     */
     fun release()
 }
 
@@ -50,6 +58,7 @@ interface TrainerListener {
 
     fun onData(data: TrainerData)
 
+    /** The answer to the last [TrainerLink.setTargetPower], and to nothing else. */
     fun onTargetResponse(result: ControlResult)
 }
 
