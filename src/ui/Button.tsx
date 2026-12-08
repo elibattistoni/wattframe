@@ -2,14 +2,63 @@ import styles from "./Button.module.css";
 
 interface ButtonProps {
   children: React.ReactNode;
-  onClick: () => void;
+  onClick?: () => void;
+  /** "submit" sends the form the button is in. */
+  type?: "button" | "submit";
+  disabled?: boolean;
 }
 
 /** The primary action: one per view or sheet. */
-export function PrimaryButton({ children, onClick }: ButtonProps) {
+export function PrimaryButton({ children, onClick, type = "button", disabled }: ButtonProps) {
   return (
-    <button type="button" className={styles.primary} onClick={onClick}>
+    <button
+      type={type}
+      className={`${styles.button} ${styles.primary}`}
+      onClick={onClick}
+      disabled={disabled}
+    >
       {children}
+    </button>
+  );
+}
+
+/** Any other full-size action, such as Cancel. */
+export function SecondaryButton({ children, onClick, type = "button", disabled }: ButtonProps) {
+  return (
+    <button type={type} className={styles.button} onClick={onClick} disabled={disabled}>
+      {children}
+    </button>
+  );
+}
+
+/** A small action next to a value, such as "Edit FTP". It looks 32 px tall and is 44 px to tap. */
+export function SmallButton({ children, onClick }: ButtonProps) {
+  return (
+    <button type="button" className={styles.small} onClick={onClick}>
+      <span>{children}</span>
+    </button>
+  );
+}
+
+interface StepButtonProps {
+  /** What the step does, for screen readers: the button shows only − or +. */
+  label: string;
+  symbol: "−" | "+";
+  onClick: () => void;
+  disabled?: boolean;
+}
+
+/** The − and + beside a number field. */
+export function StepButton({ label, symbol, onClick, disabled }: StepButtonProps) {
+  return (
+    <button
+      type="button"
+      className={styles.step}
+      aria-label={label}
+      onClick={onClick}
+      disabled={disabled}
+    >
+      {symbol}
     </button>
   );
 }

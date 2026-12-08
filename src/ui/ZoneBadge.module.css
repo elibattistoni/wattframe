@@ -1,0 +1,46 @@
+.badge {
+  flex: none;
+  width: 40px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid;
+  border-radius: 8px;
+  font: var(--text-detail);
+  font-weight: 700;
+}
+
+.badge[data-size="small"] {
+  width: 36px;
+  height: 26px;
+  border-radius: 7px;
+  font-size: 12px;
+}
+
+.name {
+  font-weight: 600;
+}
+
+/* Zone 1 is grey: its outline uses the fill colour, its text a lighter grey that is readable. */
+.badge[data-zone="1"] {
+  border-color: var(--zone-1);
+}
+[data-zone="1"] {
+  color: var(--zone-1-text);
+}
+[data-zone="2"] {
+  color: var(--zone-2);
+}
+[data-zone="3"] {
+  color: var(--zone-3);
+}
+[data-zone="4"] {
+  color: var(--zone-4);
+}
+[data-zone="5"] {
+  color: var(--zone-5);
+}
+[data-zone="6"] {
+  color: var(--zone-6);
+}

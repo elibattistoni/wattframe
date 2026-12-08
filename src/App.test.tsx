@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import { leaveApp } from "./platform/systemBack";
+import { memoryFileStore } from "./storage/fileStore";
 
 // Leaving the app does nothing in a browser, so the tests watch whether it was asked for.
 vi.mock("./platform/systemBack", async (original) => ({
@@ -9,6 +10,8 @@ vi.mock("./platform/systemBack", async (original) => ({
   leaveApp: vi.fn(),
 }));
 afterEach(() => vi.mocked(leaveApp).mockClear());
+
+const renderApp = () => render(<App store={memoryFileStore()} initialProfile={{ ftp: null }} />);
 
 function currentDestination() {
   const nav = screen.getByRole("navigation", { name: "Main" });
@@ -25,7 +28,7 @@ function goTo(name: string) {
 const pressBack = () => fireEvent.keyDown(window, { key: "Escape" });
 
 test("opens on the Planned workouts list, which is empty", () => {
-  render(<App />);
+  renderApp();
 
   expect(currentDestination()).toBe("Workouts");
   expect(screen.getByRole("tab", { name: "Planned 0" }).getAttribute("aria-selected")).toBe("true");
@@ -33,7 +36,7 @@ test("opens on the Planned workouts list, which is empty", () => {
 });
 
 test("the bottom bar has the four destinations of the design, in order", () => {
-  render(<App />);
+  renderApp();
 
   const nav = screen.getByRole("navigation", { name: "Main" });
   expect(
@@ -44,7 +47,7 @@ test("the bottom bar has the four destinations of the design, in order", () => {
 });
 
 test("the bottom bar switches the view", () => {
-  render(<App />);
+  renderApp();
 
   goTo("Profile");
   expect(currentDestination()).toBe("Profile");
@@ -55,7 +58,7 @@ test("the bottom bar switches the view", () => {
 });
 
 test("the Completed tab shows its empty state, and Go to Ride opens Ride", () => {
-  render(<App />);
+  renderApp();
 
   fireEvent.click(screen.getByRole("tab", { name: "Completed 0" }));
   expect(screen.getByRole("heading", { name: "No completed rides yet" })).toBeTruthy();
@@ -65,14 +68,14 @@ test("the Completed tab shows its empty state, and Go to Ride opens Ride", () =>
 });
 
 test("Open the Builder opens the Builder", () => {
-  render(<App />);
+  renderApp();
 
   fireEvent.click(screen.getByRole("button", { name: "Open the Builder" }));
   expect(currentDestination()).toBe("Builder");
 });
 
 test("arrow keys move between the two tabs", () => {
-  render(<App />);
+  renderApp();
 
   fireEvent.keyDown(screen.getByRole("tab", { name: "Planned 0" }), { key: "ArrowRight" });
   const completed = screen.getByRole("tab", { name: "Completed 0" });
@@ -81,7 +84,7 @@ test("arrow keys move between the two tabs", () => {
 });
 
 test.each(["Builder", "Ride", "Profile"])("system back from %s goes to Workouts", (name) => {
-  render(<App />);
+  renderApp();
   goTo(name);
 
   pressBack();
@@ -90,7 +93,7 @@ test.each(["Builder", "Ride", "Profile"])("system back from %s goes to Workouts"
 });
 
 test("system back keeps the Workouts tab that was open", () => {
-  render(<App />);
+  renderApp();
   fireEvent.click(screen.getByRole("tab", { name: "Completed 0" }));
   goTo("Profile");
 
@@ -102,7 +105,7 @@ test("system back keeps the Workouts tab that was open", () => {
 });
 
 test("system back on Workouts leaves the app, and only there", () => {
-  render(<App />);
+  renderApp();
   goTo("Profile");
   pressBack();
   expect(leaveApp).not.toHaveBeenCalled();
@@ -114,7 +117,7 @@ test("system back on Workouts leaves the app, and only there", () => {
 });
 
 test("each tab controls its own panel, and only the selected panel is shown", () => {
-  render(<App />);
+  renderApp();
 
   const planned = screen.getByRole("tab", { name: "Planned 0" });
   const completed = screen.getByRole("tab", { name: "Completed 0" });
@@ -135,7 +138,7 @@ test("each tab controls its own panel, and only the selected panel is shown", ()
 });
 
 test("the focus is left alone at the start and when only the tab changes", () => {
-  render(<App />);
+  renderApp();
   expect(document.activeElement).toBe(document.body);
 
   const completed = screen.getByRole("tab", { name: "Completed 0" });
@@ -146,7 +149,7 @@ test("the focus is left alone at the start and when only the tab changes", () =>
 });
 
 test("after a change of view the focus is on the title of the new view", () => {
-  render(<App />);
+  renderApp();
 
   const open = screen.getByRole("button", { name: "Open the Builder" });
   open.focus();
