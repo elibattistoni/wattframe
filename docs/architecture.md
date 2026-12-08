@@ -113,13 +113,22 @@ is shown, and which Workouts tab) in a reducer, and the rule for Android's syste
 
 `src/platform/systemBack.ts` receives the event from Capacitor and passes it to a stack of
 handlers, newest first. The navigation is the bottom handler; a sheet adds its own handler
-while it is open, so back closes the sheet first. In a browser the Escape key stands in for
-system back, which is also how the browser tests exercise it. With the keyboard open, Android
-closes the keyboard first and the app is not told.
+while it is open, so back closes the sheet first. Each `addBackHandler` call is its own
+registration, and a press asks each registration at most once, also when a handler adds or
+removes handlers while it runs. In a browser the Escape key stands in for system back, which
+is also how the browser tests exercise it. With the keyboard open, Android closes the
+keyboard first and the app is not told.
 
-Android draws the app behind its status bar and navigation bar. Capacitor passes their heights
-to CSS (`SystemBars`, `insetsHandling: "css"`); `base.css` exposes them as `--inset-top` and
-`--inset-bottom`, and the shell and the bottom bar add them to their padding.
+When the destination changes, the shell moves the focus to the title of the new view (an
+`h1` that only screen readers see, `src/ui/ViewTitle.tsx`), because the control that had the
+focus may be gone. It does not move the focus at the start or when only a tab changes.
+
+The app is locked to portrait (`android:screenOrientation="portrait"` in the manifest): the
+design has no landscape layout for phones. Android draws the app behind its status bar and
+navigation bar. Capacitor passes their sizes to CSS (`SystemBars`, `insetsHandling: "css"`);
+`base.css` exposes them as `--inset-top`, `--inset-bottom`, `--inset-left` and
+`--inset-right`. The shell adds the top and the sides to its padding, the bottom bar adds
+the bottom.
 
 Until the release that makes them work, some parts of the design are placeholders or left
 out: the Ride destination shows a placeholder view, and the device status pill is not in the
