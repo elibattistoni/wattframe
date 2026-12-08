@@ -3,6 +3,7 @@ import { App } from "../App";
 import { loadDraft, type Draft } from "../storage/draftFile";
 import type { FileStore } from "../storage/fileStore";
 import { loadProfile, type Profile } from "../storage/profileFile";
+import { loadWorkouts, type Workout } from "../storage/workoutFiles";
 import { PrimaryButton } from "../ui/Button";
 import styles from "./Startup.module.css";
 
@@ -14,7 +15,7 @@ type State =
   /** The read is still running after SLOW_AFTER_MS. */
   | { status: "slow" }
   | { status: "failed" }
-  | { status: "ready"; profile: Profile; draft: Draft };
+  | { status: "ready"; profile: Profile; draft: Draft; workouts: Workout[] };
 
 /**
  * Reads the rider's data, then shows the app, so no view has a loading state.
@@ -35,8 +36,9 @@ export function Startup({ store }: { store: FileStore }) {
     const slow = setTimeout(() => {
       if (current) setState((now) => (now.status === "reading" ? { status: "slow" } : now));
     }, SLOW_AFTER_MS);
-    Promise.all([loadProfile(store), loadDraft(store)]).then(
-      ([profile, draft]) => current && setState({ status: "ready", profile, draft }),
+    Promise.all([loadProfile(store), loadDraft(store), loadWorkouts(store)]).then(
+      ([profile, draft, workouts]) =>
+        current && setState({ status: "ready", profile, draft, workouts }),
       () => current && setState({ status: "failed" }),
     );
     return () => {
@@ -46,7 +48,14 @@ export function Startup({ store }: { store: FileStore }) {
   }, [store, attempt]);
 
   if (state.status === "ready") {
-    return <App store={store} initialProfile={state.profile} initialDraft={state.draft} />;
+    return (
+      <App
+        store={store}
+        initialProfile={state.profile}
+        initialDraft={state.draft}
+        initialWorkouts={state.workouts}
+      />
+    );
   }
   if (state.status === "reading") return null;
 

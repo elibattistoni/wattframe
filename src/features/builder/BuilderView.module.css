@@ -36,6 +36,18 @@
   gap: var(--space-2);
 }
 
+/*
+ * On a short screen (a 360 × 728 view on a small phone) the row gives back 16 px, so the
+ * "Block deleted · Undo" message fits between the total and Save workout without covering
+ * the total. The row still holds a 44 px button.
+ */
+@media (max-height: 760px) {
+  .ftpRow {
+    min-height: 64px;
+    padding-bottom: var(--space-3);
+  }
+}
+
 .ftpLabel {
   font-size: 15px;
   color: var(--color-text-muted);
@@ -88,6 +100,28 @@
   font: var(--text-detail);
   color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
+}
+
+.rest {
+  flex: 1;
+}
+
+/* At the bottom of the view, above the bottom bar: the Save button, and the message over it. */
+.footer {
+  position: sticky;
+  bottom: 0;
+}
+
+.floating {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+}
+
+.save {
+  padding: 0 var(--gutter) var(--space-3);
+  display: grid;
 }
 
 .totals strong {

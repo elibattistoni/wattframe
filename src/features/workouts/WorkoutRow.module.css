@@ -1,0 +1,131 @@
+.row {
+  padding: var(--space-3) var(--gutter);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.row[data-new] {
+  background: var(--color-selected-card);
+}
+
+/* The workout's shape: each part as wide as it is long, as tall as its zone is hard. */
+.thumb {
+  flex: none;
+  width: 56px;
+  height: 30px;
+  display: flex;
+  align-items: flex-end;
+  gap: 1px;
+  border-bottom: 1px solid var(--color-border-strong);
+}
+
+.part {
+  flex: 0 1 0;
+  min-width: 1px;
+  border-radius: 1px 1px 0 0;
+}
+
+.part[data-zone="1"] {
+  height: 8px;
+  background: var(--zone-1);
+}
+.part[data-zone="2"] {
+  height: 13px;
+  background: var(--zone-2);
+}
+.part[data-zone="3"] {
+  height: 17px;
+  background: var(--zone-3);
+}
+.part[data-zone="4"] {
+  height: 21px;
+  background: var(--zone-4);
+}
+.part[data-zone="5"] {
+  height: 25px;
+  background: var(--zone-5);
+}
+.part[data-zone="6"] {
+  height: 29px;
+  background: var(--zone-6);
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.nameLine {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: var(--text-label);
+}
+
+.new {
+  flex: none;
+  padding: 2px 6px;
+  border-radius: var(--radius-badge);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font: var(--text-badge);
+}
+
+.meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: var(--text-detail);
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* The category's colour is its zone's (Recovery in the lighter grey); the text beside it stays grey. */
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.dot[data-zone="1"] {
+  background: var(--zone-1-text);
+}
+.dot[data-zone="2"] {
+  background: var(--zone-2);
+}
+.dot[data-zone="3"] {
+  background: var(--zone-3);
+}
+.dot[data-zone="4"] {
+  background: var(--zone-4);
+}
+.dot[data-zone="5"] {
+  background: var(--zone-5);
+}
+.dot[data-zone="6"] {
+  background: var(--zone-6);
+}
+
+.dates {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-1);
+  font: var(--text-detail);
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
