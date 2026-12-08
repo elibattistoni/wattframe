@@ -122,7 +122,15 @@ Rules the engine keeps. Each one has a test named after it:
 - **The engine finishes one thing before it starts the next.** A callback of a link that
   arrives while the engine is busy (a link may call back from inside a target or a release)
   waits until the engine is done. A ride is over before the trainer is released, so nothing
-  can end it twice.
+  can end it twice. The callbacks that waited are handled in the order they arrived, also
+  when one of them fails. A packet is as old as its arrival, not as the moment it is
+  handled. And while a change of the trainer's connection waits, no target and no request
+  for control is sent: the engine does not write to a connection it has not heard about.
+- **A link that throws does not stop a ride.** A link should report what goes wrong through
+  its state and its answers. If a call to it throws all the same (a target, a request for
+  control, a release), the engine writes a `link_error` event to the recording and goes on:
+  the target counts as not sent and is not repeated, rows are still written, and a ride
+  that is ending still ends, with its recording closed and its result delivered once.
 - **Every target is sent from one place**, after the gap rule was checked and only if it is
   still the target that is due. A target without an answer after 3 s is sent once more, and
   a trainer that answers "not permitted" is asked for control and gets the target again,
