@@ -5,9 +5,20 @@ import type { FileStore } from "./fileStore";
 export interface Profile {
   /** Functional threshold power in watts; null until the rider sets it. */
   ftp: number | null;
+  /** The rider's name, as typed; null if none was given. */
+  name: string | null;
 }
 
-export const emptyProfile: Profile = { ftp: null };
+export const emptyProfile: Profile = { ftp: null, name: null };
+
+/** A name is kept trimmed and at most this long. */
+export const NAME_MAX = 40;
+
+/** What is saved for a typed name: trimmed and cut to the limit; null when nothing is left. */
+export function cleanName(typed: string): string | null {
+  const name = typed.trim().slice(0, NAME_MAX).trim();
+  return name === "" ? null : name;
+}
 
 const FILE = "profile.json";
 /** Raise it when the shape of the file changes, and convert older files when reading. */
@@ -21,10 +32,12 @@ function parse(text: string): Profile | null {
     return null;
   }
   if (typeof data !== "object" || data === null) return null;
-  const { version, ftp } = data as Record<string, unknown>;
+  const { version, ftp, name = null } = data as Record<string, unknown>;
   if (version !== VERSION) return null;
   if (ftp !== null && !isValidFtp(ftp)) return null;
-  return { ftp };
+  // Files written before the name existed have none.
+  if (name !== null && (typeof name !== "string" || cleanName(name) !== name)) return null;
+  return { ftp, name };
 }
 
 const isProfile = (text: string) => parse(text) !== null;
@@ -40,5 +53,6 @@ export async function loadProfile(store: FileStore): Promise<Profile> {
 }
 
 export async function saveProfile(store: FileStore, profile: Profile): Promise<void> {
-  await store.write(FILE, JSON.stringify({ version: VERSION, ftp: profile.ftp }), isProfile);
+  const { ftp, name } = profile;
+  await store.write(FILE, JSON.stringify({ version: VERSION, ftp, name }), isProfile);
 }
