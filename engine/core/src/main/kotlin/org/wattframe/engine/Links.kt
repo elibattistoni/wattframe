@@ -27,7 +27,8 @@ enum class ControlResult {
 
 /**
  * The connection to a trainer, real or simulated. The engine knows nothing else about it.
- * Every call and every callback happens on the engine's thread.
+ * Every call and every callback happens on the engine's thread. A link may call its
+ * listener from inside a call to it; the engine handles that callback once it is done.
  */
 interface TrainerLink {
     val state: LinkState
@@ -42,6 +43,12 @@ interface TrainerLink {
      * An answer does not say which request it answers. So the engine sends one request at
      * a time: the next one only after the answer to the last one, or after 3 seconds
      * without one. A link must not answer a request that was sent on an earlier connection.
+     *
+     * Known limit: an answer that arrives more than 3 seconds after its request, when the
+     * next request is already out, is taken for the answer to that next request. If the two
+     * answers differ, the engine then reports a target as confirmed that the trainer
+     * refused, or the other way round, until the next target is sent. A link that can tell
+     * such an answer apart must drop it.
      */
     fun setTargetPower(watts: Int): Boolean
 

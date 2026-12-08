@@ -59,22 +59,58 @@ class MemoryLog : RideLog {
     var failEvents = false
     var failClose = false
 
+    /** How often the recording was closed, and what was handed to it after that. */
+    var closes = 0
+    var callsAfterClose = 0
+
     override fun row(row: Row) {
+        if (closes > 0) callsAfterClose++
         if (row.slot in failingSlots) throw IllegalStateException("disk full")
         rows.add(row)
     }
 
     override fun event(event: RideEvent) {
+        if (closes > 0) callsAfterClose++
         if (failEvents) throw IllegalStateException("disk full")
         events.add(event)
     }
 
     override fun close(reason: EndReason) {
+        closes++
         if (failClose) throw IllegalStateException("disk full")
         closed = reason
     }
 
     fun eventsOf(type: String): List<RideEvent> = events.filter { it.type == type }
+}
+
+/**
+ * A trainer link that calls its listener from inside the calls made to it, which a link is
+ * allowed to do: the answer from inside the target, a packet from inside the target and
+ * from inside the release.
+ */
+class EagerLink : TrainerLink {
+    override val state = LinkState.READY
+    override var listener: TrainerListener? = null
+    val targets = ArrayList<Int>()
+    var releases = 0
+    var controlRequests = 0
+
+    override fun requestControl() {
+        controlRequests++
+    }
+
+    override fun setTargetPower(watts: Int): Boolean {
+        targets.add(watts)
+        listener?.onData(TrainerData(watts, 90.0))
+        listener?.onTargetResponse(ControlResult.SUCCESS)
+        return true
+    }
+
+    override fun release() {
+        releases++
+        listener?.onData(TrainerData(0, 0.0))
+    }
 }
 
 /** An engine wired to a simulated trainer and heart rate monitor, both connected. */

@@ -730,7 +730,9 @@ class SessionEngineTest {
     @Test
     fun `nothing runs on after a ride was ended from inside an update`() {
         val b = Bench()
+        // No packets of any kind: only the ride's own timer could still tell the listener.
         b.trainer.silent = true
+        b.heartRate.disconnect()
         var updates = 0
         b.engine.listener = object : SessionEngine.Listener {
             override fun onUpdate() {
@@ -797,5 +799,133 @@ class SessionEngineTest {
         assertEquals(1, b.ended.size)
         assertEquals(EndReason.USER_END, b.ended[0].reason)
         assertEquals(1, b.ended[0].logErrors)
+    }
+
+    // ---------------------------------------------------- review round 2
+
+    @Test
+    fun `a target the rider goes back to is sent again when the one between got no answer`() {
+        val b = Bench()
+        b.startFree(steady(0, 100))
+        b.time.advance(200)
+        assertEquals(100, b.snap.appliedW)
+
+        // 200 W reaches the trainer, but its answer is lost. The rider goes back to 100 W.
+        b.trainer.dropNextAnswer()
+        b.engine.changeTarget(steady(0, 200))
+        b.time.advance(1_000)
+        b.engine.changeTarget(steady(0, 100))
+        assertEquals(200, b.trainer.targetW)
+
+        b.time.advance(10_000)
+        assertEquals(listOf(100, 200, 100), b.trainer.targetsReceived)
+        assertEquals(100, b.trainer.targetW)
+        assertEquals(100, b.snap.appliedW)
+        assertEquals(100, b.snap.targetW)
+    }
+
+    @Test
+    fun `control is not asked for after the engine did not run`() {
+        val b = Bench()
+        b.trainer.ackDelayMs = 500
+        b.trainer.answerNextWith(ControlResult.NOT_PERMITTED)
+        b.startPlan(steady(60, 100))
+        // The trainer's "not permitted" is waiting when the process wakes 4 seconds later.
+        b.time.freeze(4_000)
+        b.time.runDue()
+
+        assertEquals(RideState.HOLD, b.snap.state)
+        assertEquals(0, b.trainer.controlRequests)
+        assertEquals(listOf(100), b.trainer.targetsReceived)
+
+        // Resume asks for control, then sends the target.
+        assertTrue(b.engine.resume())
+        b.time.advance(600)
+        assertEquals(1, b.trainer.controlRequests)
+        assertEquals(listOf(100, 100), b.trainer.targetsReceived)
+        assertEquals(100, b.snap.appliedW)
+    }
+
+    @Test
+    fun `a link that calls back from inside a target gets one target and its answer counts`() {
+        val time = VirtualTime()
+        val link = EagerLink()
+        val engine = SessionEngine(time, time, link)
+        val log = MemoryLog()
+
+        assertEquals(StartResult.STARTED, engine.start(RideSetup(RideMode.PLAN, listOf(steady(60, 100))), log))
+        assertEquals(listOf(100), link.targets)
+        assertEquals(100, engine.snapshot().appliedW)
+        assertEquals(100, engine.snapshot().powerW)
+        assertTrue(log.eventsOf(Events.TARGET_RESPONSE_UNEXPECTED).isEmpty())
+    }
+
+    @Test
+    fun `a link that calls back from inside the release does not end the ride twice`() {
+        val time = VirtualTime()
+        val link = EagerLink()
+        val engine = SessionEngine(time, time, link)
+        val log = MemoryLog()
+        val ended = ArrayList<RideResult>()
+        engine.listener = object : SessionEngine.Listener {
+            override fun onUpdate() = Unit
+
+            override fun onRideEnded(result: RideResult) {
+                ended.add(result)
+            }
+        }
+        engine.start(RideSetup(RideMode.PLAN, listOf(steady(1, 100))), log)
+        time.advance(1_000)
+
+        assertEquals(EndReason.COMPLETE, ended.single().reason)
+        assertEquals(1, link.releases)
+        assertEquals(1, log.closes)
+        assertEquals(0, log.callsAfterClose)
+        assertEquals(1, log.eventsOf(Events.SESSION_END).size)
+        assertEquals(RideState.NONE, engine.snapshot().state)
+    }
+
+    @Test
+    fun `a listener that throws is reported and the ride goes on`() {
+        val b = Bench()
+        val failures = ArrayList<Exception>()
+        b.engine.onListenerFailure = { failures.add(it) }
+        var updates = 0
+        b.engine.listener = object : SessionEngine.Listener {
+            override fun onUpdate() {
+                updates++
+                if (updates == 3) throw IllegalStateException("the screen broke")
+            }
+
+            override fun onRideEnded(result: RideResult) {
+                throw IllegalStateException("the screen broke again")
+            }
+        }
+        b.startPlan(steady(60, 100))
+        b.time.advance(10_000)
+
+        // The trainer's packets went on, so the ride did not go on hold.
+        assertEquals(RideState.RUNNING, b.snap.state)
+        assertEquals(10_000, b.snap.workoutMs)
+        assertEquals(1, failures.size)
+        assertEquals(1, b.log.eventsOf(Events.LISTENER_ERROR).size)
+
+        // A listener that throws when the ride ends still hears the update after it.
+        val before = updates
+        assertTrue(b.engine.end())
+        assertEquals(2, failures.size)
+        assertTrue(updates > before)
+        assertEquals(RideState.NONE, b.snap.state)
+    }
+
+    @Test
+    fun `a heart rate packet tells the listener, also with no ride and no trainer`() {
+        val b = Bench()
+        b.trainer.disconnect()
+        val before = b.updates
+        b.time.advance(1_000)
+
+        assertTrue(b.updates > before)
+        assertNotNull(b.snap.heartRateBpm)
     }
 }

@@ -27,8 +27,11 @@ package org.wattframe.engine
  * one place ([advance]), after the gap rule was checked and only if it is still the target
  * that is due.
  *
- * The listener is called last, after the engine finished what it was doing, and never from
- * inside another call to the listener. So a listener may call back into the engine.
+ * The engine finishes one thing before it starts the next. A callback of a link that
+ * arrives while the engine is busy (a link may call back from inside a call to it) waits
+ * until the engine is done. The listener is called last, and never from inside another call
+ * to the listener, so a listener may call back into the engine. A listener that throws is
+ * reported to [onListenerFailure] and changes nothing else.
  *
  * A heart rate monitor is optional and read-only. Losing it never stops anything: the heart
  * rate is missing until it is back.
@@ -47,6 +50,9 @@ class SessionEngine(
     }
 
     var listener: Listener? = null
+
+    /** Told when the listener threw. The ride goes on whatever the listener does. */
+    var onListenerFailure: ((Exception) -> Unit)? = null
 
     /** A target the trainer was asked for and has not answered yet. */
     private class Command(val watts: Int) {
@@ -76,13 +82,19 @@ class SessionEngine(
         var rows = 0L
         var logErrors = 0
 
-        /** The target whose outcome is known: confirmed, refused or given up. */
+        /**
+         * The last target sent whose outcome is known: confirmed, refused or given up. Null
+         * while a target is being tried, because the trainer may hold either by then.
+         */
         var settledW: Int? = null
 
         /** The target being tried, how often it was sent, and why it is sent again. */
         var tryingW: Int? = null
         var attempts = 0
         var retryReason: String? = null
+
+        /** The trainer wants to be asked for control before the next target. */
+        var askControl = false
 
         /** What the trainer last confirmed. */
         var appliedW: Int? = null
@@ -98,26 +110,32 @@ class SessionEngine(
     private var lastHeartRate: Int? = null
     private var lastHeartRateMono = Long.MIN_VALUE
 
-    /** What the listener is owed, handed over by [deliver] when the engine is done. */
+    /** How many calls deep the engine is in its own work. Above zero it is busy. */
     private var depth = 0
+
+    /** Callbacks of the links that arrived while the engine was busy. */
+    private val waiting = ArrayDeque<() -> Unit>()
+
+    /** What the listener is owed, handed over by [deliver] when the engine is done. */
     private var delivering = false
     private var updateDue = false
     private val ended = ArrayDeque<RideResult>()
 
     init {
         trainer.listener = object : TrainerListener {
-            override fun onLinkState(state: LinkState) = act { onTrainerState(state) }
+            override fun onLinkState(state: LinkState) = fromLink { onTrainerState(state) }
 
-            override fun onData(data: TrainerData) = act { onTrainerData(data) }
+            override fun onData(data: TrainerData) = fromLink { onTrainerData(data) }
 
-            override fun onTargetResponse(result: ControlResult) = act { onTargetAnswer(result) }
+            override fun onTargetResponse(result: ControlResult) = fromLink { onTargetAnswer(result) }
         }
         heartRate?.listener = object : HeartRateListener {
-            override fun onLinkState(state: LinkState) = act { onHeartRateState(state) }
+            override fun onLinkState(state: LinkState) = fromLink { onHeartRateState(state) }
 
-            override fun onHeartRate(bpm: Int) {
+            override fun onHeartRate(bpm: Int) = fromLink {
                 lastHeartRate = bpm
                 lastHeartRateMono = clock.monoMs()
+                updateDue = true
             }
         }
     }
@@ -245,7 +263,8 @@ class SessionEngine(
 
     /**
      * Every way into the engine goes through here: a command, a callback of a link, a timer.
-     * The listener hears about it once the outermost one is done.
+     * Once the outermost one is done, the link callbacks that waited are handled, and then
+     * the listener hears about it all.
      */
     private inline fun <T> act(block: () -> T): T {
         depth++
@@ -253,7 +272,30 @@ class SessionEngine(
             return block()
         } finally {
             depth--
-            if (depth == 0) deliver()
+            if (depth == 0) {
+                handleWaiting()
+                deliver()
+            }
+        }
+    }
+
+    /**
+     * A callback of a link. If the engine is busy (the link called back from inside a call
+     * to it, such as a target or a release), it waits until the engine is done.
+     */
+    private fun fromLink(block: () -> Unit) {
+        if (depth > 0) waiting.addLast(block) else act(block)
+    }
+
+    private fun handleWaiting() {
+        while (true) {
+            val next = waiting.removeFirstOrNull() ?: break
+            depth++
+            try {
+                next()
+            } finally {
+                depth--
+            }
         }
     }
 
@@ -264,17 +306,32 @@ class SessionEngine(
         try {
             while (true) {
                 val result = ended.removeFirstOrNull()
-                if (result != null) {
-                    listener?.onRideEnded(result)
-                } else if (updateDue) {
-                    updateDue = false
-                    listener?.onUpdate()
-                } else {
-                    break
+                try {
+                    if (result != null) {
+                        listener?.onRideEnded(result)
+                    } else if (updateDue) {
+                        updateDue = false
+                        listener?.onUpdate()
+                    } else {
+                        break
+                    }
+                } catch (e: Exception) {
+                    listenerFailed(e)
                 }
             }
         } finally {
             delivering = false
+        }
+    }
+
+    /** A listener that throws is its own problem: the ride and the other calls go on. */
+    private fun listenerFailed(e: Exception) {
+        val r = ride
+        if (r != null) event(r, Events.LISTENER_ERROR, e.javaClass.simpleName)
+        try {
+            onListenerFailure?.invoke(e)
+        } catch (ignored: Exception) {
+            // Nothing more can be done about a failure handler that fails.
         }
     }
 
@@ -410,10 +467,16 @@ class SessionEngine(
             r.retryReason = null
         }
         r.attempts++
+        // From here on the trainer may hold this target or the one before: neither is known.
+        r.settledW = null
         if (r.attempts == 1) {
             event(r, Events.TARGET_WRITE, "watts=$watts")
         } else {
             event(r, Events.TARGET_RETRY, "watts=$watts reason=${r.retryReason ?: ""}")
+        }
+        if (r.askControl) {
+            r.askControl = false
+            trainer.requestControl()
         }
         if (!trainer.setTargetPower(watts)) {
             event(r, Events.TARGET_FAIL, "watts=$watts reason=not_sent")
@@ -488,8 +551,9 @@ class SessionEngine(
             event(r, Events.TARGET_ACK, "watts=${command.watts} attempts=${r.attempts}")
             settle(r, command.watts)
         } else if (result == ControlResult.NOT_PERMITTED && r.attempts < MAX_ATTEMPTS) {
+            // Control is asked for where the target is sent again: after the gap rule.
             r.retryReason = "not_permitted"
-            trainer.requestControl()
+            r.askControl = true
         } else {
             // Refused. The same target is not sent again; the next different one is.
             event(r, Events.TARGET_FAIL, "watts=${command.watts} result=$result")
@@ -501,12 +565,13 @@ class SessionEngine(
     // ---------------------------------------------------------------- links
 
     private fun onTrainerState(state: LinkState) {
+        val r = ride
         if (state != LinkState.READY) {
             lastData = null
-            // An answer on its way is lost with the connection.
+            // An answer on its way is lost with the connection, and so is what was agreed.
             dropCommand()
+            r?.askControl = false
         }
-        val r = ride
         if (r != null) {
             event(r, Events.LINK, "state=$state")
             if (state != LinkState.READY) {
@@ -576,6 +641,8 @@ class SessionEngine(
     }
 
     private fun finish(r: Ride, reason: EndReason) {
+        // From this line on there is no ride: nothing that follows can end it a second time.
+        ride = null
         pumpTimer?.cancel()
         pumpTimer = null
         abandonCommand()
@@ -587,7 +654,6 @@ class SessionEngine(
             r, Events.SESSION_END,
             "reason=$reason workout_ms=${r.workoutMs} rows=${r.rows} missed_seconds=${r.missedSeconds}",
         )
-        ride = null
         try {
             r.log.close(reason)
         } catch (e: Exception) {
