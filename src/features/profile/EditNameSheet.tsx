@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from "react";
-import { cleanName, NAME_MAX } from "../../storage/profileFile";
+import { cleanName, cutName } from "../../storage/profileFile";
 import { PrimaryButton, SecondaryButton } from "../../ui/Button";
 import { Sheet } from "../../ui/Sheet";
 import styles from "./EditNameSheet.module.css";
@@ -48,12 +48,12 @@ export function EditNameSheet({ current, onSave, onClose }: EditNameSheetProps) 
             id={fieldId}
             className={styles.field}
             value={typed}
-            maxLength={NAME_MAX}
             readOnly={saving}
             autoComplete="off"
             autoCapitalize="words"
             enterKeyHint="done"
-            onChange={(event) => setTyped(event.target.value)}
+            // Not the field's own maxLength: it counts string units and can cut an emoji in half.
+            onChange={(event) => setTyped(cutName(event.target.value))}
           />
         </div>
 

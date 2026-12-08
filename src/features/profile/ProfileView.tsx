@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useProfile } from "../../app/ProfileContext";
+import { characters } from "../../domain/characters";
 import { formatRange, zoneRanges } from "../../domain/zones";
 import { SmallButton } from "../../ui/Button";
 import { PencilIcon, ProfileIcon } from "../../ui/icons";
@@ -25,7 +26,7 @@ export function ProfileView() {
 
       <section aria-label="Name" className={styles.nameRow}>
         <span className={styles.avatar} aria-hidden="true">
-          {name === null ? <ProfileIcon size={20} /> : name.charAt(0).toUpperCase()}
+          {name === null ? <ProfileIcon size={20} /> : characters(name)[0]?.toUpperCase()}
         </span>
         {name === null ? (
           // Not on the design: the boards always show a name.

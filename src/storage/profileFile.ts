@@ -1,3 +1,4 @@
+import { characters } from "../domain/characters";
 import { isValidFtp } from "../domain/ftp";
 import type { FileStore } from "./fileStore";
 
@@ -11,12 +12,17 @@ export interface Profile {
 
 export const emptyProfile: Profile = { ftp: null, name: null };
 
-/** A name is kept trimmed and at most this long. */
+/** A name is kept trimmed and at most this many characters long, as a reader counts them. */
 export const NAME_MAX = 40;
+
+/** The first characters of a name, up to the limit. Never half an emoji or half an accented letter. */
+export function cutName(typed: string): string {
+  return characters(typed).slice(0, NAME_MAX).join("");
+}
 
 /** What is saved for a typed name: trimmed and cut to the limit; null when nothing is left. */
 export function cleanName(typed: string): string | null {
-  const name = typed.trim().slice(0, NAME_MAX).trim();
+  const name = cutName(typed.trim()).trim();
   return name === "" ? null : name;
 }
 

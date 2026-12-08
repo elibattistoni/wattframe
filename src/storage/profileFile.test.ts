@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { memoryFileStore } from "./fileStore";
-import { cleanName, emptyProfile, loadProfile, saveProfile } from "./profileFile";
+import { cleanName, cutName, emptyProfile, loadProfile, saveProfile } from "./profileFile";
 
 test("a new rider has no FTP", async () => {
   expect(await loadProfile(memoryFileStore())).toEqual({ ftp: null, name: null });
@@ -29,6 +29,21 @@ test("a typed name is trimmed and cut to 40 characters; nothing left means no na
   expect(cleanName("   ")).toBeNull();
   expect(cleanName("x".repeat(60))).toBe("x".repeat(40));
   expect(cleanName(`${"x".repeat(39)} yz`)).toBe("x".repeat(39));
+});
+
+test("the limit counts characters as a reader sees them and never cuts one in half", async () => {
+  // 40 characters, the last one an emoji that takes two units in a JavaScript string.
+  const full = `${"x".repeat(39)}🚴`;
+  expect(cleanName(full)).toBe(full);
+  expect(cleanName(`${full}y`)).toBe(full);
+  expect(cleanName(`${"x".repeat(40)}🚴`)).toBe("x".repeat(40));
+  // A family emoji is one character made of five.
+  expect(cleanName(`${"x".repeat(39)}👩‍👩‍👧z`)).toBe(`${"x".repeat(39)}👩‍👩‍👧`);
+  expect(cutName("é".repeat(41))).toBe("é".repeat(40));
+
+  const store = memoryFileStore();
+  await saveProfile(store, { ftp: null, name: full });
+  expect(await loadProfile(store)).toEqual({ ftp: null, name: full });
 });
 
 test.each([
