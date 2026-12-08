@@ -215,9 +215,57 @@ test("the Builder fits a small phone: nothing runs off the side, the graph's but
   expect(Math.min(...boxes.map((box) => box.x))).toBe(16);
 });
 
-test("the block's details fit above the keyboard-sized space, with the view behind switched off", async ({
+test("without an FTP, Set FTP leaves the focus on the slot", async ({ page }) => {
+  await page.goto("/");
+  await goToBuilder(page);
+
+  await page.getByRole("button", { name: "Set FTP" }).tap();
+  await page.getByRole("textbox", { name: "FTP in watts" }).fill("205");
+  await page.getByRole("button", { name: "Save 205 W" }).tap();
+
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Set FTP" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add first block" })).toBeFocused();
+});
+
+test("with the keyboard open the block's details scroll, and the block can still be added", async ({
   page,
 }) => {
+  await openBuilder(page);
+  await page.getByRole("button", { name: "Add first block" }).tap();
+  await sheet(page)
+    .getByRole("button", { name: /Threshold/ })
+    .tap();
+
+  // The keyboard takes the lower part of the screen: about 300 of the 728 px.
+  const height = 420;
+  await tapToType(sheet(page).getByRole("textbox", { name: "Duration" }));
+  await page.setViewportSize({ width: 360, height });
+  await page.keyboard.type("20");
+
+  const section = sheet(page).locator("section");
+  const box = await boxOf(section);
+  expect(box.y).toBeGreaterThan(0);
+  expect(Math.round(box.y + box.height)).toBe(height);
+
+  // The field being typed in and the button that adds the block can both be brought
+  // into the space that is left.
+  for (const control of [
+    sheet(page).getByRole("textbox", { name: "Duration" }),
+    sheet(page).getByRole("button", { name: "Add block", exact: true }),
+  ]) {
+    await control.scrollIntoViewIfNeeded();
+    const place = await boxOf(control);
+    expect(place.y).toBeGreaterThanOrEqual(box.y);
+    expect(place.y + place.height).toBeLessThanOrEqual(height);
+  }
+  await sheet(page).getByRole("button", { name: "Add block", exact: true }).tap();
+
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(blocks(page)).toHaveAccessibleName("Block 1 of 1: Z4 Threshold, 200 W, 20:00");
+});
+
+test("the block's details fit the screen, with the view behind switched off", async ({ page }) => {
   await openBuilder(page);
   await page.getByRole("button", { name: "Add first block" }).tap();
   await sheet(page)
