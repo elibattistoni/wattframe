@@ -18,9 +18,16 @@ stop() {
 echo "== WattFrame Android build, $(date)"
 
 # --- Node -------------------------------------------------------------------
-command -v node >/dev/null 2>&1 || stop "Node.js not found. Install Node 22 or newer."
-NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
-[ "$NODE_MAJOR" -ge 22 ] || stop "Node $NODE_MAJOR found, Capacitor 8 needs 22 or newer."
+# The supported range is the "engines" entry of package.json.
+command -v node >/dev/null 2>&1 || stop "Node.js not found. Install Node 24.15 or newer."
+node -e '
+  const [major, minor, patch] = process.versions.node.split(".").map(Number);
+  const supported =
+    (major === 22 && (minor > 22 || (minor === 22 && patch >= 2))) ||
+    (major === 24 && minor >= 15) ||
+    major >= 26;
+  process.exit(supported ? 0 : 1);
+' || stop "Node $(node -v) found. The build tools need 22.22.2+, 24.15+ or 26 and later."
 
 # --- Android SDK ------------------------------------------------------------
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
@@ -33,10 +40,14 @@ export ANDROID_HOME="$SDK"
 # So the build uses a JDK 21: JAVA_HOME if it already points to one, else Homebrew's
 # (brew install openjdk@21; it does not change the system Java), else any installed JDK 21.
 is_jdk21() { [ -x "$1/bin/java" ] && "$1/bin/java" -version 2>&1 | grep -q 'version "21'; }
-BREW_JDK21="/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home"
+# Homebrew lives under /opt/homebrew on Apple Silicon and /usr/local on Intel Macs.
+BREW_JDK21=""
+if command -v brew >/dev/null 2>&1; then
+  BREW_JDK21="$(brew --prefix openjdk@21 2>/dev/null)/libexec/openjdk.jdk/Contents/Home"
+fi
 if [ -n "${JAVA_HOME:-}" ] && is_jdk21 "$JAVA_HOME"; then
   :
-elif is_jdk21 "$BREW_JDK21"; then
+elif [ -n "$BREW_JDK21" ] && is_jdk21 "$BREW_JDK21"; then
   export JAVA_HOME="$BREW_JDK21"
 elif [ -x /usr/libexec/java_home ] && JDK21="$(/usr/libexec/java_home -v 21 2>/dev/null)" && is_jdk21 "$JDK21"; then
   export JAVA_HOME="$JDK21"
@@ -70,7 +81,12 @@ ADB="$SDK/platform-tools/adb"
 if [ -x "$ADB" ] && [ "$("$ADB" get-state 2>/dev/null)" = "device" ]; then
   echo; echo "== installing on the phone"
   "$ADB" install -r "$APK" || stop "adb install failed."
-  "$ADB" shell am start -n "$APP_ID/.MainActivity" >/dev/null
+  # "am start" can print an error and still exit with 0, so its output is checked too.
+  START_OUT="$("$ADB" shell am start -n "$APP_ID/.MainActivity" 2>&1)" ||
+    stop "The app was installed but could not be started: $START_OUT"
+  case "$START_OUT" in
+    *Error*) stop "The app was installed but could not be started: $START_OUT" ;;
+  esac
   echo "Installed and started on the phone."
 else
   echo
