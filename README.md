@@ -19,7 +19,9 @@ There is no desktop or web app.
   web view and gives it access to native features).
 - **Session engine (from R0.2):** native Kotlin. It keeps a ride running while the phone is
   locked or another app is in front, which a web view cannot do.
-- **Data:** stored on the phone only. No account, no server, no analytics.
+- **Data:** stored on the phone only. No account, no server, no analytics. Android's cloud
+  backup is switched off for the app; a direct phone-to-phone transfer still carries the data
+  to a new phone.
 
 More in [docs/architecture.md](docs/architecture.md).
 
