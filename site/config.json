@@ -18,7 +18,8 @@
     "app": ""
   },
   "links": {
-    "privacy": "",
-    "contact": ""
-  }
+    "privacy": "privacy/",
+    "contact": "contact/"
+  },
+  "email": ""
 }

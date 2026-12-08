@@ -19,6 +19,7 @@
   },
   "links": {
     "privacy": "privacy/",
-    "contact": "mailto:hello@example.com"
-  }
+    "contact": "contact/"
+  },
+  "email": "hello@example.com"
 }

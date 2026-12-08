@@ -1,6 +1,7 @@
 # Product page
 
-The website of wattframe.app: one product page and a small "Join the test" page. Static HTML and
+The website of wattframe.app: one product page, a small "Join the test" page, and the Privacy and
+Contact pages. Static HTML and
 CSS, no packages, no scripts in the pages, nothing loaded from another site. It is not part of the
 app and nothing here is bundled into it.
 
@@ -41,6 +42,8 @@ the `.wattframe-site-build` marker the build leaves in it.
 - `join`: the three addresses of the Join the test page (the Google Group, the Google Play
   invitation, the app on Google Play).
 - `links`: the Privacy and Contact pages of the footer.
+- `email`: the contact address shown on those two pages, as a plain address (not a `mailto:`
+  link). While it is empty the pages say "[address not set yet]" and `--publish` refuses.
 
 Addresses are `https:` or `mailto:` links, or paths inside the site without a leading `/` or `..`
 (e.g. `privacy/`), so the pages work in any folder; encoded forms such as `%2e%2e` are caught
@@ -51,17 +54,19 @@ missing; `--publish` refuses to build and leaves the output folder as it was.
 
 ## Files
 
-| Path                  | What it holds                                                                   |
-| --------------------- | ------------------------------------------------------------------------------- |
-| `src/index.html`      | The product page                                                                |
-| `src/join/index.html` | The Join the test page; `src/join/moved.html` replaces it after the release     |
-| `src/partials/`       | Parts used by both pages (head, logo, download button, footer) and the graphics |
-| `src/css/tokens.css`  | A copy of the app's `src/design/tokens.css` (see below)                         |
-| `src/css/site.css`    | The page's styles                                                               |
-| `src/fonts/`          | Inter and Space Grotesk, Latin subset, with their licences (SIL OFL 1.1)        |
-| `src/img/`            | The Builder and Ride screens shown in the phone frames                          |
-| `tests/site.spec.ts`  | Browser checks, run once per phase                                              |
-| `tests/fixtures/`     | Sample settings for the checks, one per phase, with example.com addresses       |
+| Path                  | What it holds                                                                  |
+| --------------------- | ------------------------------------------------------------------------------ |
+| `src/index.html`      | The product page                                                               |
+| `src/join/index.html` | The Join the test page; `src/join/moved.html` replaces it after the release    |
+| `src/privacy/`        | The privacy policy, for the website and the app (Google Play links to it)      |
+| `src/contact/`        | The Contact page                                                               |
+| `src/partials/`       | Parts used by the pages (head, logo, download button, footer) and the graphics |
+| `src/css/tokens.css`  | A copy of the app's `src/design/tokens.css` (see below)                        |
+| `src/css/site.css`    | The page's styles                                                              |
+| `src/fonts/`          | Inter and Space Grotesk, Latin subset, with their licences (SIL OFL 1.1)       |
+| `src/img/`            | The Builder and Ride screens shown in the phone frames                         |
+| `tests/site.spec.ts`  | Browser checks, run once per phase                                             |
+| `tests/fixtures/`     | Sample settings for the checks, one per phase, with example.com addresses      |
 
 Placeholders in the pages: `{{url.<name>}}` for an address, `{{download.label}}` and
 `{{download.note}}` for the button, `{{root}}` for the path to the site root,
@@ -81,7 +86,13 @@ Placeholders in the pages: `{{url.<name>}}` for an address, `{{download.label}}`
 - **Nothing from another origin.** The pages set a Content-Security-Policy that allows only the
   site's own styles, fonts and images, and no scripts. The browser checks fail on any request to
   another origin. Keep it that way: no font service, no trackers.
-- **Draft texts.** Every text comes from the board and is a draft until the owner approves it.
+- **Draft texts.** Every text of the product and Join pages comes from the board and is a draft
+  until the owner approves it. The Privacy and Contact texts were approved by the owner on
+  2026-12-08.
+- **Keep the privacy policy true.** It describes what the app and the website do with data and
+  makes promises (the testers group is deleted after the test, messages within 12 months). Update
+  the page, and its "last updated" date, before the app or the website handles data differently,
+  for example when the app reads sensors or saves rides.
 
 ## Layout between 390 and 1440 px
 
@@ -126,5 +137,5 @@ the Actions tab. Pull requests never publish; `.github/workflows/site.yml` check
   missing links go to `#missing-…` and the pages carry `noindex` so search engines do not list
   them. Once every address in `config.json` exists, change the build step to
   `node site/build.mjs --publish`, which refuses to go online while one is missing.
-- **Before the real launch:** the texts approved, and the Privacy page saying that GitHub
-  records visitors' IP addresses.
+- **Before the real launch:** the texts approved and `email` set to an address that receives
+  mail.

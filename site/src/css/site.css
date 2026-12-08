@@ -674,7 +674,7 @@ a {
   color: var(--color-text);
 }
 
-/* ---- Join the test page ----------------------------------------------------------------- */
+/* ---- Join the test page (its intro is also used by Privacy and Contact) ----------------- */
 
 .join__intro {
   padding-top: 28px;
@@ -784,6 +784,46 @@ a {
   color: var(--color-text-muted);
   font-size: 13px;
   line-height: 1.55;
+}
+
+/* ---- Privacy and Contact ---------------------------------------------------------------- */
+
+.prose {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  max-width: 640px;
+  padding-bottom: 56px;
+  color: var(--color-text-secondary);
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.prose section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 20px;
+  border-top: 1px solid var(--color-border);
+}
+
+.prose h2 {
+  color: var(--color-text);
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.prose ul {
+  padding-left: 18px;
+}
+
+.prose a,
+.email {
+  color: var(--color-text);
+  overflow-wrap: anywhere;
 }
 
 .moved {
@@ -905,6 +945,10 @@ a {
 
   .join__terms {
     padding: 40px 0 72px;
+  }
+
+  .prose {
+    padding-bottom: 72px;
   }
 }
 

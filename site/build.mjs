@@ -50,7 +50,17 @@ const fail = (message) => {
 // ---- Output folder -------------------------------------------------------------------
 
 // What the build writes at the top of the output folder. Finder's .DS_Store is tolerated.
-const GENERATED = new Set(["index.html", "join", "css", "fonts", "img", "favicon.svg", MARKER]);
+const GENERATED = new Set([
+  "index.html",
+  "join",
+  "privacy",
+  "contact",
+  "css",
+  "fonts",
+  "img",
+  "favicon.svg",
+  MARKER,
+]);
 const TOLERATED = new Set([".DS_Store"]);
 
 /** A folder's or file's identity on disk (device and inode), following links; undefined if absent. */
@@ -164,6 +174,19 @@ function address(name, raw) {
   return value;
 }
 
+/** The contact address shown on the Contact and Privacy pages, or "" when it is missing. */
+function emailAddress(raw) {
+  if (raw === undefined || raw === null) return "";
+  if (typeof raw !== "string") fail(`${configName}: "email" must be text.`);
+  const value = raw.trim();
+  // A plain address only: it is shown as text and becomes a mailto: link.
+  if (value && !/^[\w.+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(value)) {
+    fail(`${configName}: "email" must be a plain email address, like name@example.com.`);
+  }
+  return value;
+}
+const email = emailAddress(config.email);
+
 // Every address the pages can link to. An empty one is a page that does not exist yet.
 const addresses = {
   download: address("download", button.href),
@@ -172,6 +195,7 @@ const addresses = {
   app: address("app", config.phase === "release" ? config.download.release.href : config.join?.app),
   privacy: address("privacy", config.links?.privacy),
   contact: address("contact", config.links?.contact),
+  email: email && `mailto:${email}`,
 };
 const isInsideSite = (value) => !/^[a-z][a-z0-9+.-]*:/i.test(value);
 
@@ -194,7 +218,12 @@ function render(file, root, missing) {
   html = html.replace(/<!-- if:(\w+) -->([\s\S]*?)<!-- \/if:\1 -->/g, (_, flag, body) =>
     flags[flag] ? body : "",
   );
-  const texts = { root, "download.label": button.label, "download.note": button.note };
+  const texts = {
+    root,
+    email: email || "[address not set yet]",
+    "download.label": button.label,
+    "download.note": button.note,
+  };
   html = html.replace(/\{\{(url\.)?([\w.]+)\}\}/g, (_, isUrl, key) => {
     if (!isUrl) {
       if (!(key in texts)) fail(`${file}: unknown placeholder {{${key}}}.`);
@@ -276,14 +305,19 @@ function checkTokenCopy() {
 checkColours();
 checkTokenCopy();
 
+// Each page: where it is written, and the source it comes from.
+const sources = {
+  "index.html": "index.html",
+  // After the release the Join the test page only sends visitors to the home page.
+  "join/index.html": config.phase === "test" ? "join/index.html" : "join/moved.html",
+  "privacy/index.html": "privacy/index.html",
+  "contact/index.html": "contact/index.html",
+};
 const missing = new Set();
-let home = render("index.html", "", missing);
-// After the release the Join the test page only sends visitors to the home page.
-let joinPage = render(
-  config.phase === "test" ? "join/index.html" : "join/moved.html",
-  "../",
-  missing,
-);
+const pages = Object.entries(sources).map(([target, source]) => ({
+  target,
+  html: render(source, target.includes("/") ? "../" : "", missing),
+}));
 if (missing.size > 0) {
   const list = [...missing].join(", ");
   // Checked before the output is touched, so a refused build leaves the last one in place.
@@ -291,19 +325,20 @@ if (missing.size > 0) {
   console.warn(`site: draft build; no address yet for ${list}.`);
   // A draft may be online (to test the hosting), but search engines should not list it.
   const noindex = '    <meta name="robots" content="noindex" />\n  </head>';
-  home = home.replace("  </head>", noindex);
-  joinPage = joinPage.replace("  </head>", noindex);
+  for (const page of pages) page.html = page.html.replace("  </head>", noindex);
 }
 
 checkOutputFolder(); // Again: the folder may have changed while the pages were rendered.
 rmSync(DIST, { recursive: true, force: true });
-mkdirSync(join(DIST, "join"), { recursive: true });
+mkdirSync(DIST, { recursive: true });
 for (const folder of ["css", "fonts", "img"]) {
   cpSync(join(SRC, folder), join(DIST, folder), { recursive: true });
 }
 cpSync(join(SRC, "favicon.svg"), join(DIST, "favicon.svg"));
-writeFileSync(join(DIST, "index.html"), home);
-writeFileSync(join(DIST, "join", "index.html"), joinPage);
+for (const { target, html } of pages) {
+  mkdirSync(dirname(join(DIST, target)), { recursive: true });
+  writeFileSync(join(DIST, target), html);
+}
 if (DIST !== DEFAULT_DIST) writeFileSync(join(DIST, MARKER), "");
 
 console.log(`site: built ${relative(process.cwd(), DIST) || "."} (phase "${config.phase}").`);
