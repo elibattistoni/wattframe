@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
     Where the rider's data may be copied by Android (Android 12 and later).
-    Nothing goes to the rider's Google account. A direct copy to a new phone
-    carries everything: no rule is given for it, so Android copies all of it.
+    Backup stays switched on in the manifest, because switching it off also stops the
+    direct copy to a new phone on some manufacturers' devices. Instead, every place the
+    app can keep files in is excluded from cloud backup, so nothing goes to the rider's
+    Google account. No rule is given for the direct copy to a new phone, so Android
+    copies everything.
 -->
 <data-extraction-rules>
     <cloud-backup>
