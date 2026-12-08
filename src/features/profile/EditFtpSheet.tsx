@@ -57,6 +57,9 @@ export function EditFtpSheet({ current, onSave, onClose }: EditFtpSheetProps) {
       title={firstTime ? "Set your FTP" : "Edit FTP"}
       subtitle={firstTime ? "Your threshold power, in watts" : `Now ${current} W`}
       onClose={onClose}
+      // While the FTP is being written the sheet stays as it is: it closes by itself
+      // when the write is done, or says that it failed.
+      busy={saving}
     >
       <form className={styles.form} onSubmit={(event) => void save(event)} noValidate>
         <div className={styles.stepper}>
@@ -64,7 +67,7 @@ export function EditFtpSheet({ current, onSave, onClose }: EditFtpSheetProps) {
             symbol="−"
             label="Decrease FTP by 1 watt"
             onClick={() => step(-1)}
-            disabled={typed === null || typed <= FTP_MIN}
+            disabled={saving || typed === null || typed <= FTP_MIN}
           />
           {/* The label makes the whole box, unit included, a way into the field. */}
           <label className={styles.field} data-invalid={outOfRange || undefined}>
@@ -79,6 +82,7 @@ export function EditFtpSheet({ current, onSave, onClose }: EditFtpSheetProps) {
               // As wide as its digits, so the unit sits right after the number.
               style={{ width: `${Math.max(digits.length, 1)}ch` }}
               value={digits}
+              readOnly={saving}
               onChange={(event) => setDigits(ftpDigits(event.target.value))}
             />
             {digits === "" ? null : <span aria-hidden="true">W</span>}
@@ -87,7 +91,7 @@ export function EditFtpSheet({ current, onSave, onClose }: EditFtpSheetProps) {
             symbol="+"
             label="Increase FTP by 1 watt"
             onClick={() => step(1)}
-            disabled={typed === null || typed >= FTP_MAX}
+            disabled={saving || typed === null || typed >= FTP_MAX}
           />
         </div>
 
@@ -147,7 +151,9 @@ export function EditFtpSheet({ current, onSave, onClose }: EditFtpSheetProps) {
         ) : null}
 
         <div className={styles.buttons}>
-          <SecondaryButton onClick={onClose}>{firstTime ? "Not now" : "Cancel"}</SecondaryButton>
+          <SecondaryButton onClick={onClose} disabled={saving}>
+            {firstTime ? "Not now" : "Cancel"}
+          </SecondaryButton>
           <PrimaryButton type="submit" disabled={ftp === null || saving}>
             {ftp === null ? "Save" : `Save ${ftp} W`}
           </PrimaryButton>

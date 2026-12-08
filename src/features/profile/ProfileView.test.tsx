@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { expect, test } from "vitest";
 import { App } from "../../App";
 import { listenToSystemBack } from "../../platform/systemBack";
 import { memoryFileStore } from "../../storage/fileStore";
@@ -26,11 +26,6 @@ const currentDestination = () =>
   within(screen.getByRole("navigation", { name: "Main" }))
     .getAllByRole("button")
     .find((button) => button.getAttribute("aria-current") === "page")?.textContent;
-
-afterEach(() => {
-  // A test that leaves a sheet open must not leave the page switched off for the next one.
-  for (const element of document.body.children) (element as HTMLElement).inert = false;
-});
 
 test("with an FTP, Profile shows it and the six zones it gives", () => {
   openProfile(205);
@@ -164,7 +159,8 @@ test("Cancel, a tap outside and system back close the sheet without saving", () 
   const { store } = openProfile(205);
   const ways = [
     () => fireEvent.click(screen.getByRole("button", { name: "Cancel" })),
-    () => fireEvent.click(document.querySelector('[class*="scrim"]') as Element),
+    // A tap outside the sheet lands on the dialog, which covers the screen.
+    () => fireEvent.click(screen.getByRole("dialog")),
     () => fireEvent.keyDown(window, { key: "Escape" }),
   ];
 
@@ -182,36 +178,113 @@ test("Cancel, a tap outside and system back close the sheet without saving", () 
   stopListening();
 });
 
-test("dragging the sheet down far enough closes it; a short drag does not", () => {
+const grip = () => screen.getByRole("heading", { name: "Edit FTP" }).parentElement as HTMLElement;
+
+test("dragging the sheet down far enough closes it; a short or cancelled drag does not", () => {
   openProfile(205);
   fireEvent.click(screen.getByRole("button", { name: "Edit FTP" }));
-  const grip = screen.getByRole("heading", { name: "Edit FTP" }).parentElement as HTMLElement;
 
-  fireEvent.pointerDown(grip, { clientY: 300 });
-  fireEvent.pointerMove(grip, { clientY: 340 });
-  fireEvent.pointerUp(grip);
+  fireEvent.pointerDown(grip(), { pointerId: 1, clientY: 300 });
+  fireEvent.pointerMove(grip(), { pointerId: 1, clientY: 340 });
+  fireEvent.pointerUp(grip(), { pointerId: 1, clientY: 340 });
   expect(screen.getByRole("dialog")).toBeTruthy();
 
-  fireEvent.pointerDown(grip, { clientY: 300 });
-  fireEvent.pointerMove(grip, { clientY: 400 });
-  fireEvent.pointerUp(grip);
+  fireEvent.pointerDown(grip(), { pointerId: 1, clientY: 300 });
+  fireEvent.pointerMove(grip(), { pointerId: 1, clientY: 400 });
+  fireEvent.pointerCancel(grip(), { pointerId: 1, clientY: 400 });
+  fireEvent.pointerUp(grip(), { pointerId: 1, clientY: 400 });
+  expect(screen.getByRole("dialog")).toBeTruthy();
+
+  fireEvent.pointerDown(grip(), { pointerId: 1, clientY: 300 });
+  fireEvent.pointerMove(grip(), { pointerId: 1, clientY: 400 });
+  fireEvent.pointerUp(grip(), { pointerId: 1, clientY: 400 });
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
-test("while the sheet is open the view behind is switched off, and the focus comes back after", () => {
-  const { container } = openProfile(205);
+test("a second finger does not turn a small move into a swipe", () => {
+  openProfile(205);
+  fireEvent.click(screen.getByRole("button", { name: "Edit FTP" }));
+
+  // The first finger moves 20 px; a second one lands 200 px higher and lifts.
+  fireEvent.pointerDown(grip(), { pointerId: 1, clientY: 300 });
+  fireEvent.pointerDown(grip(), { pointerId: 2, clientY: 100 });
+  fireEvent.pointerMove(grip(), { pointerId: 1, clientY: 320 });
+  fireEvent.pointerUp(grip(), { pointerId: 2, clientY: 100 });
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  fireEvent.pointerUp(grip(), { pointerId: 1, clientY: 320 });
+
+  expect(screen.getByRole("dialog")).toBeTruthy();
+});
+
+test("the sheet opens as a modal dialog with the focus on it", () => {
+  openProfile(205);
   const edit = screen.getByRole("button", { name: "Edit FTP" });
   edit.focus();
   fireEvent.click(edit);
 
-  const sheet = screen.getByRole("dialog");
-  expect(document.activeElement).toBe(sheet);
-  expect(container.inert).toBe(true);
+  const dialog = screen.getByRole<HTMLDialogElement>("dialog", { name: "Edit FTP" });
+  expect(dialog.open).toBe(true);
+  expect(dialog.contains(document.activeElement)).toBe(true);
+  // Not on the field: that would open the keyboard over the zones.
+  expect(document.activeElement).not.toBe(field());
+});
 
-  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+test("while a save is running the sheet cannot be dismissed or changed, and it closes when the save is done", async () => {
+  const stopListening = listenToSystemBack();
+  const { store } = openProfile(205);
+  const write = store.write;
+  let finish: () => void = () => undefined;
+  let writes = 0;
+  store.write = (name, text) => {
+    writes += 1;
+    return new Promise<void>((resolve) => (finish = resolve)).then(() => write(name, text));
+  };
+  fireEvent.click(screen.getByRole("button", { name: "Edit FTP" }));
+  type("210");
 
-  expect(container.inert).toBe(false);
-  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Edit FTP" }));
+  const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save 210 W" });
+  fireEvent.click(save);
+  fireEvent.click(save);
+  fireEvent.submit(field());
+
+  // Every way out is closed, and so is the form.
+  fireEvent.keyDown(window, { key: "Escape" });
+  fireEvent.click(screen.getByRole("dialog"));
+  fireEvent.pointerDown(grip(), { pointerId: 1, clientY: 300 });
+  fireEvent.pointerUp(grip(), { pointerId: 1, clientY: 500 });
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  expect(currentDestination()).toBe("Profile");
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Cancel" }).disabled).toBe(true);
+  expect(save.disabled).toBe(true);
+  expect(field().readOnly).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: /Increase FTP/ }).disabled).toBe(
+    true,
+  );
+
+  // The write has started (saves are queued, so it starts a moment after the tap).
+  await waitFor(() => expect(writes).toBe(1));
+  finish();
+
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(writes).toBe(1);
+  expect(savedFtp(store)).toBe(210);
+  stopListening();
+});
+
+test("after a save that failed, the same sheet can save again", async () => {
+  const { store } = openProfile(205);
+  const write = store.write;
+  store.write = () => Promise.reject(new Error("disk full"));
+  fireEvent.click(screen.getByRole("button", { name: "Edit FTP" }));
+  type("210");
+  fireEvent.click(screen.getByRole("button", { name: "Save 210 W" }));
+  await screen.findByRole("alert");
+
+  store.write = write;
+  fireEvent.click(screen.getByRole("button", { name: "Save 210 W" }));
+
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(savedFtp(store)).toBe(210);
 });
 
 test("if the FTP cannot be saved, the sheet stays open and says so", async () => {

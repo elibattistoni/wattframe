@@ -1,4 +1,4 @@
-import { createContext, use, useState } from "react";
+import { createContext, use, useRef, useState } from "react";
 import type { FileStore } from "../storage/fileStore";
 import { saveProfile, type Profile } from "../storage/profileFile";
 
@@ -20,11 +20,20 @@ interface ProfileProviderProps {
 /** Holds the rider's profile for every view. What is shown is always what is saved. */
 export function ProfileProvider({ store, initial, children }: ProfileProviderProps) {
   const [profile, setProfile] = useState(initial);
+  // Saves run one after another: each starts from what the one before it wrote.
+  const saved = useRef(initial);
+  const lastSave = useRef<Promise<unknown>>(Promise.resolve());
 
-  async function saveFtp(ftp: number) {
-    const next = { ...profile, ftp };
-    await saveProfile(store, next);
-    setProfile(next);
+  function saveFtp(ftp: number): Promise<void> {
+    const save = lastSave.current.then(async () => {
+      const next = { ...saved.current, ftp };
+      await saveProfile(store, next);
+      saved.current = next;
+      setProfile(next);
+    });
+    // A save that failed does not hold up the next one.
+    lastSave.current = save.catch(() => undefined);
+    return save;
   }
 
   return <ProfileContext value={{ profile, saveFtp }}>{children}</ProfileContext>;
