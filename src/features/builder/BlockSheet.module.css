@@ -1,0 +1,157 @@
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.groupHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.label {
+  font: var(--text-field);
+  color: var(--color-text-muted);
+}
+
+.hint {
+  font: var(--text-field);
+  font-weight: 400;
+  color: var(--color-text-muted);
+}
+
+.zones {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.zone {
+  position: relative;
+  height: var(--touch-min);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid transparent;
+  border-radius: var(--radius-control);
+  background: var(--fill);
+  font: var(--text-field);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* Two selectors deep, so the zone text colours of the badges do not win. */
+.zone[data-zone] {
+  color: var(--zone-label-on-fill);
+}
+.zone[data-zone="1"] {
+  --fill: var(--zone-1);
+  color: var(--zone-1-label-on-fill);
+}
+.zone[data-zone="2"] {
+  --fill: var(--zone-2);
+}
+.zone[data-zone="3"] {
+  --fill: var(--zone-3);
+}
+.zone[data-zone="4"] {
+  --fill: var(--zone-4);
+}
+.zone[data-zone="5"] {
+  --fill: var(--zone-5);
+}
+.zone[data-zone="6"] {
+  --fill: var(--zone-6);
+}
+
+/* The chosen zone: a white edge with a dark line inside it, and a soft ring in the zone's colour. */
+.zone:has(input:checked) {
+  border-color: var(--zone-1-label-on-fill);
+  box-shadow: 0 0 0 2px var(--color-surface) inset;
+}
+
+.zone:has(input:checked)::after {
+  content: "";
+  position: absolute;
+  inset: -7px;
+  border: 5px solid var(--fill);
+  border-radius: 15px;
+  opacity: 0.35;
+  pointer-events: none;
+}
+
+.zone:has(input:focus-visible) {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.row {
+  padding: 10px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.row:last-child {
+  border-bottom: 0;
+}
+
+.name {
+  font-weight: 600;
+}
+
+.detail {
+  display: block;
+  margin-top: 2px;
+  font: var(--text-field);
+  font-weight: 400;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Kept in one piece: on a narrow screen the whole zone moves to the next line. */
+.zoneNow {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.zoneNow[data-zone="1"] {
+  color: var(--zone-1-text);
+}
+.zoneNow[data-zone="2"] {
+  color: var(--zone-2);
+}
+.zoneNow[data-zone="3"] {
+  color: var(--zone-3);
+}
+.zoneNow[data-zone="4"] {
+  color: var(--zone-4);
+}
+.zoneNow[data-zone="5"] {
+  color: var(--zone-5);
+}
+.zoneNow[data-zone="6"] {
+  color: var(--zone-6);
+}
+
+.problem {
+  font: var(--text-detail);
+  color: var(--color-danger-text);
+}
+
+.buttons {
+  margin-top: var(--space-1);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: 10px;
+}

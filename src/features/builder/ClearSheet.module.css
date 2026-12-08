@@ -1,0 +1,17 @@
+.text {
+  margin-top: calc(-1 * var(--space-1));
+  font: var(--text-body);
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+
+.problem {
+  font: var(--text-detail);
+  color: var(--color-danger-text);
+}
+
+.buttons {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+}

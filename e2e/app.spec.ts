@@ -133,7 +133,7 @@ test("with the keyboard: the focus follows the view, and Tab stops on the panel'
   // The title that takes the focus is not visible, so the view shows the focus mark.
   const view = page.getByRole("main");
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("heading", { level: 1, name: "Builder" })).toBeFocused();
+  await expect(page.getByRole("heading", { level: 1, name: "New workout" })).toBeFocused();
   await expect(view).toHaveCSS("outline-style", "solid");
 
   await page.keyboard.press("Escape");
