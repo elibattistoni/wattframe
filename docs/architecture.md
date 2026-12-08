@@ -86,6 +86,10 @@ start.
 **JSON files in the app's private folder**, written through `@capacitor/filesystem`:
 `profile.json` today; later `draft.json`, one `workouts/<id>.json` per workout, `sessions/`.
 
+`profile.json` holds `{ version, ftp, name }`. The name was added without raising the
+version: a file without it reads as "no name". A name is optional, trimmed and at most 40
+characters (`cleanName` in `profileFile.ts`); it is only shown in Profile.
+
 - `src/storage/fileStore.ts` is the only code that touches the file system. Everything else
   uses its two functions, `read` and `write`. They are built on four file operations
   (`Disk`: read, write, rename, remove), which are the plugin on the phone and a fake in
@@ -187,6 +191,11 @@ is left out.
 The FTP is a whole number from 50 to 600 W (`src/domain/ftp.ts`). The app never makes up an
 FTP: until the rider sets one, views say so.
 
+**First launch.** While no FTP is saved, the Planned tab shows a welcome with one step, "Set
+your FTP", in place of the workout list (`src/features/workouts/FirstLaunch.tsx`). The step
+opens the same sheet as Profile's "Edit FTP", in its first-time form. There is no separate
+"first launch done" flag: the welcome ends when an FTP is saved, and "Not now" keeps it.
+
 ## Sheets
 
 `src/ui/Sheet.tsx` is the bottom sheet for every form, menu and confirmation. It is the
@@ -200,7 +209,11 @@ System back, a tap outside and a swipe down on the top of the sheet all call the
 saving (`busy`), none of them does anything and its form is locked; it closes by itself when
 the save is done. The dialog's own `cancel` event (a request to close that did not arrive as
 system back) takes the same way out, and if the browser closes the dialog by itself, the
-`close` event tells the app, so the two never disagree. A sheet without a safe way out (the Paused sheet, later) will need a
+`close` event tells the app, so the two never disagree.
+
+A sheet opens with the focus on itself, so the keyboard stays closed; a sheet with a single
+text field (Edit name) passes the field as `initialFocus`, because the rider came to type.
+A sheet without a safe way out (the Paused sheet, later) will need a
 variant without these.
 
 jsdom, which runs the component tests, has no dialog methods; `src/test/setup.ts` adds a
@@ -290,5 +303,6 @@ Measured with `npm run size` after `npm run build`.
 | 2026-12-08 | Baseline: one screen, no app     | 217.8 kB (67.9 kB) | 4.2 kB (1.5 kB)  | 170.5 kB |
 | 2026-12-08 | Slice 1: shell, bars, tabs       | 234.6 kB (74.2 kB) | 6.3 kB (2.1 kB)  | 170.5 kB |
 | 2026-12-08 | Slice 2: storage, Profile, sheet | 253.8 kB (80.9 kB) | 12.5 kB (3.3 kB) | 170.5 kB |
+| 2026-12-08 | Slice 3: first launch, name      | 259.3 kB (82.6 kB) | 15.5 kB (3.7 kB) | 170.5 kB |
 
 The baseline is React itself plus the four font files. The debug APK is 9.1 MB.
