@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <!-- include:head -->
+    <title>Help test WattFrame for Android</title>
+    <meta
+      name="description"
+      content="WattFrame is in a closed test on Google Play. Joining takes three steps."
+    />
+  </head>
+  <body>
+    <header class="topbar wrap">
+      <a class="logo" href="../" aria-label="WattFrame, home page"><!-- include:logo --></a>
+      <a class="topbar__back" href="../">Back to the home page</a>
+    </header>
+
+    <main class="join">
+      <section class="join__intro wrap" aria-labelledby="join-title">
+        <p class="join__kicker">Closed test on Google Play</p>
+        <h1 class="join__title" id="join-title">Help test WattFrame for Android.</h1>
+        <p class="lead join__lead">
+          WattFrame is not public yet. Before it can be, Google Play asks for 12 testers who use it
+          for 14 days. Joining takes three steps.
+        </p>
+      </section>
+
+      <section class="wrap" aria-label="How to join">
+        <ol class="steps" role="list">
+          <li class="step step--z2">
+            <span class="step__count">Step 1 of 3</span>
+            <h2>Join the testers group</h2>
+            <p>
+              Google Play lets only people on the testers list install the app. Joining our Google
+              Group puts you on the list.
+            </p>
+            <a class="button button--primary button--step" href="{{url.group}}">Join the group</a>
+          </li>
+          <li class="step step--z3">
+            <span class="step__count">Step 2 of 3</span>
+            <h2>Accept the invitation</h2>
+            <p>
+              Open the invitation on Google Play with the same Google account and tap “Become a
+              tester”.
+            </p>
+            <a class="button button--outline button--step" href="{{url.invitation}}"
+              >Open the invitation</a
+            >
+          </li>
+          <li class="step step--z4">
+            <span class="step__count">Step 3 of 3</span>
+            <h2>Install WattFrame</h2>
+            <p>Install it from Google Play like any other app. Updates arrive the same way.</p>
+            <a class="button button--outline button--step" href="{{url.app}}">Open Google Play</a>
+          </li>
+        </ol>
+      </section>
+
+      <section class="wrap" aria-label="What you need and what we ask">
+        <div class="join__terms">
+          <div class="join__columns">
+            <div class="join__need">
+              <h2>You need</h2>
+              <ul>
+                <li>A phone with Android 12 or later</li>
+                <li>A Google account, the one you use for Google Play</li>
+              </ul>
+            </div>
+            <div>
+              <h2>What we ask</h2>
+              <ul>
+                <li>
+                  Stay in the test for 14 days. Google counts only testers who stay that long.
+                </li>
+                <li>Tell us what does not work: <a href="{{url.contact}}">Contact</a>.</li>
+              </ul>
+            </div>
+          </div>
+          <p class="join__privacy">
+            As owners of the group we see the email address of your Google account. We use it only
+            for this test. You can leave the group and the test at any time.
+          </p>
+        </div>
+      </section>
+    </main>
+
+    <div class="wrap"><!-- include:footer --></div>
+  </body>
+</html>
