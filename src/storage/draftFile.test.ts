@@ -1,0 +1,69 @@
+import { expect, test } from "vitest";
+import type { Block } from "../domain/workout";
+import { emptyDraft, loadDraft, saveDraft } from "./draftFile";
+import { memoryFileStore } from "./fileStore";
+
+const blocks: Block[] = [
+  { type: "steady", power: 135 / 205, seconds: 600 },
+  { type: "steady", power: 1.5, seconds: 30 },
+];
+
+test("without a file the Builder starts empty", async () => {
+  expect(await loadDraft(memoryFileStore())).toEqual({ blocks: [] });
+});
+
+test("a saved draft is read back, block for block", async () => {
+  const store = memoryFileStore();
+  await saveDraft(store, { blocks });
+
+  expect(await loadDraft(store)).toEqual({ blocks });
+  expect(JSON.parse(store.files.get("draft.json") ?? "")).toEqual({ version: 1, blocks });
+});
+
+test("an emptied draft is saved as an empty list", async () => {
+  const store = memoryFileStore();
+  await saveDraft(store, { blocks });
+  await saveDraft(store, emptyDraft);
+
+  expect(JSON.parse(store.files.get("draft.json") ?? "")).toEqual({ version: 1, blocks: [] });
+  expect(await loadDraft(store)).toEqual(emptyDraft);
+});
+
+test("what a file holds beside the known fields of a block is not kept", async () => {
+  const store = memoryFileStore({
+    "draft.json": '{"version":1,"blocks":[{"type":"steady","power":0.5,"seconds":600,"extra":1}]}',
+  });
+
+  expect(await loadDraft(store)).toEqual({
+    blocks: [{ type: "steady", power: 0.5, seconds: 600 }],
+  });
+});
+
+test.each([
+  ["damaged text", '{"version":1,"blo'],
+  ["a newer version", '{"version":2,"blocks":[]}'],
+  ["no list of blocks", '{"version":1}'],
+  ["a block it does not know", '{"version":1,"blocks":[{"type":"ramp","seconds":600}]}'],
+  [
+    "a block with a power above the limit",
+    '{"version":1,"blocks":[{"type":"steady","power":2,"seconds":600}]}',
+  ],
+  ["not an object", "[]"],
+])(
+  "a file with %s is set aside, not deleted, and the Builder starts empty",
+  async (_what, text) => {
+    const store = memoryFileStore({ "draft.json": text });
+
+    expect(await loadDraft(store)).toEqual(emptyDraft);
+    expect([...store.files.entries()]).toEqual([
+      [expect.stringMatching(/^draft\.json\.unreadable-[0-9a-f]{8}$/), text],
+    ]);
+  },
+);
+
+test("if the storage cannot be read, loading fails and does not pretend the Builder is empty", async () => {
+  const store = memoryFileStore({ "draft.json": '{"version":1,"blocks":[]}' });
+  store.disk.read = () => Promise.reject(new Error("the disk failed"));
+
+  await expect(loadDraft(store)).rejects.toThrow("the disk failed");
+});

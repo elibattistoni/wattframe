@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useReducer, useRef } from "react";
 import styles from "./App.module.css";
+import { DraftProvider } from "./app/DraftContext";
 import { initialNavState, navReducer, systemBack, type Destination } from "./app/navigation";
 import { ProfileProvider } from "./app/ProfileContext";
 import { BuilderView } from "./features/builder/BuilderView";
@@ -7,6 +8,7 @@ import { ProfileView } from "./features/profile/ProfileView";
 import { RideView } from "./features/ride/RideView";
 import { WorkoutsView } from "./features/workouts/WorkoutsView";
 import { addBackHandler, leaveApp, listenToSystemBack } from "./platform/systemBack";
+import { emptyDraft, type Draft } from "./storage/draftFile";
 import type { FileStore } from "./storage/fileStore";
 import type { Profile } from "./storage/profileFile";
 import { BottomBar } from "./ui/BottomBar";
@@ -17,13 +19,17 @@ interface AppProps {
   store: FileStore;
   /** The profile read from the phone before the app is shown. */
   initialProfile: Profile;
+  /** The Builder's workout read from the phone; empty if there is none. */
+  initialDraft?: Draft;
 }
 
 /** The app: what every view shares, around the shell. */
-export function App({ store, initialProfile }: AppProps) {
+export function App({ store, initialProfile, initialDraft = emptyDraft }: AppProps) {
   return (
     <ProfileProvider store={store} initial={initialProfile}>
-      <Shell />
+      <DraftProvider store={store} initial={initialDraft}>
+        <Shell />
+      </DraftProvider>
     </ProfileProvider>
   );
 }
