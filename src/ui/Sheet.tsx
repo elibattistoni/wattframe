@@ -1,5 +1,4 @@
-import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import { addBackHandler } from "../platform/systemBack";
 import styles from "./Sheet.module.css";
 
@@ -15,80 +14,93 @@ interface SheetProps {
    * swiping the sheet down all call it; none of them saves or confirms anything.
    */
   onClose: () => void;
+  /** While true (a save is running) the sheet cannot be dismissed. */
+  busy?: boolean;
   children: React.ReactNode;
 }
 
 /**
- * A sheet that slides up from the bottom, over the view. While it is open the view behind
- * cannot be used, and the focus stays inside the sheet.
+ * A sheet that slides up from the bottom, over the view. It is the browser's own modal
+ * dialog: while it is open the page behind cannot be used or focused, in every web view,
+ * and on closing the focus returns to where it was. Sheets can open over one another.
  */
-export function Sheet({ title, subtitle, onClose, children }: SheetProps) {
+export function Sheet({ title, subtitle, onClose, busy = false, children }: SheetProps) {
   const titleId = useId();
-  const hostRef = useRef<HTMLDivElement>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const sheetRef = useRef<HTMLElement>(null);
-  const dragStart = useRef<number | null>(null);
+  /** The finger that drags the sheet, and where it started. Other fingers are ignored. */
+  const drag = useRef<{ pointer: number; startY: number } | null>(null);
   const [dragged, setDragged] = useState(0);
-  const close = useEffectEvent(onClose);
 
-  // System back closes the sheet before it reaches the navigation.
+  const dismiss = () => {
+    if (!busy) onClose();
+  };
+
+  // System back closes the sheet before it reaches the navigation. While busy it is
+  // still taken, so it does not leave the view behind a sheet that is saving.
+  const onBack = useEffectEvent(dismiss);
   useEffect(
     () =>
       addBackHandler(() => {
-        close();
+        onBack();
         return true;
       }),
     [],
   );
 
-  // Everything else on the page is switched off, and the focus moves into the sheet.
-  // On closing, both are put back.
-  useEffect(() => {
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const others = [...document.body.children].filter(
-      (element): element is HTMLElement =>
-        element instanceof HTMLElement && element !== hostRef.current && !element.inert,
-    );
-    for (const element of others) element.inert = true;
+  // Before the first paint, so the sheet is never shown as a part of the page.
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (!dialog.open) dialog.showModal();
+    // The sheet itself takes the focus, not its first field: that would open the keyboard.
     sheetRef.current?.focus({ preventScroll: true });
-    return () => {
-      for (const element of others) element.inert = false;
-      opener?.focus({ preventScroll: true });
-    };
+    return () => dialog.close();
   }, []);
 
   function onPointerDown(event: React.PointerEvent<HTMLDivElement>) {
-    dragStart.current = event.clientY;
+    if (drag.current) return;
+    drag.current = { pointer: event.pointerId, startY: event.clientY };
     // Keeps the drag when the finger leaves the handle. jsdom, used in tests, has no capture.
     event.currentTarget.setPointerCapture?.(event.pointerId);
   }
 
   function onPointerMove(event: React.PointerEvent) {
-    if (dragStart.current === null) return;
-    setDragged(Math.max(0, event.clientY - dragStart.current));
+    if (drag.current?.pointer !== event.pointerId) return;
+    setDragged(Math.max(0, event.clientY - drag.current.startY));
   }
 
-  function onPointerUp() {
-    if (dragStart.current === null) return;
-    dragStart.current = null;
-    if (dragged >= CLOSE_AFTER_PX) onClose();
-    else setDragged(0);
+  function onPointerUp(event: React.PointerEvent) {
+    if (drag.current?.pointer !== event.pointerId) return;
+    const distance = event.clientY - drag.current.startY;
+    drag.current = null;
+    setDragged(0);
+    if (distance >= CLOSE_AFTER_PX) dismiss();
   }
 
-  function onPointerCancel() {
-    dragStart.current = null;
+  function onPointerCancel(event: React.PointerEvent) {
+    if (drag.current?.pointer !== event.pointerId) return;
+    drag.current = null;
     setDragged(0);
   }
 
-  return createPortal(
-    <div ref={hostRef} className={styles.host}>
-      {/* A tap outside the sheet. Keyboards have Escape and the sheet's own Cancel or Close. */}
-      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
-      <div className={styles.scrim} onClick={onClose} />
+  return (
+    // A tap on the dialog itself is a tap outside the sheet, which fills only its lower part.
+    // Keyboards have Escape and the sheet's own Cancel or Close.
+    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions
+    <dialog
+      ref={dialogRef}
+      className={styles.host}
+      aria-labelledby={titleId}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) dismiss();
+      }}
+      // Escape arrives as system back (see systemBack.ts); the browser must not close the
+      // dialog by itself, or the app would not know.
+      onCancel={(event) => event.preventDefault()}
+    >
       <section
         ref={sheetRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
         tabIndex={-1}
         className={styles.sheet}
         style={
@@ -110,7 +122,6 @@ export function Sheet({ title, subtitle, onClose, children }: SheetProps) {
         </div>
         {children}
       </section>
-    </div>,
-    document.body,
+    </dialog>
   );
 }

@@ -1,16 +1,28 @@
+/* The dialog covers the screen and dims it; the sheet sits at its bottom. */
 .host {
   position: fixed;
   inset: 0;
-  z-index: 10;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  background: var(--color-scrim);
+  color: var(--color-text);
+  animation: fade 160ms ease-out;
+}
+
+.host[open] {
   display: flex;
   align-items: flex-end;
 }
 
-.scrim {
-  position: absolute;
-  inset: 0;
-  background: var(--color-scrim);
-  animation: fade 160ms ease-out;
+/* The dialog dims the page itself, so the browser's own backdrop stays clear. */
+.host::backdrop {
+  background: transparent;
 }
 
 .sheet {
@@ -76,7 +88,7 @@
 
 /* Android's "Remove animations" setting. */
 @media (prefers-reduced-motion: reduce) {
-  .scrim,
+  .host,
   .sheet {
     animation: none;
     transition: none;
