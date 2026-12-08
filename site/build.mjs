@@ -11,6 +11,7 @@ import console from "node:console";
 import {
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   readdirSync,
@@ -48,24 +49,61 @@ const fail = (message) => {
 
 // ---- Output folder -------------------------------------------------------------------
 
+// What the build writes at the top of the output folder. Finder's .DS_Store is tolerated.
+const GENERATED = new Set(["index.html", "join", "css", "fonts", "img", "favicon.svg", MARKER]);
+const TOLERATED = new Set([".DS_Store"]);
+
+/** A folder's or file's identity on disk (device and inode), following links; undefined if absent. */
+function identity(path) {
+  try {
+    const { dev, ino } = statSync(path);
+    return `${dev}:${ino}`;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
- * The build empties the output folder first, so it refuses any folder it might not own:
- * the repository, site/, the sources, a folder holding one of them, the home folder, or an
- * existing folder with other content that this script did not write. Runs before anything is
- * written or removed.
+ * The identities of a path and of every folder above it, links resolved. Comparing identities
+ * instead of path text also catches symbolic links and upper/lower-case variants of a path.
+ */
+function lineage(path) {
+  const ids = new Set();
+  let current = resolve(path);
+  for (;;) {
+    const id = identity(current);
+    if (id) ids.add(id);
+    const parent = dirname(current);
+    if (parent === current) return ids;
+    current = parent;
+  }
+}
+
+/**
+ * The build empties the output folder, so it refuses any folder it might not own: one that is
+ * or holds the repository, site/, the sources, the settings, the working folder or the home
+ * folder; one inside the sources; a link; and an existing folder holding anything this build
+ * does not write (or, for --out, a non-empty folder without its marker). Applies to site/dist
+ * too. Runs before the settings are read and again right before the folder is emptied.
  */
 function checkOutputFolder() {
-  if (DIST === DEFAULT_DIST) return;
-  const REPO = resolve(SITE, "..");
-  const covers = (folder, path) => path === folder || path.startsWith(folder + sep);
-  const kept = [REPO, SITE, SRC, CONFIG, process.cwd(), homedir()];
-  if (kept.some((path) => covers(DIST, path)) || covers(SRC, DIST)) {
-    fail(`--out ${DIST}: refused, it is or holds the repository, the sources or the settings.`);
+  const label = DIST === DEFAULT_DIST ? "site/dist" : `--out ${DIST}`;
+  const own = identity(DIST);
+  const kept = [resolve(SITE, ".."), SITE, SRC, CONFIG, process.cwd(), homedir()];
+  if (own && kept.some((path) => lineage(path).has(own))) {
+    fail(`${label}: refused, it is or holds the repository, the sources or the settings.`);
   }
+  if (lineage(DIST).has(identity(SRC))) fail(`${label}: refused, it is inside the sources.`);
   if (!existsSync(DIST)) return;
-  if (!statSync(DIST).isDirectory()) fail(`--out ${DIST}: refused, it is a file.`);
-  if (readdirSync(DIST).length > 0 && !existsSync(join(DIST, MARKER))) {
-    fail(`--out ${DIST}: refused, the folder has content this build did not write.`);
+  if (lstatSync(DIST).isSymbolicLink()) fail(`${label}: refused, it is a symbolic link.`);
+  if (!statSync(DIST).isDirectory()) fail(`${label}: refused, it is a file.`);
+  const entries = readdirSync(DIST).filter((name) => !TOLERATED.has(name));
+  const foreign = entries.filter((name) => !GENERATED.has(name));
+  if (foreign.length > 0) {
+    fail(`${label}: refused, it holds ${foreign.join(", ")}, which this build does not write.`);
+  }
+  if (DIST !== DEFAULT_DIST && entries.length > 0 && !entries.includes(MARKER)) {
+    fail(`${label}: refused, the folder has content this build did not write.`);
   }
 }
 checkOutputFolder();
@@ -253,6 +291,7 @@ if (missing.size > 0) {
   console.warn(`site: draft build; no address yet for ${list}.`);
 }
 
+checkOutputFolder(); // Again: the folder may have changed while the pages were rendered.
 rmSync(DIST, { recursive: true, force: true });
 mkdirSync(join(DIST, "join"), { recursive: true });
 for (const folder of ["css", "fonts", "img"]) {
