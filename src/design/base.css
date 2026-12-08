@@ -13,6 +13,8 @@ html {
 
 body {
   margin: 0;
+  /* Web views older than Chromium 108 do not know dvh and use the line above it. */
+  min-height: 100vh;
   min-height: 100dvh;
   background: var(--color-bg);
   color: var(--color-text);
@@ -25,6 +27,8 @@ body {
 }
 
 #root {
+  /* Web views older than Chromium 108 do not know dvh and use the line above it. */
+  min-height: 100vh;
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
