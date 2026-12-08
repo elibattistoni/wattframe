@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -188,15 +188,16 @@ test.describe("build script", () => {
   });
 
   /** Runs build.mjs with a settings object; returns its output, or throws with it. */
-  const run = (config: object, ...flags: string[]) => {
+  const runInto = (out: string, config: object, ...flags: string[]) => {
     const file = join(folder, "config.json");
     writeFileSync(file, JSON.stringify(config));
-    return execFileSync(
-      process.execPath,
-      [build, "--config", file, "--out", join(folder, "out"), ...flags],
-      { stdio: "pipe", encoding: "utf8" },
-    );
+    return execFileSync(process.execPath, [build, "--config", file, "--out", out, ...flags], {
+      stdio: "pipe",
+      encoding: "utf8",
+    });
   };
+  const run = (config: object, ...flags: string[]) =>
+    runInto(join(folder, "out"), config, ...flags);
   const withAddress = (name: "group" | "privacy", value: string) => {
     const config = settings("closed-test");
     if (name === "group") config.join.group = value;
@@ -228,10 +229,27 @@ test.describe("build script", () => {
       "//example.com/",
       "/privacy/",
       "../privacy/",
+      "%2e%2e/privacy/",
+      "join/%2E%2E/%2e%2e/privacy/",
     ]) {
       expect(() => run(withAddress("privacy", value)), JSON.stringify(value)).toThrow(
         /address for "privacy"/,
       );
     }
+  });
+
+  test("--out never replaces the sources or a folder it did not write", () => {
+    // Only temporary folders here, so a broken guard could never delete real files. The
+    // folder holding the settings stands in for the repository and the sources (same rule).
+    expect(() => runInto(folder, settings("closed-test"))).toThrow(/refused/);
+    expect(existsSync(join(folder, "config.json"))).toBe(true);
+    const other = join(folder, "other");
+    mkdirSync(other);
+    writeFileSync(join(other, "keep.txt"), "keep");
+    expect(() => runInto(other, settings("closed-test"))).toThrow(/did not write/);
+    expect(existsSync(join(other, "keep.txt"))).toBe(true);
+    // A folder this script wrote can be built again.
+    run(settings("closed-test"));
+    expect(run(settings("closed-test"))).toMatch(/built/);
   });
 });
