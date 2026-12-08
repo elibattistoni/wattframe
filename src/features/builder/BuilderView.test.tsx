@@ -498,6 +498,51 @@ test("the workout saved on the phone is read before the app is shown", async () 
   expect(blockNames()).toEqual(["Block 1 of 1: Z3 Tempo, 170 W, 5:00"]);
 });
 
+test("an edit of the duration leaves the power as it is stored, at any FTP", async () => {
+  // Built as 300 W and 155 W at other FTPs: 1.5 and 0.756… of the FTP.
+  const built = [steady(300, 600, 200), steady(155, 600, 205)];
+  const { store } = openBuilder(built, 205);
+  expect(blockNames()[0]).toBe("Block 1 of 2: Z6 Anaerobic, 308 W, 10:00");
+
+  for (const [name, minutes] of [
+    [/^Block 1 of 2/, "12"],
+    [/^Block 2 of 2/, "8"],
+  ] as const) {
+    fireEvent.click(button(name));
+    fireEvent.click(inSheet(/^Edit block/));
+    // A visit to the power field changes nothing, also above the highest watts to type.
+    fireEvent.focus(power());
+    fireEvent.blur(power());
+    type(duration(), minutes);
+    fireEvent.click(inSheet("Save changes"));
+    await noSheet();
+  }
+
+  expect(savedBlocks(store)).toEqual([
+    { type: "steady", power: 1.5, seconds: 720 },
+    { type: "steady", power: 155 / 205, seconds: 480 },
+  ]);
+  // The file is one the app reads back: the workout is there after a restart.
+  expect((await loadDraft(store)).blocks).toHaveLength(2);
+  expect(blockNames()[0]).toBe("Block 1 of 2: Z6 Anaerobic, 308 W, 12:00");
+});
+
+test("a power changed at the limit is saved inside it", async () => {
+  const { store } = openBuilder([steady(300, 600, 200)], 205);
+
+  fireEvent.click(button(/^Block 1 of 1/));
+  fireEvent.click(inSheet(/^Edit block/));
+  expect(power().value).toBe("308 W");
+  expect(inSheet("Increase power by 5 watts").disabled).toBe(true);
+  type(power(), "400");
+  expect(power().value).toBe("307 W");
+  fireEvent.click(inSheet("Save changes"));
+  await noSheet();
+
+  expect(savedBlocks(store)).toEqual([{ type: "steady", power: 307 / 205, seconds: 600 }]);
+  expect((await loadDraft(store)).blocks).toHaveLength(1);
+});
+
 test("without an FTP, Set FTP sets it and stays on the Builder", async () => {
   openBuilder([], null);
 

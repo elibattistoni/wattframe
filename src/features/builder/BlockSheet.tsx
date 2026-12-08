@@ -9,6 +9,7 @@ import {
   maxWatts,
   parseDuration,
   percentOfFtp,
+  POWER_MAX,
   powerOf,
   zoneOfWatts,
   zoneStartWatts,
@@ -33,6 +34,11 @@ interface BlockSheetProps {
   /** What the sheet starts from. */
   watts: number;
   seconds: number;
+  /**
+   * The share of the FTP those watts come from, for a block that is in the workout. It is
+   * kept as long as the watts are: an edit of the duration does not touch the power.
+   */
+  power?: number;
   /** Saves the block on the phone. If it rejects, the sheet stays open and says so. */
   onSave: (block: Block) => Promise<void>;
   /** Cancel, system back, a tap outside or a swipe down: closes without saving. */
@@ -50,6 +56,7 @@ export function BlockSheet({
   ftp,
   watts: startWatts,
   seconds: startSeconds,
+  power: startPower,
   onSave,
   onClose,
 }: BlockSheetProps) {
@@ -80,7 +87,13 @@ export function BlockSheet({
     setSaving(true);
     setFailed(false);
     try {
-      await onSave({ type: "steady", power: powerOf(watts, ftp), seconds });
+      // Whole watts are a rounded share: turned back into a share they give another one,
+      // which can also lie above the limit (308 W at 205 W, from 1.5 of the FTP).
+      const power =
+        startPower !== undefined && watts === startWatts
+          ? startPower
+          : Math.min(POWER_MAX, powerOf(watts, ftp));
+      await onSave({ type: "steady", power, seconds });
       onClose();
     } catch {
       setFailed(true);

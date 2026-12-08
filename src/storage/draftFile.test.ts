@@ -61,6 +61,23 @@ test.each([
   },
 );
 
+test("a draft that could not be read back is refused, and the saved one stays", async () => {
+  const store = memoryFileStore();
+  const good: Block[] = [{ type: "steady", power: 0.66, seconds: 600 }];
+  await saveDraft(store, { blocks: good });
+
+  for (const bad of [
+    { type: "steady", power: 308 / 205, seconds: 600 },
+    { type: "steady", power: 0.66, seconds: 45 },
+    { type: "steady", power: Number.NaN, seconds: 600 },
+  ] as Block[]) {
+    await expect(saveDraft(store, { blocks: [...good, bad] })).rejects.toThrow();
+  }
+
+  expect(await loadDraft(store)).toEqual({ blocks: good });
+  expect([...store.files.keys()]).toEqual(["draft.json"]);
+});
+
 test("if the storage cannot be read, loading fails and does not pretend the Builder is empty", async () => {
   const store = memoryFileStore({ "draft.json": '{"version":1,"blocks":[]}' });
   store.disk.read = () => Promise.reject(new Error("the disk failed"));

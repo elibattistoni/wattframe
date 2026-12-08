@@ -40,5 +40,9 @@ export async function loadDraft(store: FileStore): Promise<Draft> {
 
 /** An empty draft is written as an empty list, not removed: the file then says "empty". */
 export async function saveDraft(store: FileStore, draft: Draft): Promise<void> {
-  await store.write(FILE, JSON.stringify({ version: VERSION, blocks: draft.blocks }), isDraft);
+  const text = JSON.stringify({ version: VERSION, blocks: draft.blocks });
+  // A draft that could not be read back is refused: written, it would be set aside at the
+  // next start and the Builder would open empty.
+  if (!isDraft(text)) throw new Error("The draft holds a block the app cannot read back");
+  await store.write(FILE, text, isDraft);
 }

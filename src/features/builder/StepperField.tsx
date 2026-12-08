@@ -39,7 +39,8 @@ export function StepperField({
 
   function take() {
     if (text === null) return;
-    const value = read(text);
+    // A field that was only visited keeps its value, also one the limits would move.
+    const value = text === typed ? null : read(text);
     if (value !== null) onChange(value);
     setText(null);
   }

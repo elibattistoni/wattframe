@@ -220,6 +220,7 @@ export function BuilderView() {
           place={`Block ${open.index + 1} of ${blocks.length} · zone block`}
           ftp={ftp}
           watts={wattsOf(edited.power, ftp)}
+          power={edited.power}
           seconds={edited.seconds}
           onSave={(block) =>
             change(blocks.map((item, index) => (index === open.index ? block : item)))
