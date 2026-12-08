@@ -29,6 +29,10 @@ enum class ControlResult {
  * The connection to a trainer, real or simulated. The engine knows nothing else about it.
  * Every call and every callback happens on the engine's thread. A link may call its
  * listener from inside a call to it; the engine handles that callback once it is done.
+ *
+ * A link reports what goes wrong through its state and its answers; it should not throw.
+ * If a call to it throws all the same, the engine writes that to the recording and goes on:
+ * a target counts as not sent, and a ride that is ending still ends.
  */
 interface TrainerLink {
     val state: LinkState

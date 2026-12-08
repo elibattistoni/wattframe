@@ -116,6 +116,12 @@ class SessionEngine(
     /** Callbacks of the links that arrived while the engine was busy. */
     private val waiting = ArrayDeque<() -> Unit>()
 
+    /**
+     * How many of them say that the trainer's connection changed. Until they are handled,
+     * the engine does not know which connection it would be writing to.
+     */
+    private var linkChangesWaiting = 0
+
     /** What the listener is owed, handed over by [deliver] when the engine is done. */
     private var delivering = false
     private var updateDue = false
@@ -123,19 +129,36 @@ class SessionEngine(
 
     init {
         trainer.listener = object : TrainerListener {
-            override fun onLinkState(state: LinkState) = fromLink { onTrainerState(state) }
+            override fun onLinkState(state: LinkState) {
+                if (depth == 0) {
+                    act { onTrainerState(state) }
+                    return
+                }
+                linkChangesWaiting++
+                waiting.addLast {
+                    linkChangesWaiting--
+                    onTrainerState(state)
+                }
+            }
 
-            override fun onData(data: TrainerData) = fromLink { onTrainerData(data) }
+            override fun onData(data: TrainerData) {
+                // The packet is as old as its arrival, however long it waits to be handled.
+                val at = clock.monoMs()
+                fromLink { onTrainerData(data, at) }
+            }
 
             override fun onTargetResponse(result: ControlResult) = fromLink { onTargetAnswer(result) }
         }
         heartRate?.listener = object : HeartRateListener {
             override fun onLinkState(state: LinkState) = fromLink { onHeartRateState(state) }
 
-            override fun onHeartRate(bpm: Int) = fromLink {
-                lastHeartRate = bpm
-                lastHeartRateMono = clock.monoMs()
-                updateDue = true
+            override fun onHeartRate(bpm: Int) {
+                val at = clock.monoMs()
+                fromLink {
+                    lastHeartRate = bpm
+                    lastHeartRateMono = at
+                    updateDue = true
+                }
             }
         }
     }
@@ -273,8 +296,11 @@ class SessionEngine(
         } finally {
             depth--
             if (depth == 0) {
-                handleWaiting()
-                deliver()
+                try {
+                    handleWaiting()
+                } finally {
+                    deliver()
+                }
             }
         }
     }
@@ -287,16 +313,24 @@ class SessionEngine(
         if (depth > 0) waiting.addLast(block) else act(block)
     }
 
+    /**
+     * Handles the callbacks that waited, in the order they arrived. One that fails does not
+     * keep the others waiting: its failure is thrown once they are all handled.
+     */
     private fun handleWaiting() {
+        var failure: Exception? = null
         while (true) {
             val next = waiting.removeFirstOrNull() ?: break
             depth++
             try {
                 next()
+            } catch (e: Exception) {
+                if (failure == null) failure = e
             } finally {
                 depth--
             }
         }
+        if (failure != null) throw failure
     }
 
     private fun deliver() {
@@ -392,8 +426,10 @@ class SessionEngine(
             }
         }
         val target = targetNow(r)
-        // One command at a time: the next one goes out when the last one is answered.
-        if (inFlight == null && target != r.settledW) sendTarget(r, target)
+        // One command at a time: the next one goes out when the last one is answered. And
+        // none goes out while a change of the connection waits to be handled: it would go
+        // to a connection the engine has not heard about yet.
+        if (inFlight == null && linkChangesWaiting == 0 && target != r.settledW) sendTarget(r, target)
     }
 
     private fun targetNow(r: Ride): Int =
@@ -476,9 +512,12 @@ class SessionEngine(
         }
         if (r.askControl) {
             r.askControl = false
-            trainer.requestControl()
+            linkCall(r, "request_control") { trainer.requestControl() }
         }
-        if (!trainer.setTargetPower(watts)) {
+        var sent = false
+        linkCall(r, "set_target") { sent = trainer.setTargetPower(watts) }
+        if (!sent) {
+            // Not sent, or the link failed while sending it: it is not tried again.
             event(r, Events.TARGET_FAIL, "watts=$watts reason=not_sent")
             settle(r, watts)
             return
@@ -583,12 +622,12 @@ class SessionEngine(
         pump()
     }
 
-    private fun onTrainerData(data: TrainerData) {
+    private fun onTrainerData(data: TrainerData, arrivedMono: Long) {
         // The silence is judged before this packet ends it: a packet that arrives after too
         // long a silence does not undo the gap.
         val silenceSince = lastDataMono
         lastData = data
-        lastDataMono = clock.monoMs()
+        lastDataMono = arrivedMono
         pump(silenceSince)
     }
 
@@ -628,7 +667,19 @@ class SessionEngine(
     private fun release(r: Ride) {
         if (trainer.state != LinkState.READY) return
         event(r, Events.RELEASE, "")
-        trainer.release()
+        linkCall(r, "release") { trainer.release() }
+    }
+
+    /**
+     * A call into the trainer link. A link that throws is written to the recording and
+     * changes nothing else: the ride goes on, or ends, as it would have.
+     */
+    private inline fun linkCall(r: Ride, what: String, call: () -> Unit) {
+        try {
+            call()
+        } catch (e: Exception) {
+            event(r, Events.LINK_ERROR, "call=$what error=${e.javaClass.simpleName}")
+        }
     }
 
     private fun finishByRider(reason: EndReason): Boolean {

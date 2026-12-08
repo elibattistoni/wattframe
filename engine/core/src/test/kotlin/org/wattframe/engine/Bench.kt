@@ -113,6 +113,64 @@ class EagerLink : TrainerLink {
     }
 }
 
+/**
+ * A trainer link a test scripts by hand: what happens inside a target, and which calls
+ * throw. It sends no packets of its own; the test hands them over with [packet].
+ */
+class ScriptedLink : TrainerLink {
+    override var state = LinkState.READY
+    override var listener: TrainerListener? = null
+    val targets = ArrayList<Int>()
+    var releases = 0
+    var controlRequests = 0
+
+    /** Runs inside every target, after it is counted and before it returns or throws. */
+    var duringTarget: (ScriptedLink.() -> Unit)? = null
+    var failTarget = false
+    var failControl = false
+    var failRelease = false
+
+    override fun requestControl() {
+        controlRequests++
+        if (failControl) throw IllegalStateException("the link broke")
+    }
+
+    override fun setTargetPower(watts: Int): Boolean {
+        targets.add(watts)
+        duringTarget?.invoke(this)
+        if (failTarget) throw IllegalStateException("the link broke")
+        return true
+    }
+
+    override fun release() {
+        releases++
+        if (failRelease) throw IllegalStateException("the link broke")
+    }
+
+    fun packet(powerW: Int) {
+        listener?.onData(TrainerData(powerW, 90.0))
+    }
+
+    fun answer(result: ControlResult) {
+        listener?.onTargetResponse(result)
+    }
+
+    fun changeState(to: LinkState) {
+        state = to
+        listener?.onLinkState(to)
+    }
+}
+
+/** A scheduler that can be told to fail once: the [failIn]th time something is scheduled. */
+class FaultyScheduler(private val inner: Scheduler) : Scheduler {
+    var failIn = 0
+
+    override fun schedule(delayMs: Long, task: () -> Unit): Cancellable {
+        if (failIn > 0 && --failIn == 0) throw IllegalStateException("the scheduler broke")
+        return inner.schedule(delayMs, task)
+    }
+}
+
 /** An engine wired to a simulated trainer and heart rate monitor, both connected. */
 class Bench(ftpW: Int = 200) {
     val time = VirtualTime()

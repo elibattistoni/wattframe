@@ -2,6 +2,7 @@ package org.wattframe.engine
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -927,5 +928,165 @@ class SessionEngineTest {
 
         assertTrue(b.updates > before)
         assertNotNull(b.snap.heartRateBpm)
+    }
+
+    // ---------------------------------------------------- review round 3
+
+    @Test
+    fun `nothing is sent on a new connection before its disconnect was handled`() {
+        val time = VirtualTime()
+        val link = ScriptedLink()
+        val engine = SessionEngine(time, time, link)
+        val log = MemoryLog()
+        // Inside the first target the trainer refuses it, drops the connection and is back.
+        link.duringTarget = {
+            if (targets.size == 1) {
+                answer(ControlResult.NOT_PERMITTED)
+                changeState(LinkState.RECONNECTING)
+                changeState(LinkState.READY)
+            }
+        }
+        engine.start(RideSetup(RideMode.PLAN, listOf(steady(60, 200))), log)
+
+        assertEquals(RideState.HOLD, engine.snapshot().state)
+        assertEquals(HoldReason.TRAINER_DISCONNECTED, engine.snapshot().holdReason)
+        assertEquals(listOf(200), link.targets)
+        assertEquals(0, link.controlRequests)
+
+        // The resistance comes back with the rider's Resume, and not before.
+        link.duringTarget = { answer(ControlResult.SUCCESS) }
+        assertTrue(engine.resume())
+        assertEquals(listOf(200, 200), link.targets)
+        assertEquals(200, engine.snapshot().appliedW)
+    }
+
+    @Test
+    fun `a link that throws on the release still lets the ride end, once`() {
+        val time = VirtualTime()
+        val link = ScriptedLink()
+        val engine = SessionEngine(time, time, link)
+        val log = MemoryLog()
+        val ended = ArrayList<RideResult>()
+        engine.listener = object : SessionEngine.Listener {
+            override fun onUpdate() = Unit
+
+            override fun onRideEnded(result: RideResult) {
+                ended.add(result)
+            }
+        }
+        link.failRelease = true
+        engine.start(RideSetup(RideMode.PLAN, listOf(steady(60, 100))), log)
+        time.advance(1_500)
+
+        // Pause releases too: the ride is paused all the same.
+        assertTrue(engine.pause())
+        assertEquals(RideState.PAUSED, engine.snapshot().state)
+
+        assertTrue(engine.end())
+        assertEquals(EndReason.USER_END, ended.single().reason)
+        assertEquals(1, log.closes)
+        assertEquals(EndReason.USER_END, log.closed)
+        assertEquals(1, log.eventsOf(Events.SESSION_END).size)
+        assertEquals(2, link.releases)
+        assertEquals(
+            listOf("call=release error=IllegalStateException", "call=release error=IllegalStateException"),
+            log.eventsOf(Events.LINK_ERROR).map { it.detail },
+        )
+        assertFalse(engine.end())
+    }
+
+    @Test
+    fun `a link that throws on a target gets it once, and the ride and its recording go on`() {
+        val time = VirtualTime()
+        val link = ScriptedLink()
+        val engine = SessionEngine(time, time, link)
+        val log = MemoryLog()
+        link.failTarget = true
+        engine.start(RideSetup(RideMode.PLAN, listOf(steady(60, 200))), log)
+        repeat(5) {
+            time.advance(1_000)
+            link.packet(150)
+        }
+
+        assertEquals(RideState.RUNNING, engine.snapshot().state)
+        assertEquals(listOf(200), link.targets)
+        assertNull(engine.snapshot().appliedW)
+        assertEquals(6, log.rows.size)
+        assertEquals(1, log.eventsOf(Events.LINK_ERROR).size)
+        assertEquals(1, log.eventsOf(Events.TARGET_FAIL).size)
+    }
+
+    @Test
+    fun `a link that throws when asked for control still gets the target again`() {
+        val time = VirtualTime()
+        val link = ScriptedLink()
+        val engine = SessionEngine(time, time, link)
+        val log = MemoryLog()
+        link.failControl = true
+        link.duringTarget = {
+            answer(if (targets.size == 1) ControlResult.NOT_PERMITTED else ControlResult.SUCCESS)
+        }
+        engine.start(RideSetup(RideMode.PLAN, listOf(steady(60, 200))), log)
+
+        assertEquals(RideState.RUNNING, engine.snapshot().state)
+        assertEquals(1, link.controlRequests)
+        assertEquals(listOf(200, 200), link.targets)
+        assertEquals(200, engine.snapshot().appliedW)
+        assertEquals(listOf("call=request_control error=IllegalStateException"), log.eventsOf(Events.LINK_ERROR).map { it.detail })
+    }
+
+    @Test
+    fun `a waiting callback that fails does not keep the ones behind it waiting`() {
+        val time = VirtualTime()
+        val scheduler = FaultyScheduler(time)
+        val link = ScriptedLink()
+        val engine = SessionEngine(time, scheduler, link)
+        var updates = 0
+        engine.listener = object : SessionEngine.Listener {
+            override fun onUpdate() {
+                updates++
+            }
+
+            override fun onRideEnded(result: RideResult) = Unit
+        }
+        link.duringTarget = { answer(ControlResult.SUCCESS) }
+        engine.start(RideSetup(RideMode.FREE, listOf(steady(0, 100))), MemoryLog())
+        time.advance(500)
+
+        // Two packets arrive inside the next target. Handling the first one fails: the
+        // target's timer and the next second's timer are set, the timer after those is not.
+        link.duringTarget = {
+            packet(100)
+            packet(150)
+            scheduler.failIn = 3
+        }
+        val before = updates
+        assertFailsWith<IllegalStateException> { engine.changeTarget(steady(0, 180)) }
+        assertEquals(150, engine.snapshot().powerW)
+        assertTrue(updates > before)
+
+        // A newer packet is not overtaken by an older one.
+        link.duringTarget = null
+        time.advance(500)
+        link.packet(200)
+        assertEquals(200, engine.snapshot().powerW)
+        assertEquals(RideState.RUNNING, engine.snapshot().state)
+    }
+
+    @Test
+    fun `a packet that waited to be handled is as old as its arrival`() {
+        val time = VirtualTime()
+        val link = ScriptedLink()
+        val engine = SessionEngine(time, time, link)
+        // A packet arrives inside the target, and the target takes 3.5 s to return.
+        link.duringTarget = {
+            packet(199)
+            time.freeze(3_500)
+        }
+        engine.start(RideSetup(RideMode.PLAN, listOf(steady(60, 200))), MemoryLog())
+
+        assertEquals(RideState.HOLD, engine.snapshot().state)
+        assertEquals(HoldReason.INTERRUPTED, engine.snapshot().holdReason)
+        assertNull(engine.snapshot().powerW)
     }
 }

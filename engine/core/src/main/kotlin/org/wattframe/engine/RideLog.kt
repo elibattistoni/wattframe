@@ -98,4 +98,5 @@ object Events {
     const val HR_LINK = "hr_link"
     const val LOG_ERROR = "log_error"
     const val LISTENER_ERROR = "listener_error"
+    const val LINK_ERROR = "link_error"
 }
