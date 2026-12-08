@@ -1,0 +1,24 @@
+{
+  "phase": "test",
+  "download": {
+    "test": {
+      "label": "Join the Android test",
+      "note": "Testers wanted: 12 riders for 14 days. You need a phone with Android 12 or later.",
+      "href": "join/"
+    },
+    "release": {
+      "label": "Get it for Android",
+      "note": "",
+      "href": "https://example.com/play-store"
+    }
+  },
+  "join": {
+    "group": "https://example.com/group",
+    "invitation": "https://example.com/invitation",
+    "app": "https://example.com/play-store"
+  },
+  "links": {
+    "privacy": "privacy/",
+    "contact": "mailto:hello@example.com"
+  }
+}

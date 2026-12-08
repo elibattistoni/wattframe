@@ -46,7 +46,7 @@ parts that are not built yet.
 | `engine/android/` | Capacitor plugin: service, Bluetooth, notification                         | Planned |
 | `fixtures/`       | Workout and .zwo examples, shared by TypeScript and Kotlin tests           | Planned |
 | `e2e/`            | Browser tests                                                              | Built   |
-| `site/`           | The product page                                                           | Planned |
+| `site/`           | The product page (static, not part of the app; see `site/README.md`)       | Built   |
 
 One npm package, no monorepo tooling.
 
@@ -246,6 +246,13 @@ Deliberately not used:
 
 The majors are the ones the feasibility test built with (Capacitor 8, Vite 7, TypeScript 5),
 not the newest ones. Upgrades are their own pull requests.
+
+## Product page
+
+`site/` holds the website of wattframe.app: static HTML and CSS built by `site/build.mjs`, with no
+packages and no scripts in the pages. It shares nothing with the app at run time: it keeps its own
+copies of the tokens and fonts, and only its browser checks use the app's installed Playwright.
+The app's lint and format checks cover it too. Details in `site/README.md`.
 
 ## Tests
 

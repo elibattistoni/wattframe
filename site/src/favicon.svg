@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- The logo. Colours are the zone tokens Z2, Z3, Z4 and Z1 (site/src/css/tokens.css). -->
+  <rect x="2" y="13" width="4" height="9" rx="1" fill="#5b9bff" />
+  <rect x="8" y="8" width="4" height="14" rx="1" fill="#3dd68c" />
+  <rect x="14" y="3" width="4" height="19" rx="1" fill="#ffd43b" />
+  <rect x="20" y="10" width="2" height="12" rx="1" fill="#5f6975" />
+</svg>
