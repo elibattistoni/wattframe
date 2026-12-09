@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useProfile } from "../../app/ProfileContext";
+import { useRideSettings } from "../../app/RideSettingsContext";
 import { formatDuration, percentOfFtp, zoneOfWatts } from "../../domain/workout";
 import { engine, type EngineState } from "../../platform/engine";
 import { StepButton } from "../../ui/Button";
-import { CheckIcon } from "../../ui/icons";
+import { CheckIcon, SlidersIcon } from "../../ui/icons";
 import { ZoneTag } from "../../ui/ZoneBadge";
 import { InfoIcon, PauseIcon, PlayIcon, StopIcon, WarningIcon } from "./rideIcons";
 import { modeName, PausedSheet, PauseOrEndSheet, rideTime } from "./RideSheets";
@@ -12,6 +13,8 @@ import { useTargetStep } from "./useTargetStep";
 import { followZone, inZoneMs, type ZoneClock } from "./zoneClock";
 import { choiceTarget, currentChoice, RAMP_LABELS, type RideChoice } from "./rideChoices";
 import { RideSoFar } from "./RideSoFar";
+import { energyKj, followTotals, zoneAverageW, type RideTotals } from "./rideTotals";
+import { ShownWhileRidingSheet } from "./ShownWhileRidingSheet";
 import { RideTiles } from "./RideTiles";
 import { ZoneChangeSheet } from "./ZoneChangeSheet";
 import styles from "./RidingView.module.css";
@@ -29,8 +32,8 @@ function Measured({ value, unit }: { value: number | null; unit: string }) {
 
 /**
  * The Ride view while a ride exists (board 2 of "Ride v1"): the power very large, with the
- * target and its zone; heart rate, cadence, time in zone and ride time; the full-width
- * Pause; in free mode "Ride in" (the ±5 W stepper and the zone tiles).
+ * target and its zone; "In zone" and the values the rider chose in "Shown while riding"
+ * (the sliders icon); the full-width Pause; in free mode "Ride in" (the ±5 W stepper and the zone tiles).
  *
  * There is no End button: Pause opens "Pause or end?". A ride paused by the rider shows the
  * Paused sheet, which nothing dismisses. A ride on hold (the app was interrupted, or the
@@ -43,9 +46,15 @@ export function RidingView({ state }: { state: EngineState }) {
   const hold = state.state === "hold";
   const zone = ftp !== null && state.targetW !== null ? zoneOfWatts(state.targetW, ftp) : null;
 
+  // Energy and the average power in the zone are added up here: the engine does not give them.
+  const [totals, setTotals] = useState<RideTotals | null>(null);
+  // A state older than the last one seen (a read that raced an event) is not a new moment: it
+  // moves neither the zone clock nor the totals, or an earlier zone would undo the later one.
+  const stale = totals !== null && totals.rideId === state.rideId && state.workoutMs < totals.atMs;
+
   // "In zone" counts from when the target entered its zone: kept from one state to the next.
   const [clock, setClock] = useState<ZoneClock | null>(null);
-  const nextClock = ftp === null ? null : followZone(clock, state, ftp);
+  const nextClock = ftp === null ? null : stale ? clock : followZone(clock, state, ftp);
   if (nextClock !== clock) setClock(nextClock);
 
   // "Pause or end?" is for a running ride: once paused, the Paused sheet takes its place;
@@ -62,10 +71,26 @@ export function RidingView({ state }: { state: EngineState }) {
     if (stateBefore.current === state.state) return;
     stateBefore.current = state.state;
     const focused = document.activeElement;
-    if (focused === null || focused === document.body) {
+    // A button that was disabled meanwhile (the sliders icon, when the ride goes on hold) may
+    // still be the active element: the focus is as good as lost.
+    const lost =
+      focused === null ||
+      focused === document.body ||
+      (focused instanceof HTMLButtonElement && focused.disabled);
+    if (lost) {
       mainControl.current?.focus({ preventScroll: true });
     }
   }, [state.state]);
+
+  const nextTotals = stale ? totals : followTotals(totals, state, nextClock?.sinceMs ?? null);
+  if (nextTotals !== totals) setTotals(nextTotals);
+
+  /** "Shown while riding": a rider's choice of values, and the sheet that changes it. */
+  const { metrics } = useRideSettings().settings;
+  const [choosing, setChoosing] = useState(false);
+  // Like "Pause or end?", the sheet is for a running ride: a pause or a hold closes it, so
+  // it never covers the Paused sheet, nor the hold reason with Resume and End and save.
+  if (choosing && !running) setChoosing(false);
 
   const holdCommand = useRideCommand(state);
 
@@ -79,6 +104,16 @@ export function RidingView({ state }: { state: EngineState }) {
           <span className={styles.dot} aria-hidden="true" />
           Recording
         </span>
+        <button
+          type="button"
+          className={styles.sliders}
+          aria-label="Shown while riding"
+          aria-haspopup="dialog"
+          disabled={!running}
+          onClick={() => setChoosing(true)}
+        >
+          <SlidersIcon />
+        </button>
       </div>
 
       {hold ? <HoldNotice state={state} /> : null}
@@ -99,27 +134,49 @@ export function RidingView({ state }: { state: EngineState }) {
 
       <dl className={styles.metrics}>
         <div>
-          <dt className={styles.label}>Heart rate</dt>
-          <dd className={styles.metric}>
-            <Measured value={state.heartRateBpm} unit="bpm" />
-          </dd>
-        </div>
-        <div>
-          <dt className={styles.label}>Cadence</dt>
-          <dd className={styles.metric}>
-            <Measured value={state.cadenceRpm} unit="rpm" />
-          </dd>
-        </div>
-        <div>
           <dt className={styles.label}>In zone</dt>
           <dd className={styles.metric}>
             {nextClock ? formatDuration(Math.floor(inZoneMs(nextClock, state) / 1000)) : "—"}
           </dd>
         </div>
-        <div>
-          <dt className={styles.label}>Ride time</dt>
-          <dd className={styles.metric}>{rideTime(state)}</dd>
-        </div>
+        {metrics.includes("heartRate") ? (
+          <div>
+            <dt className={styles.label}>Heart rate</dt>
+            <dd className={styles.metric}>
+              <Measured value={state.heartRateBpm} unit="bpm" />
+            </dd>
+          </div>
+        ) : null}
+        {metrics.includes("cadence") ? (
+          <div>
+            <dt className={styles.label}>Cadence</dt>
+            <dd className={styles.metric}>
+              <Measured value={state.cadenceRpm} unit="rpm" />
+            </dd>
+          </div>
+        ) : null}
+        {metrics.includes("elapsed") ? (
+          <div>
+            <dt className={styles.label}>Elapsed time</dt>
+            <dd className={styles.metric}>{rideTime(state)}</dd>
+          </div>
+        ) : null}
+        {metrics.includes("avgPowerInZone") ? (
+          <div>
+            <dt className={styles.label}>Average power in zone</dt>
+            <dd className={styles.metric}>
+              <Measured value={zoneAverageW(nextTotals)} unit="W" />
+            </dd>
+          </div>
+        ) : null}
+        {metrics.includes("energy") ? (
+          <div>
+            <dt className={styles.label}>Energy</dt>
+            <dd className={styles.metric}>
+              <Measured value={energyKj(nextTotals)} unit="kJ" />
+            </dd>
+          </div>
+        ) : null}
       </dl>
 
       <div className={styles.actions}>
@@ -185,6 +242,7 @@ export function RidingView({ state }: { state: EngineState }) {
         <PauseOrEndSheet state={state} onClose={() => setAsking(false)} />
       ) : null}
       {state.state === "paused" ? <PausedSheet state={state} /> : null}
+      {choosing ? <ShownWhileRidingSheet onClose={() => setChoosing(false)} /> : null}
     </section>
   );
 }

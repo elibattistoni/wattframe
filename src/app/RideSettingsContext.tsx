@@ -1,6 +1,7 @@
 import { createContext, use, useRef, useState } from "react";
 import type { FreeStart } from "../features/ride/freeStart";
 import type { FileStore } from "../storage/fileStore";
+import { toggleRideMetric, type RideMetricId } from "../domain/rideMetrics";
 import { saveRideSettings, type RideReadyMode, type RideSettings } from "../storage/rideFile";
 
 interface RideSettingsContextValue {
@@ -10,6 +11,12 @@ interface RideSettingsContextValue {
    * the next start of the app opens on the tab saved before, which loses nothing.
    */
   chooseMode: (mode: RideReadyMode) => void;
+  /**
+   * Turns a value shown on the Ride view on or off, at once, and writes it. At four on, a
+   * fifth does not turn on. Each change starts from the one before it, so two taps before
+   * the screen draws again both count.
+   */
+  toggleMetric: (id: RideMetricId, on: boolean) => void;
   /**
    * How a free ride starts, as chosen on the Free ride tab. Kept here, while the app is
    * open, so it survives the Ride ready view closing (Pick mode, another destination);
@@ -28,24 +35,39 @@ interface RideSettingsProviderProps {
   children: React.ReactNode;
 }
 
-/** What the Ride ready view remembers: the tab it opens on. */
+/** What the ride screens remember: the tab the Ride ready view opens on, the values shown while riding. */
 export function RideSettingsProvider({ store, initial, children }: RideSettingsProviderProps) {
   const [settings, setSettings] = useState(initial);
   const [freeStart, chooseFreeStart] = useState<FreeStart>("warm-up");
+  // What is saved or on its way to be saved: each change starts from it, so two changes in
+  // a row (before the screen draws again) do not undo each other.
+  const latest = useRef(initial);
   // Writes run one after another, so the last choice is the one on the phone.
   const lastWrite = useRef<Promise<unknown>>(Promise.resolve());
 
-  function chooseMode(mode: RideReadyMode) {
-    if (mode === settings.mode) return;
-    const next = { ...settings, mode };
+  function change(changes: Partial<RideSettings>) {
+    const next = { ...latest.current, ...changes };
+    latest.current = next;
     setSettings(next);
     lastWrite.current = lastWrite.current
       .then(() => saveRideSettings(store, next))
       .catch(() => undefined);
   }
 
+  function chooseMode(mode: RideReadyMode) {
+    if (mode !== latest.current.mode) change({ mode });
+  }
+
+  function toggleMetric(id: RideMetricId, on: boolean) {
+    const before = latest.current.metrics;
+    const metrics = toggleRideMetric(before, id, on);
+    if (metrics.length === before.length && metrics.every((other, i) => other === before[i]))
+      return;
+    change({ metrics });
+  }
+
   return (
-    <RideSettingsContext value={{ settings, chooseMode, freeStart, chooseFreeStart }}>
+    <RideSettingsContext value={{ settings, chooseMode, toggleMetric, freeStart, chooseFreeStart }}>
       {children}
     </RideSettingsContext>
   );

@@ -491,6 +491,11 @@ the files but the ride summaries are read before the app is shown (`src/app/Star
 so no view has a loading state; the Completed list, which asks the engine, is the one
 exception.
 
+`ride.json` holds `{ version, mode, metrics }`: the Ride ready view's tab and the values
+shown on the Ride view (see "Shown while riding"). `metrics` was added without raising the
+version: a file without it has the defaults. A list with an id this version does not know,
+an id twice or more than four is cleaned, not refused, so the tab chosen survives it.
+
 **Planned workouts** (`src/storage/workoutFiles.ts`):
 
 - `workout-<id>.json` holds `{ version, id, name, created, blocks, ftp, tags }`. The id is
@@ -1093,10 +1098,32 @@ while one exists.
 - **Ride view** (`RidingView.tsx`, board 2 of "Ride v1"): shown while a ride exists, keyed
   by its `rideId`, so another ride never inherits a sheet or the stepper. The power very
   large ("—" when missing, never 0), "Target 170 W" and the zone of the target ("Z3
-  Tempo", `ZoneTag`, from the Profile FTP); heart rate, cadence, "In zone" and ride time;
-  the full-width Pause; in free mode "Ride in" (the ±5 W stepper and the zone tiles) and
-  "This ride so far" (boards 2, 2b, 2c). The sliders icon ("Shown while riding") comes with
-  slice 9.
+  Tempo", `ZoneTag`, from the Profile FTP); "In zone" and the values the rider chose (see
+  "Shown while riding" below); the full-width Pause; in free mode "Ride in" (the ±5 W
+  stepper and the zone tiles) and "This ride so far" (boards 2, 2b, 2c).
+  - **Shown while riding** (`ShownWhileRidingSheet.tsx`, `src/domain/rideMetrics.ts`; board
+    4 of "Ride v1" and Profile's "While riding" row, which opens the same sheet): the
+    sliders icon in the head of the Ride view opens a sheet of switches. The power and
+    "In zone" are always shown. The rest, in this order: Heart rate, Cadence, Elapsed time,
+    Average power in zone, Energy; at most four on, then the others are disabled until one
+    is turned off ("n of 4 chosen"). The sheet is for a running ride: a pause or a hold closes it, and the icon is disabled then. A switch applies at once and is written to `ride.json`
+    (`RideSettingsContext.toggleMetric`, each change starting from the one before it), so
+    the sheet has only its "×". Heart rate, Cadence and Elapsed time are on until the
+    rider chooses. A missing value shows "—", never 0.
+    - **What a free ride offers.** "Time left in workout", "Time left in block" and "Time in
+      current block" are not offered: a free ride has no end and no blocks, and its block
+      is the target's zone, which "In zone" already is. A planned ride (slice 12) adds them.
+    - **Energy and Average power in zone** (`rideTotals.ts`): the engine gives neither, so
+      the view adds them up from the states it sees: power times the ride time that passed
+      between two states. They count only what the view has watched: a gap of more than 5 s
+      (the app was away) is not counted, nor is a missing power, nor time while paused. A
+      measured 0 W counts (0 kJ). A state of the same ride older than the last one seen (a
+      read that raced an event) is not a new moment: it moves neither the zone clock nor the
+      totals, and the totals stay the same object, or the view that follows them would render
+      again and again. The average starts again when "In zone" does, and takes only the time after
+      that moment: the interval that ends past a zone limit belongs to the old zone. They are kept in the view, not recorded: a
+      view that first sees a ride mid-way starts from there, and the recording is the
+      figure to trust.
   - **"In zone"** (`zoneClock.ts`): the time since the target entered its current zone, on
     the workout clock. A ±5 W step inside the zone does not restart it; a new step into
     another zone restarts it from the step's start; a ramp that crosses a limit, from the
