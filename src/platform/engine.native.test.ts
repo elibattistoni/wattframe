@@ -37,7 +37,7 @@ vi.mock("@capacitor/app", () => ({
   },
 }));
 
-const { followEngine } = await import("./engine");
+const { engineFollower, followEngine } = await import("./engine");
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -116,4 +116,27 @@ test("of two reads on their way, the later one wins", async () => {
   await flush();
   expect(seen.at(-1)).toEqual({ state: "paused" });
   stop();
+});
+
+test("read asks again, in order with the updates, and does nothing after stop", async () => {
+  const answers: ((state: Partial<EngineState>) => void)[] = [];
+  native.getState.mockImplementation(
+    () => new Promise<Partial<EngineState>>((resolve) => answers.push(resolve)),
+  );
+  const seen: Partial<EngineState>[] = [];
+  const follower = engineFollower((state) => seen.push(state));
+  answers[0]?.({ state: "none" });
+  await flush();
+
+  // A command answered; the view reads again. An update that arrives after the read began
+  // is newer than its answer.
+  follower.read();
+  native.updates[0]?.({ state: "paused" });
+  answers[1]?.({ state: "running" });
+  await flush();
+  expect(seen).toEqual([{ state: "none" }, { state: "paused" }]);
+
+  follower.stop();
+  follower.read();
+  expect(native.getState).toHaveBeenCalledTimes(2);
 });
