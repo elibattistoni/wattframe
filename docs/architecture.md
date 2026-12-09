@@ -544,6 +544,9 @@ is shown, and which Workouts tab) in a reducer, and the rule for Android's syste
   state, as Android 12 and later do by default.
 - Back follows these rules, not a history of visited views, and it never deletes or discards
   anything.
+- **During a ride** (running, paused or on hold) back does nothing to the ride: the shell
+  shows "Use Pause to stop the ride" for 3 seconds. A sheet still takes back first:
+  "Pause or end?" closes as with Keep riding, the Paused sheet takes it and does nothing.
 
 `src/platform/systemBack.ts` receives the event from Capacitor and passes it to a stack of
 handlers, newest first. The navigation is the bottom handler; a sheet adds its own handler
@@ -793,12 +796,47 @@ while one exists.
   `not_in_front`, `trainer_not_ready`, `invalid_setup` and a refused call (`RECORDING_FAILED`
   or any other code) say so above Start and start nothing. Start waits while the engine says
   the trainer is not connected.
-- **Temporary, until the Ride view (R0.2 slice 5):** `RidingNow.tsx` shows the ride's state
-  (riding, paused, or on hold with its reason), the live power ("—" when missing), the target
-  and the ride time, Resume when the ride is paused or on hold, and "Discard ride", which
-  ends the ride and keeps nothing. The bottom bar stays: the ride goes on while the rider is
-  on another tab. One line on the Ride ready view says that the trainer and the heart rate
-  monitor are simulated; it goes when real devices arrive (R0.3).
+- **Ride view** (`RidingView.tsx`, board 2 of "Ride v1"): shown while a ride exists, keyed
+  by its `rideId`, so another ride never inherits a sheet or the stepper. The power very
+  large ("—" when missing, never 0), "Target 170 W" and the zone of the target ("Z3
+  Tempo", `ZoneTag`, from the Profile FTP); heart rate, cadence, "In zone" and ride time;
+  the full-width Pause; in free mode "Ride in" with the ±5 W stepper. The zone tiles and
+  "This ride so far" come with R0.2 slice 6, the sliders icon ("Shown while riding") with
+  slice 9.
+  - **"In zone"** (`zoneClock.ts`): the time since the target entered its current zone, on
+    the workout clock. A ±5 W step inside the zone does not restart it; a new step into
+    another zone restarts it from the step's start; a ramp that crosses a limit, from the
+    state that shows it. The engine keeps no such clock: a view that first sees the ride
+    mid-way counts from the start of the current step.
+  - **±5 W** (`useTargetStep.ts`): `changeTarget({ watts, label: "Z<n>" })`, from 0 W to
+    the Builder's highest target (150 % of the FTP). The zone follows the watts without
+    asking. The stepper shows the target asked for at once; taps while a change is on its
+    way add up, and only the last target asked for is sent next. A refused change (the
+    ride is no longer running) drops what was asked for. The stepper waits while the ride
+    is paused; on hold it is not shown.
+  - **Commands** (`useRideCommand.ts`): one at a time; after each answer the state is read
+    again. A refusal is told to the rider only while the same ride is still there: an
+    answer that arrives after the ride ended says nothing.
+- **Pause, and the end of a ride** (`RideSheets.tsx`). There is no End button: Pause opens
+  "Pause or end?" (Pause, End and save, Keep riding; back, a tap outside and a swipe are
+  Keep riding). The view shows the **Paused sheet whenever the state is `paused`**, also
+  when the app opens on a paused ride: Resume, End and save, Discard ride, and nothing
+  else closes it (a locked sheet, see "Sheets"). Discard ride asks first ("Discard this
+  ride?": Keep ride, Discard). `end()` keeps the recording, `discard()` keeps nothing.
+- **Paused and on hold are different.** Paused is the rider's choice and shows the Paused
+  sheet. On hold (the app left the front, the trainer was lost or went silent) the view
+  stays, with a notice above the power ("Ride paused at 1:05 · WattFrame was interrupted",
+  "Trainer connection lost", "Trainer reconnected") and Resume and End and save in place
+  of Pause. After a lost trainer the target reads "170 W after Resume": the app does not
+  assume the trainer still holds it.
+- **When the ride ends**, `RideView` finds its end in `lastEnded` (also an end whose event
+  it missed), switches the Ride ready view to the tab of the mode ridden and, after End and
+  save, says "Ride saved" above Start. **Temporary, until the completed workout view (R0.2
+  slice 7):** "Ride saved" stands in for it; the ride is on the phone.
+- **The shell during a ride** (`App.tsx`): while a ride exists the bottom bar is hidden and
+  the Ride destination is shown, also for a ride found when the app starts; when it ends,
+  the Ride ready view is there. One line on the Ride ready view says that the trainer and
+  the heart rate monitor are simulated; it goes when real devices arrive (R0.3).
 
 ## Sheets
 
@@ -820,8 +858,11 @@ text field (Edit name) passes the field as `initialFocus`, because the rider cam
 On closing, the browser returns the focus to what opened the sheet. If saving removes that
 element, the view that owns the sheet moves the focus itself: after the first FTP is saved
 the welcome is gone, and `WorkoutsView` puts the focus on the Planned list.
-A sheet without a safe way out (the Paused sheet, later) will need a
-variant without these.
+A sheet without a safe way out passes `locked` instead of `onClose`: the Paused sheet,
+which would otherwise leave a paused ride with no visible way on. It has no handle; system
+back, a tap outside, a swipe and the dialog's `cancel` do nothing, and if the browser
+closes it by itself it opens again. Back is still taken, so it never reaches the view
+behind.
 
 jsdom, which runs the component tests, has no dialog methods; `src/test/setup.ts` adds a
 minimal stand-in. What only a real browser does (blocking the page behind, returning the
