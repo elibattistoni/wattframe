@@ -33,6 +33,12 @@
   cursor: pointer;
 }
 
+/* On a ride that is not running the icon does nothing: it looks so. */
+.sliders:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 .title {
   margin: 0;
   font: var(--text-header);
