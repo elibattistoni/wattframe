@@ -25,6 +25,9 @@ const completed = recordedRide([{ seconds: 40 * 60, watts: 120 }], {
 const sheet = (page: Page) => page.getByRole("dialog", { name: "Your last ride was interrupted" });
 
 async function launch(page: Page) {
+  // In 2026, the rides' year: a ride of another year is written with its year. The timers
+  // keep running.
+  await page.clock.setFixedTime(new Date(2026, 11, 9, 12));
   // Only the first load plants the rides: a reload finds what the app left.
   await page.addInitScript(
     ([key, text]) => {
