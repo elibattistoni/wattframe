@@ -298,7 +298,9 @@ says there is no ride.
   app comes back to the front: updates sent while Android paused the web view are lost. A
   read whose answer is older than a state already passed on is dropped. A view that missed a
   `rideEnded` (the web view was paused, or the activity was made again) finds it in
-  `lastEnded`.
+  `lastEnded`. `engineFollower` is the same with a `read()` that asks again, in the same
+  order: a view calls it after a command, so it shows what the command did without waiting
+  for an update.
 - **Requests are checked in `engine/core`** (`bridge/Requests.kt`), before anything is done:
   whole numbers in range, a known mode, at most 2,000 steps and 24 hours of plan, an `info` of
   at most 64 KB, a free target's `label` of at most 100 bytes, and steps that start where the step before ends (the
@@ -329,7 +331,10 @@ says there is no ride.
   bad requests (null counts as not given, as on the phone), measures durations on a clock
   that never jumps, refuses to start or resume while the page is out of sight, and records
   nothing. Capacitor loads it only in a browser (`registerPlugin`'s
-  `web`), so it is a separate chunk that the phone never runs.
+  `web`), so it is a separate chunk that the phone never runs. The stand-in is made once
+  (`standIn` in `engine.ts`): Capacitor calls the `web` factory again for every call that
+  arrives before the first one has loaded it, so the first listener and the first read would
+  otherwise each get a stand-in of their own, and the listener would never hear of a ride.
 
 Decisions:
 
@@ -358,8 +363,8 @@ front the phone does not sleep, and riding in the background has to revisit them
 ## Storage
 
 **JSON files in the app's private folder**, written through `@capacitor/filesystem`:
-`profile.json`, `draft.json`, `workouts.json` and one `workout-<id>.json` per planned
-workout. Recorded rides are in `sessions/`, written by the engine (see "Recorded rides"
+`profile.json`, `draft.json`, `workouts.json`, one `workout-<id>.json` per planned
+workout, and `ride.json`. Recorded rides are in `sessions/`, written by the engine (see "Recorded rides"
 above).
 
 `draft.json` holds `{ version, blocks, editing }`: the workout in the Builder and, while it
@@ -413,6 +418,11 @@ before the app is shown (`src/app/Startup.tsx`), so no view has a loading state.
 - **One file per workout**, so a damaged file costs one workout, not the list. The files
   sit beside the others, not in a `workouts/` folder: the file store renames files within
   one folder, and a folder would have to be created first.
+
+`ride.json` holds `{ version, mode }`: the tab of the Ride ready view the rider chose last
+(`"plan"` or `"free"`, `src/storage/rideFile.ts`). It is written in the background when the
+tab changes; a write that fails is not reported, and the next start of the app opens on the
+tab saved before. Without the file the view opens on Free ride.
 
 `profile.json` holds `{ version, ftp, name }`. The name was added without raising the
 version: a file without it reads as "no name". A name is optional, trimmed and at most 40
@@ -524,8 +534,8 @@ navigation bar. Capacitor passes their sizes to CSS (`SystemBars`, `insetsHandli
 the bottom.
 
 Until the release that makes them work, some parts of the design are placeholders or left
-out: the Ride destination shows a placeholder view, and the device status pill is not in the
-top bar. A destination stays so the bars and flows are final; a control that would do nothing
+out: the Planned workout tab of the Ride ready view says it comes later, and the device
+status pill is not in the top bar. A destination stays so the bars and flows are final; a control that would do nothing
 is left out.
 
 ## Zones and FTP
@@ -673,6 +683,43 @@ the screen: the top bar shows "‹ Workouts" and there is no bottom bar.
   sheet, a save with the same id) and Delete (asks first, then the list).
 - **What it does not say yet:** the design's lines about completed rides of a workout
   ("Done 2×", "Completed rides of it are kept") wait for recorded rides (R0.2).
+
+## Ride views
+
+`src/features/ride/`. The Ride destination shows the Ride ready view, or the ride itself
+while one exists.
+
+- **The engine's state is followed for the whole app** (`src/app/EngineContext.tsx`, with
+  `engineFollower`), whatever view is shown. `RideView` decides from it alone: a ride that
+  is running, paused or on hold is shown wherever it was started, and a view that opens
+  never starts a second one. When a ride starts or ends, the focus moves to the title of
+  the view that took the place of the one the rider was on.
+- **Ride ready view** (`RideReadyView.tsx`): the tabs "Planned workout" and "Free ride"; it
+  opens on the one chosen last (`ride.json`, held by `RideSettingsContext.tsx`). In free
+  mode the rider picks how the ride starts, as radio buttons drawn as tiles:
+  - **Warm-up** (chosen by default): a ramp from 45 % to 75 % of the FTP over 10 minutes,
+    92 → 154 W at 205 W (`freeStart.ts`). The engine then holds the last power.
+  - **Z1 to Z6**: steady at the watts a zone block gets in the Builder (`zoneStartWatts`),
+    near the middle of the zone.
+  - The free target's `label` is `warm-up` or `Z1` … `Z6`, kept with the step in the
+    recording. `info` is `{ "version": 1, "name": "Free ride" }`: what the Completed views
+    read to name a ride.
+  - Without an FTP the tiles show shares of the FTP ("56–75% FTP") and Start opens the
+    "Set your FTP" sheet. Saving it does not start the ride: the rider checks the watts and
+    taps Start again.
+  - The hint and Start are pinned to the bottom of the view: on a phone shorter than the
+    design the tiles scroll under them, so Start is always in reach.
+- **Starting:** Start is held while its answer is on its way, so two taps start one ride.
+  `started` and `already_riding` read the state again; the view then shows the ride.
+  `not_in_front`, `trainer_not_ready`, `invalid_setup` and a refused call (`RECORDING_FAILED`
+  or any other code) say so above Start and start nothing. Start waits while the engine says
+  the trainer is not connected.
+- **Temporary, until the Ride view (R0.2 slice 5):** `RidingNow.tsx` shows the ride's state
+  (riding, paused, or on hold with its reason), the live power ("—" when missing), the target
+  and the ride time, Resume when the ride is paused or on hold, and "Discard ride", which
+  ends the ride and keeps nothing. The bottom bar stays: the ride goes on while the rider is
+  on another tab. One line on the Ride ready view says that the trainer and the heart rate
+  monitor are simulated; it goes when real devices arrive (R0.3).
 
 ## Sheets
 
