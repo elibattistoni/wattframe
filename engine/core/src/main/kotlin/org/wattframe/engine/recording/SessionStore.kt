@@ -8,6 +8,7 @@ import java.nio.file.LinkOption
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import org.wattframe.engine.EndReason
 import org.wattframe.engine.RideMode
 
 /**
@@ -202,15 +203,18 @@ class SessionStore internal constructor(private val root: File, private val sink
     }
 
     /**
-     * Removes a recorded ride on the rider's request: as [delete], but only a folder that
-     * reads as this ride ([entry]) is removed. True if there is no folder: the ride is gone
-     * either way. A folder that is not a ride (a start that failed, a header naming another
-     * ride, a newer version) is left for the engine's own cleanup.
+     * Removes a completed ride on the rider's request: as [delete], but only a folder that
+     * reads as this ride ([entry]) and ended properly without being discarded, the rides the
+     * Completed list shows. True if there is no folder: the ride is gone either way. Anything
+     * else (a start that failed, a header naming another ride, a newer version, a ride that
+     * did not end properly and may still be recovered, a discard whose removal failed) is left
+     * for the engine's own handling.
      */
     fun deleteRecorded(id: String): Boolean {
         if (!isId(id) || id in open || rootIsLink()) return false
         if (!Files.exists(File(root, id).toPath(), LinkOption.NOFOLLOW_LINKS)) return true
-        if (entry(id) == null) return false
+        val end = entry(id)?.end ?: return false
+        if (end.reason == EndReason.DISCARDED) return false
         return delete(id)
     }
 

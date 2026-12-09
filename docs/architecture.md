@@ -380,8 +380,10 @@ says there is no ride.
   `setRideInfo` writes the new `info` whole (temporary file, sync, rename) and answers
   `done: false` for the ride being recorded, for an id with no ride, or for a folder whose
   header names another ride; a write that fails is `ENGINE_ERROR` and the old `info` stays.
-  `deleteRide` refuses the ride being recorded (`done: false`) and answers `done: true` for
-  an id that has no ride any more, so a second Delete is not an error. Both check the id as
+  `deleteRide` removes only a ride the Completed list can show (it ended properly and was not
+  discarded): the ride being recorded, a ride that did not end properly (slice 10 may still
+  recover it) and a folder that is not a readable ride answer `done: false`. An id that has
+  no ride any more answers `done: true`, so a second Delete is not an error. Both check the id as
   `readRide` does, and `info` is at most 64 KB as at the start. The stand-in does the same in
   local storage, and keeps the stored records it cannot read when it writes the others back.
 

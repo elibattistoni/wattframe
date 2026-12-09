@@ -622,6 +622,20 @@ class ControllerTest {
     }
 
     @Test
+    fun `a ride that did not end properly, or was discarded, is not deleted`() {
+        val unfinished = rideAndEnd(free, 3)
+        File(File(root, unfinished), "end.csv").delete()
+        assertEquals(mapOf("done" to false), controller.deleteRide(mapOf("id" to unfinished)))
+        assertTrue(File(root, unfinished).isDirectory)
+
+        val discarded = rideAndEnd(free, 3)
+        val end = File(File(root, discarded), "end.csv")
+        end.writeText(end.readText().replace(Regex("(?m)^reason,.*$"), "reason,discarded"))
+        assertEquals(mapOf("done" to false), controller.deleteRide(mapOf("id" to discarded)))
+        assertTrue(File(root, discarded).isDirectory)
+    }
+
+    @Test
     fun `a ride is deleted only by an id the engine makes`() {
         File(folder, "outside").mkdirs()
         for (id in listOf("../outside", "..", "", "sessions", "20261208-204512/..")) {
