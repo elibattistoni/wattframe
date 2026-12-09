@@ -2,15 +2,17 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useDraft, type Deleted } from "../../app/DraftContext";
 import { useProfile } from "../../app/ProfileContext";
 import { useWorkouts } from "../../app/WorkoutsContext";
+import { workoutFtp } from "../../domain/ftp";
 import {
   DURATION_DEFAULT,
   formatDuration,
   isRamp,
   RAMP_DEFAULT,
   rampName,
-  sameBlocks,
+  samePlan,
   totalSeconds,
   wattsOf,
+  withFtp,
   zoneStartWatts,
   type Block,
   type RampType,
@@ -20,6 +22,7 @@ import { formatRange, zoneRanges, type ZoneId } from "../../domain/zones";
 import { emptyDraft } from "../../storage/draftFile";
 import { PrimaryButton, SmallButton } from "../../ui/Button";
 import { ConfirmSheet } from "../../ui/ConfirmSheet";
+import { PencilIcon } from "../../ui/icons";
 import { Message } from "../../ui/Message";
 import { ZoneBadge } from "../../ui/ZoneBadge";
 import { EditFtpSheet } from "../profile/EditFtpSheet";
@@ -31,11 +34,13 @@ import { ClearSheet } from "./ClearSheet";
 import { RampSheet } from "./RampSheet";
 import { SaveChangesSheet } from "./SaveChangesSheet";
 import { SaveWorkoutSheet } from "./SaveWorkoutSheet";
+import { WorkoutFtpSheet } from "./WorkoutFtpSheet";
 import { WorkoutGraph } from "./WorkoutGraph";
 
 /** The sheet that is open over the Builder, if any. `at` is where a new block goes. */
 type Open =
   | { sheet: "ftp"; thenAddAt: number | null; focusAfter?: string }
+  | { sheet: "workoutFtp" }
   | { sheet: "add"; at: number }
   | { sheet: "new"; at: number; zone: ZoneId }
   | { sheet: "newRamp"; at: number; type: RampType }
@@ -63,6 +68,7 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
   const {
     draft,
     saveBlocks,
+    saveFtp: saveWorkoutFtp,
     saving,
     undo,
     putBack,
@@ -82,7 +88,10 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
   /** True from the moment the FTP sheet saved until it closed. */
   const ftpSaved = useRef(false);
 
-  const { ftp } = profile;
+  const profileFtp = profile.ftp;
+  // The FTP the watts come from: the workout's own, or the Profile's. Without a Profile FTP
+  // there is none: the workout's own can only be set once the Profile has one.
+  const ftp = profileFtp === null ? null : workoutFtp(draft.ftp, profileFtp);
   const { blocks } = draft;
   const total = totalSeconds(blocks);
   // The planned workout these blocks are an edit of, by its name now. If it was deleted
@@ -145,7 +154,7 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
 
   async function saveNew(name: string) {
     const { id, created } = beginSave(name);
-    await saveWorkout({ id, name, created, blocks, tags: [] });
+    await saveWorkout(withFtp({ id, name, created, blocks, tags: [] }, draft.ftp));
     // The workout is in Planned, and the Builder starts again empty. If the empty draft
     // cannot be written the blocks stay here, and the Builder says so; the workout is
     // saved all the same.
@@ -178,7 +187,7 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
         }
       : // Not on the design: "Cancel edit" could not empty the Builder. Only while the
         // blocks are still the saved ones: after a change, Cancel edit asks first.
-        cancelFailed && original !== undefined && sameBlocks(original.blocks, blocks)
+        cancelFailed && original !== undefined && samePlan(original, draft)
         ? {
             text: "The edit could not be cancelled",
             tone: "problem",
@@ -210,8 +219,8 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
           <SmallButton
             onClick={() => {
               if (saving) return;
-              // An edit that changed nothing has nothing to lose.
-              if (sameBlocks(original.blocks, blocks)) cancelUnchanged();
+              // An edit that changed nothing (blocks and FTP) has nothing to lose.
+              if (samePlan(original, draft)) cancelUnchanged();
               else show({ sheet: "discard" });
             }}
             held={saving}
@@ -240,7 +249,20 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
             </SmallButton>
           </>
         ) : (
-          <span className={styles.ftp}>{ftp} W</span>
+          <>
+            <span className={styles.ftp}>{ftp} W</span>
+            <button
+              type="button"
+              className={styles.pencil}
+              aria-label="Edit workout FTP"
+              aria-disabled={saving || undefined}
+              onClick={() => show({ sheet: "workoutFtp" })}
+            >
+              <span className={styles.pencilBox}>
+                <PencilIcon size={15} />
+              </span>
+            </button>
+          </>
         )}
       </div>
 
@@ -295,7 +317,7 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
         <SaveChangesSheet
           original={original.name}
           onUpdate={async (name) => {
-            await saveWorkout({ ...original, name, blocks });
+            await saveWorkout(withFtp({ ...original, name, blocks }, draft.ftp));
             void emptyAfterSave();
             onOpenWorkout(original.id);
           }}
@@ -342,6 +364,15 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
             ftpSaved.current = false;
             setOpen(next === null ? null : { sheet: "add", at: next });
           }}
+        />
+      ) : null}
+
+      {open?.sheet === "workoutFtp" && profileFtp !== null ? (
+        <WorkoutFtpSheet
+          profileFtp={profileFtp}
+          own={draft.ftp}
+          onApply={saveWorkoutFtp}
+          onClose={() => setOpen(null)}
         />
       ) : null}
 
