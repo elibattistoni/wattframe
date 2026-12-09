@@ -3,6 +3,7 @@ import { Capacitor, type PluginListenerHandle } from "@capacitor/core";
 import { createContext, use, useCallback, useRef, useState } from "react";
 import { infoWithName } from "../domain/rideDetail";
 import { rideName, summarizeRide, type RideSummary } from "../domain/rideSummary";
+import { plannedWorkoutId } from "../features/ride/planStart";
 import { engine, type RecordedRide, type WattFrameEnginePlugin } from "../platform/engine";
 import type { FileStore } from "../storage/fileStore";
 import {
@@ -277,7 +278,8 @@ function usableRows(rows: RecordedRide["rows"]): boolean {
 function summed(ride: RecordedRide, fallbackFtp: number): RideSummary | null {
   if (typeof ride.rows !== "object" || ride.rows === null || !usableRows(ride.rows)) return null;
   try {
-    const summary = summarizeRide(ride, fallbackFtp);
+    const workoutId = ride.mode === "plan" ? plannedWorkoutId(ride.info) : null;
+    const summary = summarizeRide(ride, fallbackFtp, workoutId);
     return isSummary(summary) ? summary : null;
   } catch {
     return null;
