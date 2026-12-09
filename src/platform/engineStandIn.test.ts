@@ -464,6 +464,18 @@ test("a completed ride's info is replaced, and only that record changes", async 
   expect(await standIn.setRideInfo({ id: "20200101-000000", info })).toEqual({ done: false });
 });
 
+test("a new ride never takes the id of a stored record that cannot be read", async () => {
+  const damaged = { id: "20261209-073005", rows: {} };
+  localStorage.setItem(STORE_KEY, JSON.stringify([damaged]));
+  const { state } = await standIn.startRide({ mode: "free", target: { watts: 150 } });
+  expect(state.rideId).toBe("20261209-073005-2");
+  vi.advanceTimersByTime(3_000);
+  await standIn.end();
+  // Deleting the new ride leaves the damaged record alone.
+  expect(await standIn.deleteRide({ id: "20261209-073005-2" })).toEqual({ done: true });
+  expect(JSON.parse(localStorage.getItem(STORE_KEY) ?? "[]")).toEqual([damaged]);
+});
+
 test("the ride being recorded is neither renamed nor deleted", async () => {
   const { state } = await standIn.startRide({ mode: "free", target: { watts: 150 } });
   const id = state.rideId ?? "";

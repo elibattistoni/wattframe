@@ -616,9 +616,18 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
     return [...loadRides(), ...this.unsaved];
   }
 
-  /** [base], or with `-2`, `-3`... if a kept ride has it: two rides started in one second. */
+  /**
+   * [base], or with `-2`, `-3`... if a kept ride has it: two rides started in one second. A
+   * stored record that cannot be read keeps its id too, as a folder keeps its name: Delete
+   * removes by id, and must never take a new ride with a damaged one.
+   */
   private freeId(base: string): string {
-    const taken = new Set(this.recorded().map((ride) => ride.id));
+    const taken = new Set<unknown>([
+      ...loadStored().map((record) =>
+        typeof record === "object" && record !== null && "id" in record ? record.id : null,
+      ),
+      ...this.unsaved.map((ride) => ride.id),
+    ]);
     let id = base;
     for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
     return id;
