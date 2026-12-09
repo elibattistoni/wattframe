@@ -2,8 +2,8 @@
 
 .edge {
   position: fixed;
-  /* The app's area only: not behind Android's status bar or navigation bar. */
-  inset: var(--inset-top) 0 var(--inset-bottom);
+  /* The app's area only: not behind Android's bars or a camera cutout at the side. */
+  inset: var(--inset-top) var(--inset-right) var(--inset-bottom) var(--inset-left);
   z-index: 5;
   pointer-events: none;
   opacity: 0;
