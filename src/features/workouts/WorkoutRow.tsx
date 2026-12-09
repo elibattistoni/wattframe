@@ -50,16 +50,35 @@ interface WorkoutRowProps {
   dates: readonly string[];
   /** Marks a workout that was just saved. */
   isNew?: boolean;
+  /** Opens the workout's own view. Without it the row is not a button. */
+  onOpen?: () => void;
+  /** Marks the row, so the focus can come back to it: `[data-focus="…"]`. */
+  focusId?: string;
 }
 
 /**
  * A workout in a list: its shape, name, category, duration and dates. It knows nothing
  * about where the workout comes from, so the Planned and the Completed list share it.
  */
-export function WorkoutRow({ name, category, duration, shape, dates, isNew }: WorkoutRowProps) {
+export function WorkoutRow({
+  name,
+  category,
+  duration,
+  shape,
+  dates,
+  isNew,
+  onOpen,
+  focusId,
+}: WorkoutRowProps) {
+  const Row = onOpen ? "button" : "div";
   const categoryName = ZONES.find((zone) => zone.id === category)?.name;
   return (
-    <div className={styles.row} data-new={isNew || undefined}>
+    <Row
+      className={styles.row}
+      data-new={isNew || undefined}
+      data-focus={focusId}
+      {...(onOpen ? { type: "button" as const, onClick: onOpen } : {})}
+    >
       <svg
         className={styles.thumb}
         viewBox={`0 0 ${THUMB.width} ${THUMB.height}`}
@@ -96,6 +115,6 @@ export function WorkoutRow({ name, category, duration, shape, dates, isNew }: Wo
           <span key={date}>{date}</span>
         ))}
       </span>
-    </div>
+    </Row>
   );
 }

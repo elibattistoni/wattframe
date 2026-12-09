@@ -356,3 +356,29 @@ test("a text that is cut short without an error is not put in the file's place",
 
   expect(await store.read("ftp", isNumber)).toBe("205");
 });
+
+test("remove takes the file and a temporary copy, and a later read finds nothing", async () => {
+  const disk = memoryDisk({ ftp: "205", "ftp.tmp": "210", other: "1" });
+  const store = fileStoreOn(disk);
+
+  await store.remove("ftp");
+
+  expect([...disk.files.keys()]).toEqual(["other"]);
+  expect(await store.read("ftp", isNumber)).toBeNull();
+  // Nothing to remove is not an error.
+  await store.remove("ftp");
+});
+
+test("if removing the file fails, its temporary copy is already gone and cannot come back", async () => {
+  const disk = memoryDisk({ ftp: "205", "ftp.tmp": "210" });
+  const store = fileStoreOn(disk);
+  const remove = disk.remove;
+  disk.remove = (name) => (name === "ftp" ? failing() : remove(name));
+
+  await expect(store.remove("ftp")).rejects.toThrow(failure);
+
+  expect([...disk.files.keys()]).toEqual(["ftp"]);
+  disk.remove = remove;
+  await store.remove("ftp");
+  expect(disk.files.size).toBe(0);
+});

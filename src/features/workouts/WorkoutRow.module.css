@@ -6,6 +6,28 @@
   border-bottom: 1px solid var(--color-border);
 }
 
+/* As a button the row looks the same, across the full width. */
+button.row {
+  width: 100%;
+  margin: 0;
+  border-width: 0 0 1px;
+  border-color: var(--color-border);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+button.row:active {
+  background: var(--color-selected);
+}
+
+button.row:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+
 .row[data-new] {
   background: var(--color-selected-card);
 }

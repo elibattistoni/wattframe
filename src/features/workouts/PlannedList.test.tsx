@@ -6,7 +6,7 @@ import { formatDay } from "../../domain/dates";
 import type { Block } from "../../domain/workout";
 import { loadDraft } from "../../storage/draftFile";
 import { memoryFileStore } from "../../storage/fileStore";
-import { loadWorkouts, saveNewWorkout, type Workout } from "../../storage/workoutFiles";
+import { loadWorkouts, saveWorkout, type Workout } from "../../storage/workoutFiles";
 
 const steady = (watts: number, seconds: number): Block => ({
   type: "steady",
@@ -93,7 +93,7 @@ async function openWithOneSaved() {
     blocks: [steady(100, 600)],
     tags: [],
   };
-  await saveNewWorkout(store, first, []);
+  await saveWorkout(store, first, []);
   openApp({ store, blocks: endurance, workouts: [first] });
   goTo("Builder");
   fireEvent.click(button("Save workout"));

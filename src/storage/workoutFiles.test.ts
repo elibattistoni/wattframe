@@ -1,7 +1,13 @@
 import { expect, test } from "vitest";
 import type { Block } from "../domain/workout";
 import { memoryFileStore } from "./fileStore";
-import { loadWorkouts, newWorkoutId, saveNewWorkout, type Workout } from "./workoutFiles";
+import {
+  deleteWorkout,
+  loadWorkouts,
+  newWorkoutId,
+  saveWorkout,
+  type Workout,
+} from "./workoutFiles";
 
 const blocks: Block[] = [
   { type: "steady", power: 100 / 205, seconds: 600 },
@@ -25,7 +31,7 @@ test("without files there are no workouts", async () => {
 test("a saved workout has a file of its own and a line in the index, and is read back", async () => {
   const store = memoryFileStore();
   const first = workout(A, "60′ Endurance");
-  await saveNewWorkout(store, first, []);
+  await saveWorkout(store, first, []);
 
   expect([...store.files.keys()].sort()).toEqual([fileOf(A), "workouts.json"]);
   expect(JSON.parse(store.files.get("workouts.json") ?? "")).toEqual({ version: 1, ids: [A] });
@@ -37,8 +43,8 @@ test("workouts are read in the order they were saved", async () => {
   const store = memoryFileStore();
   const first = workout(A, "First");
   const second = workout(B, "Second", "2026-12-06T10:00:00.000Z");
-  await saveNewWorkout(store, first, []);
-  await saveNewWorkout(store, second, [first]);
+  await saveWorkout(store, first, []);
+  await saveWorkout(store, second, [first]);
 
   expect(await loadWorkouts(store)).toEqual([first, second]);
 });
@@ -48,7 +54,7 @@ test("a new id is one the files accept, and no two are the same", async () => {
   expect(new Set(ids).size).toBe(20);
 
   const store = memoryFileStore();
-  await saveNewWorkout(store, workout(ids[0] ?? "", "Named"), []);
+  await saveWorkout(store, workout(ids[0] ?? "", "Named"), []);
   expect(await loadWorkouts(store)).toHaveLength(1);
 });
 
@@ -56,8 +62,8 @@ test("a workout whose file is gone or cannot be used is left out; the others are
   const store = memoryFileStore();
   const first = workout(A, "First");
   const second = workout(B, "Second");
-  await saveNewWorkout(store, first, []);
-  await saveNewWorkout(store, second, [first]);
+  await saveWorkout(store, first, []);
+  await saveWorkout(store, second, [first]);
 
   store.files.set(fileOf(A), "{ not json");
   expect(await loadWorkouts(store)).toEqual([second]);
@@ -73,12 +79,12 @@ test("a workout whose file is gone or cannot be used is left out; the others are
 test("the next save drops a workout that could not be read from the index", async () => {
   const store = memoryFileStore();
   const first = workout(A, "First");
-  await saveNewWorkout(store, first, []);
+  await saveWorkout(store, first, []);
   store.files.set(fileOf(A), "{ not json");
   const known = await loadWorkouts(store);
 
   const second = workout(B, "Second");
-  await saveNewWorkout(store, second, known);
+  await saveWorkout(store, second, known);
 
   expect(JSON.parse(store.files.get("workouts.json") ?? "")).toEqual({ version: 1, ids: [B] });
   expect(await loadWorkouts(store)).toEqual([second]);
@@ -110,7 +116,7 @@ test("an index whose lines are all bad gives way to a whole index a write left b
   const known = await loadWorkouts(store);
   expect(known).toEqual([first]);
 
-  await saveNewWorkout(store, workout(B, "Second"), known);
+  await saveWorkout(store, workout(B, "Second"), known);
   expect(JSON.parse(store.files.get("workouts.json") ?? "")).toEqual({ version: 1, ids: [A, B] });
 });
 
@@ -137,7 +143,7 @@ test("a bad or repeated line in the index is skipped; the other workouts stay, a
   expect([...store.files.keys()].some((name) => name.includes("unreadable"))).toBe(false);
 
   const third = workout(C, "Third");
-  await saveNewWorkout(store, third, known);
+  await saveWorkout(store, third, known);
   expect(JSON.parse(store.files.get("workouts.json") ?? "")).toEqual({
     version: 1,
     ids: [A, B, C],
@@ -196,7 +202,7 @@ test("a workout that could not be read back is refused, and nothing is written",
     { ...workout(A, "Named"), blocks: [] },
     { ...workout(A, "Named"), blocks: [{ type: "steady", power: 1.6, seconds: 600 } as Block] },
   ]) {
-    await expect(saveNewWorkout(store, bad, [])).rejects.toThrow();
+    await expect(saveWorkout(store, bad, [])).rejects.toThrow();
   }
   expect(store.files.size).toBe(0);
 });
@@ -204,26 +210,26 @@ test("a workout that could not be read back is refused, and nothing is written",
 test("if the index cannot be written the workout is not listed, and saving again with the same id lists it once", async () => {
   const store = memoryFileStore();
   const first = workout(A, "First");
-  await saveNewWorkout(store, first, []);
+  await saveWorkout(store, first, []);
 
   const second = workout(B, "Second");
   const write = store.write;
   store.write = (name, ...rest) =>
     name === "workouts.json" ? Promise.reject(new Error("disk full")) : write(name, ...rest);
-  await expect(saveNewWorkout(store, second, [first])).rejects.toThrow("disk full");
+  await expect(saveWorkout(store, second, [first])).rejects.toThrow("disk full");
   // Its file is there, but the list on the phone is what it was.
   expect(store.files.has(fileOf(B))).toBe(true);
   expect(await loadWorkouts(store)).toEqual([first]);
 
   store.write = write;
-  await saveNewWorkout(store, second, [first]);
+  await saveWorkout(store, second, [first]);
   expect(JSON.parse(store.files.get("workouts.json") ?? "")).toEqual({ version: 1, ids: [A, B] });
   expect(await loadWorkouts(store)).toEqual([first, second]);
 });
 
 test("if the storage cannot be read, loading fails and does not pretend there are no workouts", async () => {
   const store = memoryFileStore();
-  await saveNewWorkout(store, workout(A, "First"), []);
+  await saveWorkout(store, workout(A, "First"), []);
 
   store.disk.read = () => Promise.reject(new Error("storage is not ready"));
   await expect(loadWorkouts(store)).rejects.toThrow("storage is not ready");
@@ -235,4 +241,73 @@ test("if the storage cannot be read, loading fails and does not pretend there ar
       ? Promise.reject(new Error("storage is not ready"))
       : Promise.resolve(read(name) ?? null);
   await expect(loadWorkouts(store)).rejects.toThrow("storage is not ready");
+});
+
+test("saving a listed workout again replaces its file and keeps its place in the list", async () => {
+  const store = memoryFileStore();
+  const first = workout(A, "First");
+  const second = workout(B, "Second");
+  await saveWorkout(store, first, []);
+  await saveWorkout(store, second, [first]);
+
+  const renamed = { ...first, name: "Renamed", blocks: [blocks[1] as Block] };
+  await saveWorkout(store, renamed, [first, second]);
+
+  expect(await loadWorkouts(store)).toEqual([renamed, second]);
+  expect([...store.files.keys()].filter((name) => name.startsWith("workout-"))).toHaveLength(2);
+});
+
+test("saving a listed workout again writes only its file: an index that cannot be written does not matter", async () => {
+  const store = memoryFileStore();
+  const first = workout(A, "First");
+  const second = workout(B, "Second");
+  await saveWorkout(store, first, []);
+  await saveWorkout(store, second, [first]);
+
+  const write = store.write;
+  store.write = (name, ...rest) =>
+    name === "workouts.json" ? Promise.reject(new Error("disk full")) : write(name, ...rest);
+  const renamed = { ...first, name: "Renamed" };
+  await saveWorkout(store, renamed, [first, second]);
+
+  expect(await loadWorkouts(store)).toEqual([renamed, second]);
+});
+
+test("a deleted workout leaves the index first, then its file goes", async () => {
+  const store = memoryFileStore();
+  const first = workout(A, "First");
+  const second = workout(B, "Second");
+  await saveWorkout(store, first, []);
+  await saveWorkout(store, second, [first]);
+
+  await deleteWorkout(store, A, [first, second]);
+
+  expect(await loadWorkouts(store)).toEqual([second]);
+  expect(store.files.has(fileOf(A))).toBe(false);
+});
+
+test("if the index cannot be written, a delete changes nothing", async () => {
+  const store = memoryFileStore();
+  const first = workout(A, "First");
+  await saveWorkout(store, first, []);
+  const write = store.write;
+  store.write = () => Promise.reject(new Error("disk full"));
+
+  await expect(deleteWorkout(store, A, [first])).rejects.toThrow("disk full");
+
+  store.write = write;
+  expect(await loadWorkouts(store)).toEqual([first]);
+});
+
+test("if the file cannot be removed, the workout is deleted all the same", async () => {
+  const store = memoryFileStore();
+  const first = workout(A, "First");
+  await saveWorkout(store, first, []);
+  store.disk.remove = () => Promise.reject(new Error("busy"));
+
+  await deleteWorkout(store, A, [first]);
+
+  expect(await loadWorkouts(store)).toEqual([]);
+  // Left on the phone, but no list names it.
+  expect(store.files.has(fileOf(A))).toBe(true);
 });

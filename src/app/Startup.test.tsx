@@ -46,6 +46,23 @@ test("if the storage cannot be read, the app says so and does not open as for a 
   expect(store.files.get("profile.json")).toBe('{"version":1,"ftp":205}');
 });
 
+test("a failed read of the Ride ready view's last tab does not keep the app closed", async () => {
+  const store = memoryFileStore({
+    "profile.json": '{"version":1,"ftp":205}',
+    "ride.json": '{"version":1,"mode":"plan"}',
+  });
+  const read = store.disk.read;
+  store.disk.read = (name) =>
+    name.startsWith("ride.json") ? Promise.reject(new Error("the disk failed")) : read(name);
+  render(<Startup store={store} />);
+
+  await settle();
+
+  expect(problem()).toBeNull();
+  expect(mainNav()).toBeTruthy();
+  expect(store.files.get("ride.json")).toBe('{"version":1,"mode":"plan"}');
+});
+
 test("a read that never ends says so after 5 seconds, with no button that could do nothing", async () => {
   const store = memoryFileStore();
   let reads = 0;

@@ -1,0 +1,75 @@
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.choices {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* The whole card chooses: a 44 px target and more. */
+.choice {
+  min-height: var(--touch-min);
+  padding: 14px;
+  /* The radio beside the title, the detail under the title. */
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  column-gap: var(--space-3);
+  align-items: center;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 14px;
+  cursor: pointer;
+}
+
+.choice:has(:checked) {
+  /* 0.5 px of padding less, so the content does not move with the thicker border. */
+  padding: 13.5px;
+  border: 1.5px solid var(--color-text);
+  background: var(--color-selected-card);
+}
+
+.choice:has(:focus-visible) {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.radio {
+  grid-row: span 2;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--color-primary);
+}
+
+.radio:focus-visible {
+  outline: none;
+}
+
+.title {
+  align-self: end;
+  font: var(--text-body);
+  font-weight: 600;
+}
+
+.detail {
+  grid-column: 2;
+  align-self: start;
+  margin-top: 2px;
+  font: var(--text-detail);
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.problem {
+  font: var(--text-detail);
+  color: var(--color-danger-text);
+}
+
+.buttons {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: 10px;
+}

@@ -8,12 +8,25 @@ interface OptionRowProps {
   detail: string;
   onClick: () => void;
   disabled?: boolean;
+  /**
+   * Cannot be used for a moment (something is being written): it keeps its look and the
+   * focus, and a screen reader hears that it cannot be used. The caller ignores the tap.
+   */
+  held?: boolean;
   /** For an option that removes something. */
   danger?: boolean;
 }
 
 /** One choice in a sheet of actions: an icon, what it does, and a line that says more. */
-export function OptionRow({ icon, title, detail, onClick, disabled, danger }: OptionRowProps) {
+export function OptionRow({
+  icon,
+  title,
+  detail,
+  onClick,
+  disabled,
+  held,
+  danger,
+}: OptionRowProps) {
   return (
     <button
       type="button"
@@ -21,6 +34,7 @@ export function OptionRow({ icon, title, detail, onClick, disabled, danger }: Op
       data-danger={danger ? "" : undefined}
       onClick={onClick}
       disabled={disabled}
+      aria-disabled={held || undefined}
     >
       <span className={styles.icon}>{icon}</span>
       <span>

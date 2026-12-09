@@ -60,9 +60,7 @@ test("the bottom bar switches between the four destinations", async ({ page }) =
   );
 
   await nav.getByRole("button", { name: "Ride" }).tap();
-  await expect(
-    page.getByRole("heading", { name: "Riding arrives in the next version" }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Free ride" })).toBeVisible();
 
   await nav.getByRole("button", { name: "Profile" }).tap();
   await expect(nav.getByRole("button", { name: "Profile" })).toHaveAttribute(

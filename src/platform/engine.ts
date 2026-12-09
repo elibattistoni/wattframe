@@ -221,8 +221,16 @@ export interface WattFrameEnginePlugin {
   ): Promise<PluginListenerHandle>;
 }
 
+/**
+ * The stand-in, made once. Capacitor calls the `web` factory for every call that arrives
+ * before the first one has loaded it: without this, the first listener and the first read
+ * (`followEngine` makes both at once) would each get a stand-in of their own, and a ride
+ * started on one would never reach the listener on the other.
+ */
+let standIn: Promise<WattFrameEnginePlugin> | null = null;
+
 export const engine = registerPlugin<WattFrameEnginePlugin>("WattFrameEngine", {
-  web: () => import("./engineStandIn").then((module) => new module.EngineStandIn()),
+  web: () => (standIn ??= import("./engineStandIn").then((module) => new module.EngineStandIn())),
 });
 
 /**
@@ -231,6 +239,21 @@ export const engine = registerPlugin<WattFrameEnginePlugin>("WattFrameEngine", {
  * the function that stops it.
  */
 export function followEngine(onState: (state: EngineState) => void): () => void {
+  return engineFollower(onState).stop;
+}
+
+export interface EngineFollower {
+  /** Stops following: no state is passed on after it. */
+  stop: () => void;
+  /**
+   * Reads the state again, in the same order as everything else: after a command, so the
+   * view shows what the command did without waiting for an update the engine may not send.
+   */
+  read: () => void;
+}
+
+/** `followEngine`, with a way to read the state again. */
+export function engineFollower(onState: (state: EngineState) => void): EngineFollower {
   let following = true;
   // Every read and every update gets a number, in the order they began. A state is passed on
   // only if nothing that began after it has been passed on: an older state never replaces a
@@ -263,8 +286,13 @@ export function followEngine(onState: (state: EngineState) => void): () => void 
   }
   read();
 
-  return () => {
-    following = false;
-    for (const handle of handles) void handle.then((h) => h.remove());
+  return {
+    stop: () => {
+      following = false;
+      for (const handle of handles) void handle.then((h) => h.remove());
+    },
+    read: () => {
+      if (following) read();
+    },
   };
 }
