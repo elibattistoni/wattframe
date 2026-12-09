@@ -956,18 +956,23 @@ while one exists.
     design the tiles scroll under them, so Start is always in reach.
 - **Planned workout tab** (`PlannedPanel.tsx`, board 1 of "Ride v1" in modes planned and
   none): the chosen workout (`rideWorkout`) with its name, category, duration and FTP,
-  "Pick another" and the graph of the Planned workout view (`ProfileGraph`). With none
+  "Pick another" and the graph of the Planned workout view (`ProfileGraph`). The FTP is the
+  workout's own when it has one, else the Profile's (`workoutFtp`). A workout chosen from
+  the recent list moves the focus to its name, since the list it was in is gone. With none
   chosen (or no FTP, since the watts come from it): "Choose a workout" with the three most
   recent planned workouts, newest first as the Planned list opens, and "All planned
   workouts"; Start is disabled and the hint says "Choose a workout to start." The design
   shows when each was last done; a recorded ride does not say which planned workout it
   was, so the rows say when it was created, as the Planned list does. Without any planned
-  workout the tab offers "Open the Builder" (not on the design). Until slice 12, Start
+  workout the tab offers "Open the Builder"; with workouts but no FTP (a profile file that
+  could not be read), "Set your FTP" (neither is on the design). Until slice 12, Start
   workout only shows "Riding a planned workout comes in the next version".
 - **Starting:** the start goes through `EngineProvider.startRide`, which holds it while its
   answer is on its way: a second tap, even from a Ride view left and opened again, gets the
   same answer instead of sending a second start. Both tab panels stay mounted (the other one
-  hidden), so the chosen tile survives a look at the other tab.
+  hidden), so the chosen tile survives a look at the other tab. The tile is held in
+  `RideSettingsContext` (not written to the phone), so it also survives Pick mode, which
+  closes the Ride ready view.
   `started` and `already_riding` read the state again; the view then shows the ride.
   `not_in_front`, `trainer_not_ready`, `invalid_setup` and a refused call (`RECORDING_FAILED`
   or any other code) say so above Start and start nothing. Start waits while the engine says
