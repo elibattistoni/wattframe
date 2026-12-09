@@ -33,7 +33,9 @@ export type NavAction =
   | { type: "openWorkout"; id: string }
   | { type: "closeWorkout" }
   | { type: "workoutDeleted" }
-  | { type: "startWorkout"; id: string };
+  | { type: "startWorkout"; id: string }
+  /** Android's system back, when it does not leave the app (see `systemBack`). */
+  | { type: "back" };
 
 export const initialNavState: NavState = {
   destination: "workouts",
@@ -94,6 +96,10 @@ export function navReducer(state: NavState, action: NavAction): NavState {
         focusWorkout: null,
         rideWorkout: action.id,
       };
+    case "back": {
+      const next = systemBack(state);
+      return next === "leave" ? state : next;
+    }
   }
 }
 

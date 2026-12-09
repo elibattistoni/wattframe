@@ -112,3 +112,11 @@ describe("systemBack", () => {
     expect(systemBack(at({ openWorkout: "w1" }))).toEqual(at({ focusWorkout: "w1" }));
   });
 });
+
+test("the back action does what system back says, and nothing where back leaves the app", () => {
+  const open = navReducer(initialNavState, { type: "openWorkout", id: "w1" });
+  expect(navReducer(open, { type: "back" })).toEqual(systemBack(open));
+  const builder = navReducer(initialNavState, { type: "go", destination: "builder" });
+  expect(navReducer(builder, { type: "back" })).toEqual(systemBack(builder));
+  expect(navReducer(initialNavState, { type: "back" })).toBe(initialNavState);
+});
