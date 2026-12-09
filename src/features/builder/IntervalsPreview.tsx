@@ -72,7 +72,7 @@ export function IntervalsPreview({
                 data-zone={zoneOfWatts(part.watts, ftp).id}
                 x={x}
                 y={y}
-                width={Math.max(part.seconds * scale - gap, 0.5)}
+                width={part.seconds * scale - gap}
                 height={PREVIEW.base - y}
                 rx={Math.min(2, (part.seconds * scale) / 4)}
               />

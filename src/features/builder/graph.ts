@@ -104,7 +104,9 @@ export function boxOfBlock(
 /**
  * Every work and every recovery of an intervals block between two x. Each bar is as wide
  * as its time, less one unit so that two bars do not run together; when the bars are
- * thinner than 3 units there is no room for that, and they touch.
+ * thinner than 3 units there is no room for that, and they touch, spread over one unit
+ * less than the block's time: the last bar then ends where the block's box does, as with
+ * the unit-apart bars, and no bar is wider than its time.
  */
 function partBoxes(
   block: IntervalsBlock,
@@ -113,9 +115,11 @@ function partBoxes(
   base: number,
   min: number,
 ): PartBox[] {
-  const scale = (end - x) / blockSeconds(block);
-  const narrowest = Math.min(block.work.seconds, block.recovery.seconds) * scale;
+  const span = end - x;
+  const narrowest =
+    (Math.min(block.work.seconds, block.recovery.seconds) * span) / blockSeconds(block);
   const gap = narrowest >= 3 ? 1 : 0;
+  const scale = (gap === 1 ? span : Math.max(span - 1, span / 2)) / blockSeconds(block);
   const parts: PartBox[] = [];
   let at = x;
   for (let round = 0; round < block.repeats; round++) {
@@ -123,7 +127,7 @@ function partBoxes(
       const { power, seconds } = block[part];
       const wide = seconds * scale;
       const y = Math.min(yOfPower(power), base - min);
-      parts.push({ part, x: at, y, width: Math.max(0.5, wide - gap), height: base - y });
+      parts.push({ part, x: at, y, width: wide - gap, height: base - y });
       at += wide;
     }
   }

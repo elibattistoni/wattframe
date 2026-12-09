@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { newIntervals, powerOf, type IntervalsBlock } from "../../domain/workout";
+import { IntervalsPreview } from "./IntervalsPreview";
 import { IntervalsSheet } from "./IntervalsSheet";
 
 const FTP = 205;
@@ -167,4 +168,30 @@ test("if the block cannot be saved the sheet stays open and says so", async () =
     "The block could not be saved. Try again.",
   );
   expect(onClose).not.toHaveBeenCalled();
+});
+
+test("the preview's bars never overlap and the last one ends inside the drawing", () => {
+  // 50 × (3:15 + 0:15): a recovery is under half a unit wide.
+  const { container } = render(
+    <IntervalsPreview
+      workWatts={225}
+      workSeconds={195}
+      recoveryWatts={103}
+      recoverySeconds={15}
+      repeats={50}
+      ftp={205}
+    />,
+  );
+  const bars = [...container.querySelectorAll("rect")].map((rect) => ({
+    x: Number(rect.getAttribute("x")),
+    width: Number(rect.getAttribute("width")),
+  }));
+  expect(bars).toHaveLength(100);
+  for (const [i, bar] of bars.entries()) {
+    expect(bar.width).toBeGreaterThan(0);
+    const next = bars[i + 1];
+    if (next) expect(bar.x + bar.width).toBeLessThanOrEqual(next.x + 1e-9);
+  }
+  const width = Number(container.querySelector("svg")?.getAttribute("viewBox")?.split(" ")[2]);
+  expect((bars.at(-1)?.x ?? 0) + (bars.at(-1)?.width ?? 0)).toBeLessThanOrEqual(width + 1e-9);
 });
