@@ -4,7 +4,11 @@
   position: relative;
   height: 68px;
   margin: 0 calc(-1 * var(--gutter));
-  overflow: hidden;
+  /*
+   * clip, not hidden: a hidden overflow can still be scrolled, and the browser scrolls it to
+   * show a tile that takes the focus, which would move the row off its centre.
+   */
+  overflow: clip;
   /* A vertical swipe still scrolls the view; a horizontal one moves the row. */
   touch-action: pan-y;
   /* A mask uses only the alpha: any opaque colour does. */
