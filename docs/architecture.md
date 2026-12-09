@@ -572,7 +572,10 @@ an id twice or more than four is cleaned, not refused, so the tab chosen survive
 
 **Ride summaries** (`src/storage/rideSummaries.ts`): `ride-summaries.json` holds
 `{ version, rides }`, what the Completed list shows of each ride (name, start, category,
-time ridden, thumbnail, whether something of it could not be read). It is only a copy, so
+time ridden, thumbnail, whether something of it could not be read), and the planned
+workout it was ridden from (`workoutId`, from `info`; null for a free ride and for a
+planned ride recorded before rides kept the id), which the Planned side counts (see
+"Done on the Planned side"). It is only a copy, so
 that the list does not read every recording whole each time it opens (an hour is 3,600
 rows): a summary is worked out from `readRide` once, for a ride that has none, and the file
 is written again without the rides that are gone. A kept summary is used only if its start
@@ -581,7 +584,9 @@ can come back, in a later run of the app, when a ride is deleted and another sta
 same second. A ride whose
 recording holds values the engine never writes (a power that is not a number, columns of
 different lengths, a date no JavaScript date can hold) is left out of the list, alone. A summary that cannot be used, a file of
-another version (raise `SUMMARY_VERSION` when the rule or the thumbnail changes) or a read or
+another version (raise `SUMMARY_VERSION` when the rule, the thumbnail or what a summary
+holds changes; version 2 added `workoutId`, so every ride is read whole once after the
+update) or a read or
 write that fails costs only time. A ride recorded without an FTP follows the rider's FTP,
 so its summary is never kept.
 
@@ -918,13 +923,15 @@ lives above the views so it is still there after a change of tab.
 `src/features/workouts/`. The Planned tab lists the saved workouts (`WorkoutsContext.tsx`
 holds them above the views, written first and shown after, like the profile and the draft).
 
-- **Order:** newest first, by the instant the workout was saved. The design orders the tab
-  by latest activity (last done, else created); a recorded ride does not yet say which
-  planned workout it was, so "done" cannot count. The Sort sheet's note says so.
+- **Order:** newest first by latest activity, as the design orders the tab: the start of
+  the workout's last completed ride, else the instant it was saved (`byLatestActivity` in
+  `src/domain/plannedDone.ts`). Until the rides are read, by the instant it was saved. The
+  Sort sheet's note says so.
 - **Chips and Sort:** see "Filter chips and Sort sheet" below.
 - **A row** (`WorkoutRow.tsx`) shows the workout's shape, its name, its category with a dot
   in the category's colour, its duration in whole minutes and "Created 5 Dec" (with the
-  year when it is not the current one). The row takes plain values and knows nothing about
+  year when it is not the current one). A workout that was ridden shows "✓ Done 4 Dec" in
+  green first (the `done` prop), with "Created …" smaller below it. The row takes plain values and knows nothing about
   planned workouts, so the Completed list can use it for rides. Two optional props make it
   a button: `onOpen` (the row opens something) and `focusId` (a `data-focus` mark, so the
   focus can come back to the row).
@@ -978,7 +985,8 @@ the Workouts view have them, above the rows, as the design draws them.
 the screen: the top bar shows "‹ Workouts" and there is no bottom bar.
 
 - **What it shows:** the name with "⋯", the category, the duration and the FTP its watts
-  are at (its own FTP, or the Profile's if it follows it), "Created 5 Dec", the
+  are at (its own FTP, or the Profile's if it follows it), "Created 5 Dec" and, once it
+  was ridden, "✓ Done 2× · last 4 Dec" in green, the
   graph, the time in each zone, and the blocks. "Start workout" stays at the bottom while
   the view scrolls under it.
 - **The graph** (`ProfileGraph.tsx`, geometry in `profileGeometry.ts`) is the Builder's
@@ -993,9 +1001,24 @@ the screen: the top bar shows "‹ Workouts" and there is no bottom bar.
 - **Time in zones** includes the warm-up and the cool-down, split over the zones they pass
   through.
 - **"⋯"** opens the Workout actions: Edit and Duplicate (see Builder), Rename (the Rename
-  sheet, a save with the same id) and Delete (asks first, then the list).
-- **What it does not say yet:** the design's lines about completed rides of a workout
-  ("Done 2×", "Completed rides of it are kept") wait for recorded rides (R0.2).
+  sheet, a save with the same id) and Delete (asks first, then the list). When the workout
+  was ridden, the Delete sheet adds "Your 2 completed rides of this workout stay in
+  Completed." (the rides keep their own copy of the workout, see "Completed workout view").
+
+## Done on the Planned side
+
+`src/domain/plannedDone.ts`. How often each planned workout was ridden, and when last:
+`doneByWorkout` counts the completed rides' summaries by their `workoutId`, with the latest
+start; `useDoneByWorkout` (`CompletedRidesContext.tsx`) gives the count to the Planned list,
+the Planned workout view and the Ride ready view's recent workouts, null until the rides
+are read. The count comes from the kept summaries, so no ride is read whole for it.
+
+- **What counts:** a planned ride that kept its workout's id (`planStart.ts`). Ride again of
+  a planned ride keeps the id, and so does an edit of the workout: both count for it.
+- **What does not:** free rides, and planned rides recorded before R0.2 slice 14, which
+  kept no id (decision of 9 Dec 2026 on the slice 14 task).
+- **Following:** the Ride ready view and the Planned workout view read the rides as they
+  open and whenever a ride ends (`follow`); the Workouts view already does.
 
 ## Completed workouts list
 
@@ -1143,10 +1166,9 @@ while one exists.
   the recent list moves the focus to its name, since the list it was in is gone. With none
   chosen (or no FTP, since the watts come from it): "Choose a workout" with the three most
   recent planned workouts, newest first as the Planned list opens, and "All planned
-  workouts"; Start is disabled and the hint says "Choose a workout to start." The design
-  shows when each was last done; rides recorded before R0.2 slice 14 do not say which
-  planned workout they were, so for now the rows say when it was created, as the Planned
-  list does (showing "Done" from the rides that do is a follow-up task). Without any planned
+  workouts"; Start is disabled and the hint says "Choose a workout to start." Each row says
+  "Done 4 Dec" or "Never done", as the design does ("Created …" until the rides are read;
+  the design's "New" for a workout just saved is not shown). Without any planned
   workout the tab offers "Open the Builder"; with workouts but no FTP (a profile file that
   could not be read), "Set your FTP" (neither is on the design). Start workout starts the
   ride (`planStart.ts`): the engine gets `expand(blocks, workoutFtp(...))`, the FTP, and
