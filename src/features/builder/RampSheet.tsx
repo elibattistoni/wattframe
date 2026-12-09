@@ -11,6 +11,8 @@ import {
   percentOfFtp,
   POWER_MAX,
   powerOf,
+  stepDown,
+  stepUp,
   rampName,
   zoneOfWatts,
   wattsOf,
@@ -167,11 +169,11 @@ export function RampSheet({
               onChange={setSeconds}
               down={{
                 label: `Decrease duration by ${DURATION_STEP} seconds`,
-                value: seconds > DURATION_MIN ? seconds - DURATION_STEP : null,
+                value: seconds > DURATION_MIN ? stepDown(seconds, DURATION_STEP) : null,
               }}
               up={{
                 label: `Increase duration by ${DURATION_STEP} seconds`,
-                value: seconds < DURATION_MAX ? seconds + DURATION_STEP : null,
+                value: seconds < DURATION_MAX ? stepUp(seconds, DURATION_STEP) : null,
               }}
               inputMode="decimal"
               disabled={saving}

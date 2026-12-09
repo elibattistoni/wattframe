@@ -3,6 +3,9 @@ import { join } from "node:path";
 import { expect, test } from "vitest";
 import {
   sameBlocks,
+  stepCount,
+  stepDown,
+  stepUp,
   samePlan,
   withFtp,
   clampDuration,
@@ -135,7 +138,8 @@ test.each([
   ["a power above the limit", { type: "steady", power: 1.51, seconds: 600 }],
   ["a negative power", { type: "steady", power: -0.1, seconds: 600 }],
   ["a power that is not a number", { type: "steady", power: Number.NaN, seconds: 600 }],
-  ["a duration off the steps", { type: "steady", power: 0.5, seconds: 45 }],
+  ["a duration in part of a second", { type: "steady", power: 0.5, seconds: 45.5 }],
+  ["a duration that is too short", { type: "steady", power: 0.5, seconds: 29 }],
   ["no duration", { type: "steady", power: 0.5, seconds: 0 }],
   ["a duration that is too long", { type: "steady", power: 0.5, seconds: 10830 }],
 ])("a block with %s is not valid", (_what, value) => {
@@ -170,4 +174,31 @@ test("withFtp gives a copy its own FTP, or takes it away", () => {
   expect(following).toEqual({ blocks: [], name: "kept" });
   expect(following).not.toHaveProperty("ftp");
   expect(plan.ftp).toBe(220);
+});
+
+test("a stepper moves an imported duration to the next multiple of its step", () => {
+  // 7:13 goes down to 7:00 and up to 7:30; a duration on a step moves a whole step.
+  expect(stepDown(433, 30)).toBe(420);
+  expect(stepUp(433, 30)).toBe(450);
+  expect(stepDown(420, 30)).toBe(390);
+  expect(stepUp(420, 30)).toBe(450);
+  // Inside intervals: 0:17 goes to 0:15 or 0:30.
+  expect(stepDown(17, 15)).toBe(15);
+  expect(stepUp(17, 15)).toBe(30);
+  // The limits are on the steps, so a step never leaves them: 0:31 down is 0:30.
+  expect(stepDown(31, 30)).toBe(30);
+  expect(stepUp(10790, 30)).toBe(10800);
+});
+
+test("an intervals block gives two steps a round, any other block one", () => {
+  expect(stepCount({ type: "steady", power: 0.5, seconds: 60 })).toBe(1);
+  expect(stepCount({ type: "warm-up", from: 0.4, to: 0.7, seconds: 60 })).toBe(1);
+  expect(
+    stepCount({
+      type: "intervals",
+      work: { power: 1, seconds: 60 },
+      recovery: { power: 0.5, seconds: 60 },
+      repeats: 5,
+    }),
+  ).toBe(10);
 });

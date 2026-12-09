@@ -117,7 +117,9 @@ test("a ramp read from a file is valid only with both powers inside the limits",
   expect(isBlock({ type: "warm-up", from: 0.45, seconds: 600 })).toBe(false);
   expect(isBlock({ type: "cool-down", from: 0.65, to: 1.6, seconds: 600 })).toBe(false);
   expect(isBlock({ type: "cool-down", from: -0.1, to: 0.4, seconds: 600 })).toBe(false);
-  expect(isBlock({ type: "warm-up", from: 0.45, to: 0.75, seconds: 45 })).toBe(false);
+  // Durations are whole seconds: an imported ramp keeps its own, off the Builder's steps.
+  expect(isBlock({ type: "warm-up", from: 0.45, to: 0.75, seconds: 45 })).toBe(true);
+  expect(isBlock({ type: "warm-up", from: 0.45, to: 0.75, seconds: 45.5 })).toBe(false);
   expect(isBlock({ type: "ramp", from: 0.45, to: 0.75, seconds: 600 })).toBe(false);
   // A steady block needs its power, whatever else it has.
   expect(isBlock({ type: "steady", from: 0.45, to: 0.75, seconds: 600 })).toBe(false);

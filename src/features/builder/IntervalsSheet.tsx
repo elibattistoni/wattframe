@@ -13,6 +13,8 @@ import {
   percentOfFtp,
   POWER_MAX,
   powerOf,
+  stepDown,
+  stepUp,
   REPEATS_MAX,
   REPEATS_MIN,
   wattsOf,
@@ -147,11 +149,11 @@ function PartFields({ title, ftp, watts, seconds, onWatts, onSeconds, disabled }
           onChange={onSeconds}
           down={{
             label: `Decrease ${lower} duration by ${INTERVAL_STEP} seconds`,
-            value: seconds > INTERVAL_MIN ? seconds - INTERVAL_STEP : null,
+            value: seconds > INTERVAL_MIN ? stepDown(seconds, INTERVAL_STEP) : null,
           }}
           up={{
             label: `Increase ${lower} duration by ${INTERVAL_STEP} seconds`,
-            value: seconds < INTERVAL_MAX ? seconds + INTERVAL_STEP : null,
+            value: seconds < INTERVAL_MAX ? stepUp(seconds, INTERVAL_STEP) : null,
           }}
           inputMode="decimal"
           disabled={disabled}

@@ -34,7 +34,7 @@ export type RampType = "warm-up" | "cool-down";
 export interface IntervalPart {
   /** The target as a share of the FTP: 1 is the FTP. */
   power: number;
-  /** How long it lasts, in seconds: whole steps of 15 s. */
+  /** How long it lasts, in whole seconds (see `INTERVAL_STEP`). */
   seconds: number;
 }
 
@@ -112,18 +112,52 @@ export interface Step {
 
 /** The highest target, as a share of the FTP. The lowest is 0 W. */
 export const POWER_MAX = 1.5;
-/** Durations are whole steps of 30 s, from 30 s to 3 hours. */
+/**
+ * Durations are whole seconds from 30 s to 3 hours. The steppers and typed durations move in
+ * steps of 30 s; an imported workout keeps its durations to the second.
+ */
 export const DURATION_STEP = 30;
 export const DURATION_MIN = 30;
 export const DURATION_MAX = 3 * 60 * 60;
 export const DURATION_DEFAULT = 10 * 60;
 
-/** Work and recovery are whole steps of 15 s, from 15 s to 60 minutes. */
+/**
+ * Work and recovery are whole seconds from 15 s to 60 minutes. The steppers and typed
+ * durations move in steps of 15 s; an imported workout keeps its durations to the second.
+ */
 export const INTERVAL_STEP = 15;
 export const INTERVAL_MIN = 15;
 export const INTERVAL_MAX = 60 * 60;
 export const REPEATS_MIN = 1;
 export const REPEATS_MAX = 50;
+
+/**
+ * The most a workout may hold. An imported workout is checked against them before it reaches
+ * the Builder: time in zones counts a ramp a second at a time, so a crafted file must not
+ * bring in days of ramps. The engine rides at most 24 hours and 2,000 steps.
+ */
+export const BLOCKS_MAX = 100;
+export const WORKOUT_SECONDS_MAX = 24 * 60 * 60;
+export const STEPS_MAX = 2000;
+
+/** How many steps a block gives when it is expanded: two per round of intervals. */
+export function stepCount(block: Block): number {
+  return isIntervals(block) ? 2 * block.repeats : 1;
+}
+
+/**
+ * One step down from a duration: the multiple of the step below it. A duration on a step
+ * goes one step down; an imported one off the steps goes to the step under it (7:13 → 7:00
+ * with steps of 30 s).
+ */
+export function stepDown(seconds: number, step: number): number {
+  return Math.ceil(seconds / step) * step - step;
+}
+
+/** One step up from a duration: the multiple of the step above it (7:13 → 7:30). */
+export function stepUp(seconds: number, step: number): number {
+  return Math.floor(seconds / step) * step + step;
+}
 
 /**
  * The most rounds that fit: at most `REPEATS_MAX`, and the whole block at most
@@ -440,8 +474,7 @@ function isDuration(value: unknown): value is number {
     typeof value === "number" &&
     Number.isInteger(value) &&
     value >= DURATION_MIN &&
-    value <= DURATION_MAX &&
-    value % DURATION_STEP === 0
+    value <= DURATION_MAX
   );
 }
 
@@ -453,8 +486,7 @@ function isPart(value: unknown): value is IntervalPart {
     typeof seconds === "number" &&
     Number.isInteger(seconds) &&
     seconds >= INTERVAL_MIN &&
-    seconds <= INTERVAL_MAX &&
-    seconds % INTERVAL_STEP === 0
+    seconds <= INTERVAL_MAX
   );
 }
 
