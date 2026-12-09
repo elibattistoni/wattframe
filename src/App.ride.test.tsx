@@ -101,7 +101,8 @@ test("during a ride there is no bottom bar; it comes back when the ride ends", (
 
   engineSays(noRide);
   expect(bottomBar()).not.toBeNull();
-  expect(screen.getByRole("button", { name: "Start free ride" })).toBeTruthy();
+  // The Ride ready view, on the tab it opens on the first time.
+  expect(screen.getByRole("button", { name: "Start workout" })).toBeTruthy();
   stop();
 });
 
@@ -115,7 +116,8 @@ test("a ride found when the app starts brings the Ride view, wherever the app op
 
   // When it ends, the Ride ready view is there, not the view the app opened on.
   engineSays(noRide);
-  expect(screen.getByRole("button", { name: "Start free ride" })).toBeTruthy();
+  // The Ride ready view, on the tab it opens on the first time.
+  expect(screen.getByRole("button", { name: "Start workout" })).toBeTruthy();
   stop();
 });
 

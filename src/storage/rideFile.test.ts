@@ -2,16 +2,16 @@ import { expect, test } from "vitest";
 import { memoryFileStore } from "./fileStore";
 import { loadRideSettings, saveRideSettings } from "./rideFile";
 
-test("without a file the Ride ready view opens on Free ride", async () => {
-  expect(await loadRideSettings(memoryFileStore())).toEqual({ mode: "free" });
+test("without a file the Ride ready view opens on Planned workout", async () => {
+  expect(await loadRideSettings(memoryFileStore())).toEqual({ mode: "plan" });
 });
 
 test("the mode chosen last is read back", async () => {
   const store = memoryFileStore();
-  await saveRideSettings(store, { mode: "plan" });
+  await saveRideSettings(store, { mode: "free" });
 
-  expect(await loadRideSettings(store)).toEqual({ mode: "plan" });
-  expect(JSON.parse(store.files.get("ride.json") ?? "")).toEqual({ version: 1, mode: "plan" });
+  expect(await loadRideSettings(store)).toEqual({ mode: "free" });
+  expect(JSON.parse(store.files.get("ride.json") ?? "")).toEqual({ version: 1, mode: "free" });
 });
 
 test.each([
@@ -22,7 +22,7 @@ test.each([
 ])("a file with %s is set aside and the defaults apply", async (_what, text) => {
   const store = memoryFileStore({ "ride.json": text });
 
-  expect(await loadRideSettings(store)).toEqual({ mode: "free" });
+  expect(await loadRideSettings(store)).toEqual({ mode: "plan" });
   expect(store.files.has("ride.json")).toBe(false);
   expect([...store.files.values()]).toContain(text);
 });
