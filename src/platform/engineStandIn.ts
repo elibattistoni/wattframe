@@ -245,12 +245,16 @@ export function planSteps(value: unknown): StandInStep[] {
     }
     const duration = whole(step.duration, `step ${i} duration`, 1, MAX_SECONDS);
     const watts = whole(step.watts, `step ${i} watts`, 0, MAX_TARGET_W);
+    // A ramp (a warm-up or a cool-down) ends at `toWatts`; a steady step has none.
+    const endW = given(step.toWatts)
+      ? whole(step.toWatts, `step ${i} toWatts`, 0, MAX_TARGET_W)
+      : watts;
     const block = whole(step.block, `step ${i} block`, 0, MAX_BLOCK);
     expectedStart = start + duration;
     if (expectedStart > MAX_SECONDS) {
       throw new BadRequest(`the plan is longer than ${MAX_SECONDS} s`);
     }
-    return { durationMs: duration * 1000, startW: watts, endW: watts, label: String(block) };
+    return { durationMs: duration * 1000, startW: watts, endW, label: String(block) };
   });
 }
 

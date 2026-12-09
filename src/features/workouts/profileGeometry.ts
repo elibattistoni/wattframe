@@ -1,5 +1,5 @@
 import { totalSeconds, type Block } from "../../domain/workout";
-import { GRAPH, yOfPower, type Box } from "../builder/graph";
+import { boxOfBlock, GRAPH, type BlockBox } from "../builder/graph";
 
 /**
  * The graph of a planned workout's view: the Builder's drawing and power scale, but the
@@ -26,15 +26,12 @@ export function profileTicks(total: number): { x: number; minutes: number }[] {
 }
 
 /** Where each block is drawn: as wide as its share of the workout, as tall as its power. */
-export function profileBoxes(blocks: readonly Block[]): Box[] {
+export function profileBoxes(blocks: readonly Block[]): BlockBox[] {
   const total = totalSeconds(blocks);
   let start = 0;
   return blocks.map((block) => {
     const x = xOfSeconds(start, total);
     start += block.seconds;
-    // One unit less than its time, so two blocks of one zone do not run together.
-    const width = Math.max(2, xOfSeconds(start, total) - x - 1);
-    const y = Math.min(yOfPower(block.power), PROFILE.base - 2);
-    return { x, y, width, height: PROFILE.base - y };
+    return boxOfBlock(block, x, xOfSeconds(start, total), PROFILE.base, 2);
   });
 }

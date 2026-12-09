@@ -6,10 +6,13 @@ import { formatDay, formatMinutes } from "../../domain/dates";
 import { timeInZones } from "../../domain/timeInZones";
 import {
   formatDuration,
+  isRamp,
+  rampName,
   sameBlocks,
   totalSeconds,
   wattsOf,
   zoneOfBlock,
+  zonesOfEnds,
 } from "../../domain/workout";
 import { ZONES } from "../../domain/zones";
 import type { Draft } from "../../storage/draftFile";
@@ -17,6 +20,7 @@ import type { Workout } from "../../storage/workoutFiles";
 import { PrimaryButton } from "../../ui/Button";
 import { ConfirmSheet } from "../../ui/ConfirmSheet";
 import { MoreIcon, PlayIcon } from "../../ui/icons";
+import { RampIcon } from "../../ui/RampIcon";
 import { ZoneBadge, ZoneName } from "../../ui/ZoneBadge";
 import { ProfileGraph } from "./ProfileGraph";
 import { RenameSheet } from "./RenameSheet";
@@ -157,9 +161,28 @@ export function PlannedWorkoutView({
         </h2>
         <ol className={styles.blocks}>
           {blocks.map((block, index) => {
+            // Blocks have no identity of their own: the place in the list tells them apart.
+            if (isRamp(block)) {
+              const { start, end } = zonesOfEnds(block, ftp);
+              return (
+                <li key={index} className={styles.block}>
+                  <span className={styles.rampMark}>
+                    <RampIcon
+                      type={block.type}
+                      zones={{ start: start.id, end: end.id }}
+                      size={24}
+                    />
+                  </span>
+                  <span className={styles.rampName}>{rampName(block.type)}</span>
+                  <span className={styles.blockFacts}>
+                    {formatDuration(block.seconds)} · {wattsOf(block.from, ftp)}→
+                    {wattsOf(block.to, ftp)} W
+                  </span>
+                </li>
+              );
+            }
             const zone = zoneOfBlock(block, ftp);
             return (
-              // Blocks have no identity of their own: the place in the list tells them apart.
               <li key={index} className={styles.block}>
                 <ZoneBadge zone={zone} size="small" />
                 <ZoneName zone={zone} />

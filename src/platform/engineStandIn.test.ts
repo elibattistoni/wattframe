@@ -445,3 +445,30 @@ test("rides of one second are listed as the engine lists them: -10 after -9", as
     "20261205-080000",
   ]);
 });
+
+test("a planned warm-up ramps from its start watts to its end watts", async () => {
+  const ramp: StartRequest = {
+    mode: "plan",
+    ftp: 205,
+    steps: [
+      { start: 0, duration: 600, watts: 92, toWatts: 154, block: 0 },
+      { start: 600, duration: 60, watts: 170, block: 1 },
+    ],
+  };
+  expect((await standIn.startRide(ramp)).result).toBe("started");
+  expect((await standIn.getState()).targetW).toBe(92);
+  vi.advanceTimersByTime(300_000);
+  expect((await standIn.getState()).targetW).toBe(123);
+  vi.advanceTimersByTime(300_500);
+  expect(await standIn.getState()).toMatchObject({ stepIndex: 1, targetW: 170 });
+});
+
+test("a plan step whose end is not whole watts in range is refused", async () => {
+  for (const toWatts of [100.5, -1, 2_001, "154"]) {
+    const request = {
+      mode: "plan",
+      steps: [{ start: 0, duration: 600, watts: 92, toWatts, block: 0 }],
+    } as unknown as StartRequest;
+    await expect(standIn.startRide(request)).rejects.toThrow();
+  }
+});

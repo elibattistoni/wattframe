@@ -44,7 +44,7 @@ interface WorkoutRowProps {
   category: Category;
   /** "58 min". */
   duration: string;
-  /** The shape of the workout: one part per block, or per stretch of a ride. */
+  /** The shape of the workout: one part per stretch in a zone, of a block or of a ride. */
   shape: readonly ThumbPart[];
   /** The dates on the right, newest first: "Created 5 Dec". */
   dates: readonly string[];

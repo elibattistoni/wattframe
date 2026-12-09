@@ -6,7 +6,7 @@ import type { Destination, WorkoutsTab } from "../../app/navigation";
 import { categoryOfWorkout, type Category } from "../../domain/category";
 import { formatDay, formatMinutes, formatRideDay } from "../../domain/dates";
 import { viewOf, type ListView, type SortOrder } from "../../domain/listOrder";
-import { totalSeconds, zoneOfBlock } from "../../domain/workout";
+import { totalSeconds, zoneStretches } from "../../domain/workout";
 import { ZONES } from "../../domain/zones";
 import { PrimaryButton, SecondaryButton } from "../../ui/Button";
 import { EmptyState } from "../../ui/EmptyState";
@@ -179,10 +179,8 @@ export function WorkoutsView({
                       name={workout.name}
                       category={workout.category}
                       duration={formatMinutes(totalSeconds(workout.blocks))}
-                      shape={workout.blocks.map((block) => ({
-                        zone: zoneOfBlock(block, ftp).id,
-                        seconds: block.seconds,
-                      }))}
+                      // A ramp is drawn as the zones it passes through, as steps.
+                      shape={workout.blocks.flatMap((block) => zoneStretches(block, ftp))}
                       dates={[`Created ${formatDay(workout.created)}`]}
                       isNew={workout.id === savedWorkout}
                       onOpen={() => onOpenWorkout(workout.id)}

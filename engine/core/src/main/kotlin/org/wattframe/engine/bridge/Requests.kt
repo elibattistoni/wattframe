@@ -25,10 +25,12 @@ class StartRequest(
  * map for an object, a list for an array, a [Number], a [String], a [Boolean] or null. A
  * request is checked whole before anything is done with it.
  *
- * The steps of a planned workout are the interface's `Step { start, duration, watts, block }`
- * (`src/domain/workout.ts`): seconds, whole watts and the index of the block. The engine's
- * [Step] has no start: it is the sum of the durations before, so a step whose `start` is not
- * that sum is refused rather than silently moved.
+ * The steps of a planned workout are the interface's
+ * `Step { start, duration, watts, toWatts?, block }` (`src/domain/workout.ts`): seconds, whole
+ * watts and the index of the block. A step with `toWatts` is a ramp (a warm-up or a
+ * cool-down) from `watts` to `toWatts`; without it the step is steady. The engine's [Step]
+ * has no start: it is the sum of the durations before, so a step whose `start` is not that
+ * sum is refused rather than silently moved.
  */
 object Requests {
 
@@ -112,10 +114,11 @@ object Requests {
             }
             val duration = whole(step["duration"], "step $i duration", 1L..MAX_SECONDS)
             val w = watts(step["watts"], "step $i watts")
+            val endW = step["toWatts"]?.let { watts(it, "step $i toWatts") } ?: w
             val block = whole(step["block"], "step $i block", 0L..Int.MAX_VALUE.toLong())
             expectedStart = start + duration
             if (expectedStart > MAX_SECONDS) throw BadRequest("the plan is longer than $MAX_SECONDS s")
-            Step(duration * 1000, w, w, block.toString())
+            Step(duration * 1000, w, endW, block.toString())
         }
     }
 

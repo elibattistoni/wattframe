@@ -1,13 +1,18 @@
 import {
+  endPower,
   formatDuration,
+  isRamp,
   percentOfFtp,
+  rampName,
+  startPower,
   totalSeconds,
   wattsOf,
-  zoneOfWatts,
+  zonesOfEnds,
   type Block,
 } from "../../domain/workout";
 import { zoneRanges } from "../../domain/zones";
 import { PlusIcon } from "../../ui/icons";
+import { BlockShape } from "./BlockShape";
 import {
   axisMinutes,
   axisTicks,
@@ -47,14 +52,22 @@ function over(box: Box): React.CSSProperties {
   };
 }
 
-/** What a block is, in words: "Z2 Endurance, 135 W, 10:00". */
+/**
+ * What a block is, in words: "Z2 Endurance, 135 W, 10:00", or for a ramp "Warm-up, 92 to
+ * 154 W, 10:00". Without an FTP the power is a share of it: "45 to 75% FTP".
+ */
 export function describeBlock(block: Block, ftp: number | null): string {
-  const zone = zoneOfWatts(wattsOf(block.power, ftp ?? NO_FTP), ftp ?? NO_FTP);
-  const power =
-    ftp === null
-      ? `${percentOfFtp(wattsOf(block.power, NO_FTP), NO_FTP)}% FTP`
-      : `${wattsOf(block.power, ftp)} W`;
-  return `Z${zone.id} ${zone.name}, ${power}, ${formatDuration(block.seconds)}`;
+  const shown = (power: number) =>
+    ftp === null ? percentOfFtp(wattsOf(power, NO_FTP), NO_FTP) : wattsOf(power, ftp);
+  const unit = ftp === null ? "% FTP" : " W";
+  const duration = formatDuration(block.seconds);
+  if (isRamp(block)) {
+    const from = shown(startPower(block));
+    const to = shown(endPower(block));
+    return `${rampName(block.type)}, ${from} to ${to}${unit}, ${duration}`;
+  }
+  const zone = zonesOfEnds(block, ftp ?? NO_FTP).start;
+  return `Z${zone.id} ${zone.name}, ${shown(block.power)}${unit}, ${duration}`;
 }
 
 /**
@@ -68,8 +81,10 @@ export function WorkoutGraph({ blocks, ftp, onAdd, onBlock, held }: WorkoutGraph
   const boxes = blockBoxes(blocks, axis);
   const slot = slotBox(blocks, axis);
   const ranges = ftp === null ? null : zoneRanges(ftp);
-  const zoneOf = (block: Block) =>
-    zoneOfWatts(wattsOf(block.power, ftp ?? NO_FTP), ftp ?? NO_FTP).id;
+  const zonesOf = (block: Block) => {
+    const { start, end } = zonesOfEnds(block, ftp ?? NO_FTP);
+    return { start: start.id, end: end.id };
+  };
   const label =
     blocks.length === 0
       ? "Empty workout graph"
@@ -153,16 +168,13 @@ export function WorkoutGraph({ blocks, ftp, onAdd, onBlock, held }: WorkoutGraph
           ))}
         </g>
         {boxes.map((box, index) => (
-          <rect
+          <BlockShape
             // Blocks have no identity of their own: the place in the list tells them apart.
             key={index}
-            className={styles.block}
-            data-zone={zoneOf(blocks[index] as Block)}
-            x={box.x}
-            y={box.y}
-            width={box.width}
-            height={box.height}
-            rx={Math.min(2, box.width / 2)}
+            block={blocks[index] as Block}
+            box={box}
+            zones={zonesOf(blocks[index] as Block)}
+            base={GRAPH.base}
           />
         ))}
       </svg>

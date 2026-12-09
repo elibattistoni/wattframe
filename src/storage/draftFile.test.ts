@@ -104,3 +104,26 @@ test("an editing id that is not an id is dropped; the blocks stay, as a new work
 
   expect(await loadDraft(store)).toEqual({ blocks });
 });
+
+test("a draft with a warm-up and a cool-down is read back, ramps and all", async () => {
+  const store = memoryFileStore();
+  const ramps: Block[] = [
+    { type: "warm-up", from: 0.45, to: 0.75, seconds: 600 },
+    blocks[0] as Block,
+    { type: "cool-down", from: 0.65, to: 0.4, seconds: 480 },
+  ];
+  await saveDraft(store, { blocks: ramps });
+  expect(await loadDraft(store)).toEqual({ blocks: ramps });
+});
+
+test("a draft written before ramps existed still loads", async () => {
+  const store = memoryFileStore({
+    "draft.json": JSON.stringify({
+      version: 1,
+      blocks: [{ type: "steady", power: 0.5, seconds: 600 }],
+    }),
+  });
+  expect(await loadDraft(store)).toEqual({
+    blocks: [{ type: "steady", power: 0.5, seconds: 600 }],
+  });
+});

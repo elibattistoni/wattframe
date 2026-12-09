@@ -178,6 +178,18 @@
 
 .zoneTime,
 .zonePercent,
+/* A ramp's picture takes the place of a zone badge, so the names line up. */
+.rampMark {
+  flex: none;
+  width: 36px;
+  display: flex;
+  justify-content: center;
+}
+
+.rampName {
+  font-weight: 600;
+}
+
 .blockFacts {
   font-variant-numeric: tabular-nums;
 }

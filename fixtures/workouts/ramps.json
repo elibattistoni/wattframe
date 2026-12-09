@@ -1,0 +1,26 @@
+{
+  "description": "A warm-up from 45 % to 75 % of the FTP for 10:00, 170 W for 20:00 at an FTP of 205 W, and a cool-down from 65 % to 40 % for 8:00. A ramp's step holds the whole watts of both ends: `watts` at its start, `toWatts` at its end; the engine draws the straight line between them. At 250 W, 0.45 and 0.65 of the FTP are 112.5 and 162.5 W, rounded up to 113 and 163 W.",
+  "blocks": [
+    { "type": "warm-up", "from": 0.45, "to": 0.75, "seconds": 600 },
+    { "type": "steady", "power": 0.8292682926829268, "seconds": 1200 },
+    { "type": "cool-down", "from": 0.65, "to": 0.4, "seconds": 480 }
+  ],
+  "expanded": [
+    {
+      "ftp": 205,
+      "steps": [
+        { "start": 0, "duration": 600, "watts": 92, "toWatts": 154, "block": 0 },
+        { "start": 600, "duration": 1200, "watts": 170, "block": 1 },
+        { "start": 1800, "duration": 480, "watts": 133, "toWatts": 82, "block": 2 }
+      ]
+    },
+    {
+      "ftp": 250,
+      "steps": [
+        { "start": 0, "duration": 600, "watts": 113, "toWatts": 188, "block": 0 },
+        { "start": 600, "duration": 1200, "watts": 207, "block": 1 },
+        { "start": 1800, "duration": 480, "watts": 163, "toWatts": 100, "block": 2 }
+      ]
+    }
+  ]
+}
