@@ -561,6 +561,34 @@ test("info that cannot be kept is refused, and the old info stays", async () => 
   expect((await standIn.readRide({ id: ride.id })).ride?.info).toBe(ride.info);
 });
 
+test("storage that cannot be read never reports a ride gone", async () => {
+  const ride = recordedRide([{ seconds: 3, watts: 150 }]);
+  const interrupted = recordedRide([{ seconds: 3, watts: 150 }], {
+    startedWallMs: Date.UTC(2026, 11, 5, 8),
+  });
+  const stored = JSON.stringify([ride, { ...interrupted, end: null }]);
+  localStorage.setItem(STORE_KEY, stored);
+  const getItem = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+    throw new Error("blocked");
+  });
+  try {
+    expect(await standIn.deleteRide({ id: ride.id })).toEqual({ done: false });
+    expect(await standIn.discardInterrupted({ id: interrupted.id })).toEqual({ done: false });
+  } finally {
+    getItem.mockRestore();
+  }
+  // Storage that holds something other than a list cannot be read either.
+  localStorage.setItem(STORE_KEY, "{}");
+  expect(await standIn.deleteRide({ id: ride.id })).toEqual({ done: false });
+  expect(localStorage.getItem(STORE_KEY)).toBe("{}");
+
+  localStorage.setItem(STORE_KEY, stored);
+  expect(localStorage.getItem(STORE_KEY)).toBe(stored);
+  expect(await standIn.deleteRide({ id: ride.id })).toEqual({ done: true });
+  expect(await standIn.discardInterrupted({ id: interrupted.id })).toEqual({ done: true });
+  expect(JSON.parse(localStorage.getItem(STORE_KEY) ?? "null")).toEqual([]);
+});
+
 test("a planned warm-up ramps from its start watts to its end watts", async () => {
   const ramp: StartRequest = {
     mode: "plan",
