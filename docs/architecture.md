@@ -214,29 +214,38 @@ Rules, each with a test:
 - **Every line goes to the operating system as it is written**, so it survives the app being
   stopped. After every 5 rows, before the next one, and at the end, the files are also put on
   the disk (`force`), so a power cut loses a few seconds at most. The steps of a plan are not
-  put on the disk one by one at the start, and the ride's clocks start once they are written.
+  put on the disk one by one at the start, and the ride's clocks start once they are written:
+  the start events are stamped at session time 0, so the timeline of a ride never runs back.
 - **A row the engine counts is a row in the file.** A write that fails is counted and the
   ride goes on: a rider on the bike is not stopped by a full disk. A sync that fails leaves
   the next row out, counted as a failed write, and is tried again with the row after. The
   line after a failed write starts with a NUL character and a line feed, so a half-written
   line is never read as a shorter, valid one. A final sync that fails is counted in
-  `end.csv` as in the result the app gets.
+  `end.csv` as in the result the app gets; if rows are then lost all the same, a reader finds
+  fewer rows than `end.csv` counts and reports `rows.csv` (see "Nothing is made up").
 - **The small files are written whole**: `header.csv`, `info.json` and `end.csv` go to a
-  temporary file, are put on the disk and renamed. A reader sees all of the file or none, and
+  new temporary file (anything left under its name is removed first, never written into),
+  are put on the disk and renamed. A reader sees all of the file or none, and
   a header or end file without its last line feed or one of its keys is not read.
 - **Names survive a power cut too.** After a ride's folder and its files are created, after
-  a small file is renamed into place and after a ride is removed, the folder that lists them
-  is synced as well: on Linux, and so on Android, syncing a file does not put its name on the
+  a small file is renamed into place, after a ride is removed and when `sessions/` itself is
+  made, the folder that lists them is synced as well: on Linux, and so on Android, syncing a file does not put its name on the
   disk. This cannot be checked on a computer; it is done as the documentation says.
 - **A ride that cannot be recorded does not start**: `SessionStore.create` throws if the
-  folder or its first files cannot be written, and leaves nothing behind. A discarded ride's
-  folder is removed. A ride being recorded cannot be deleted, and a recording acts on its
+  folder or its first files cannot be written, and leaves nothing behind.
+- **A ride is never seen half removed.** Deleting or discarding a ride first renames its
+  folder to a hidden name (`.removing-<id>`) in one step, then empties it. If the rename
+  fails, the ride is left whole; if emptying fails, what is left is removed at the next start
+  of a ride. A ride being recorded cannot be deleted, and a recording acts on its
   folder only while its ride is open, so it never touches a new ride that got the same name.
 - **Nothing is made up when a file is lost.** A required file (`steps.csv`, `rows.csv`,
-  `events.csv`) that is missing or cannot be read, and an `end.csv` that cannot be read
-  whole, are listed in `Recording.unreadableFiles`; the rest is read as it is.
+  `events.csv`) that is missing, cannot be read or does not start with its line of column
+  names (emptied, or cut at its start), an `end.csv` that cannot be read whole, and a
+  `rows.csv` with fewer rows than `end.csv` counts, are listed in `Recording.unreadableFiles`;
+  the rest is read as it is.
 - **Symbolic links are never followed**: one in a ride's folder is read as an unreadable
-  file, never written through, and removed itself when the ride is deleted.
+  file, never written through, and removed itself when the ride is deleted. A link in place
+  of `sessions/` itself is never used: no ride is listed, read, deleted or created through it.
 - **A recording from a newer version is not read**, but it stays listed, so nothing removes
   it by mistake.
 
