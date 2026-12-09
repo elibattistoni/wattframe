@@ -451,13 +451,19 @@ says there is no ride.
   folder is certainly not there: a folder that cannot be checked (e.g. the sessions folder
   cannot be searched) answers `done: false`, so the ride is not taken for deleted while it is
   still on disk. Both check the id as `readRide` does, and `info` is at most 64 KB as at the
-  start. The stand-in works in local storage and follows the same rules: `setRideInfo` changes
-  only a record it can read, and `deleteRide` answers `done: false` and changes nothing for
-  the ride being recorded, a record it cannot read, a ride without an end and one that ended
-  as discarded; it removes a completed ride (also one kept only in memory, which has always
-  ended) and writes the other records back as they were. Local storage that cannot be read or
-  holds something other than a list answers `done: false` too (`discardInterrupted` as well):
-  then nothing is removed, not even a ride kept only in memory.
+  start. The stand-in works in local storage and follows the same rule, by its own reading of
+  a ride: each side deletes only what its Completed list shows. The engine reads a folder's
+  header and end, so a ride whose rows cannot be read is still listed and deleted; the
+  stand-in reads each record whole, so a record with damaged rows is neither listed nor
+  deleted. `setRideInfo` changes only a record it can read, and `deleteRide` answers
+  `done: false` and changes nothing for the ride being recorded, a record it cannot read, a
+  ride without an end and one that ended as discarded. Two tabs that start in the same second
+  can store two records under one id: unless every one is a completed ride, none is removed.
+  It removes a completed ride (also one kept only in memory, which has always ended) and
+  writes the other records back as they were. Local storage that cannot be read or holds
+  something other than a list, and a write that fails, answer `done: false` too
+  (`discardInterrupted` as well for the first two): then nothing is removed, not even a ride
+  kept only in memory.
 - **An interrupted ride is saved or discarded through the engine too.** `listInterrupted`
   lists the rides without an end, newest first, never the ride being recorded, with `end`
   null; the interface reads one whole with `readRide`. `finishInterrupted` and
