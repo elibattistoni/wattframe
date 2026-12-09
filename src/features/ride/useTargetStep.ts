@@ -167,20 +167,27 @@ export function useTargetStep(state: EngineState, ftp: number) {
             chosen.resolve("refused");
             break;
           }
-          const { target, settlesAt } = chosen.make(fromW);
           let answer;
+          let settlesAt: number | null = null;
           choosing.current = true;
           try {
-            answer = await engine.changeTarget(target);
+            // Made inside: a target that cannot be made ends as failed, like a failed call.
+            const made = chosen.make(fromW);
+            settlesAt = made.settlesAt;
+            answer = await engine.changeTarget(made.target);
           } catch {
             chosen.resolve("failed");
             break;
           } finally {
             choosing.current = false;
           }
+          // Refused, or the ride stopped or is another one: a choice that waits behind it goes
+          // too. Its sheet may have been confirmed after a Resume newer than this answer; the
+          // state carries no order to tell, and refusing is the side that changes nothing.
           if (!answer.done || answer.state.rideId !== rideId || answer.state.state !== "running") {
             drop();
             chosen.resolve("refused");
+            finishChosen("refused");
             break;
           }
           acceptedStep.current = answer.state.stepIndex;

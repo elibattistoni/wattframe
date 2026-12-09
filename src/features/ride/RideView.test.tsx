@@ -10,6 +10,7 @@ import { memoryFileStore } from "../../storage/fileStore";
 import type { RideSettings } from "../../storage/rideFile";
 import { recordedRide } from "../../test/recordedRide";
 import { RideView } from "./RideView";
+import { useTargetStep, type ChooseResult } from "./useTargetStep";
 
 // The engine, faked: the view's follower, its reads, and the commands.
 const fake = vi.hoisted(() => ({
@@ -1240,6 +1241,52 @@ test("the answer of a zone change sent before a pause never stands for one confi
   expect(fake.changeTarget).toHaveBeenCalledTimes(2);
   expect(fake.changeTarget).toHaveBeenLastCalledWith(expect.objectContaining({ label: "Z5" }));
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("an answer that shows another ride drops the zone change waiting behind it", async () => {
+  renderRide({ state: riding() });
+  let first: (answer: CommandAnswer) => void = () => {};
+  fake.changeTarget.mockReturnValueOnce(new Promise<CommandAnswer>((settle) => (first = settle)));
+  fireEvent.click(tile(/Threshold/));
+  fireEvent.click(switchButton());
+
+  engineSays(riding({ state: "paused" }));
+  engineSays(riding());
+  fireEvent.click(tile(/VO2max/));
+  // Should the VO2max change be sent after all, the engine takes it.
+  fake.changeTarget.mockResolvedValue(
+    done(riding({ stepIndex: 2, stepLabel: "Z5", targetW: 170, stepRemainingMs: 3000 })),
+  );
+  fireEvent.click(switchButton());
+  await flush();
+
+  await act(async () => first(done(riding({ rideId: "20261209-073000", targetW: 220 }))));
+  await flush();
+  // Never sent to the ride the answer names: it was confirmed on another one.
+  expect(fake.changeTarget).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("a zone change whose target cannot be made ends as failed, and nothing is sent", async () => {
+  const hook: { choose?: ReturnType<typeof useTargetStep>["choose"] } = {};
+  function Probe() {
+    hook.choose = useTargetStep(riding(), 205).choose;
+    return null;
+  }
+  render(
+    <EngineProvider>
+      <Probe />
+    </EngineProvider>,
+  );
+  let result: Promise<ChooseResult> = Promise.resolve("done");
+  act(() => {
+    result =
+      hook.choose?.(() => {
+        throw new Error("no target");
+      }) ?? result;
+  });
+  await expect(result).resolves.toBe("failed");
+  expect(fake.changeTarget).not.toHaveBeenCalled();
 });
 
 test("a view that first sees a zone change's 3 s (after a hold, or made again) starts from the zone's watts", async () => {
