@@ -545,6 +545,44 @@ test("a completed ride is deleted, and one that is not there is gone already", a
   expect(await standIn.deleteRide({ id: first.id })).toEqual({ done: true });
 });
 
+test("only a ride the Completed list shows is deleted, as on the phone", async () => {
+  const interrupted = interruptedRide([{ seconds: 3, watts: 150 }]);
+  const damaged = { id: "20261206-080000", rows: {} };
+  const ride = recordedRide([{ seconds: 3, watts: 150 }], {
+    startedWallMs: Date.UTC(2026, 11, 7, 8),
+  });
+  const discarded = { ...ride, end: { ...ride.end, reason: "discarded" } };
+  const stored = JSON.stringify([interrupted, damaged, discarded]);
+  localStorage.setItem(STORE_KEY, stored);
+
+  // An interrupted ride is saved or discarded, a damaged record and a discarded ride are left
+  // alone: each is refused, and nothing is written.
+  for (const id of [interrupted.id, damaged.id, discarded.id]) {
+    expect(await standIn.deleteRide({ id })).toEqual({ done: false });
+  }
+  expect(localStorage.getItem(STORE_KEY)).toBe(stored);
+  expect(await standIn.discardInterrupted({ id: interrupted.id })).toEqual({ done: true });
+});
+
+test("a completed ride that shares its id with a record Delete refuses is kept too", async () => {
+  // Two tabs that start in the same second can store two records under one id.
+  const ride = recordedRide([{ seconds: 3, watts: 150 }]);
+  const interrupted = { ...ride, end: null };
+  for (const order of [
+    [ride, interrupted],
+    [interrupted, ride],
+  ]) {
+    const stored = JSON.stringify(order);
+    localStorage.setItem(STORE_KEY, stored);
+    expect(await standIn.deleteRide({ id: ride.id })).toEqual({ done: false });
+    expect(localStorage.getItem(STORE_KEY)).toBe(stored);
+  }
+  // Two completed records under one id are both removed.
+  localStorage.setItem(STORE_KEY, JSON.stringify([ride, ride]));
+  expect(await standIn.deleteRide({ id: ride.id })).toEqual({ done: true });
+  expect(JSON.parse(localStorage.getItem(STORE_KEY) ?? "null")).toEqual([]);
+});
+
 test("rename and delete take only the requests the phone takes", async () => {
   const ride = recordedRide([{ seconds: 3, watts: 150 }]);
   localStorage.setItem(STORE_KEY, JSON.stringify([ride]));
@@ -609,7 +647,7 @@ test("storage that cannot be read never reports a ride gone", async () => {
   expect(localStorage.getItem(STORE_KEY)).toBe("{}");
 });
 
-test("a ride kept only in memory survives a delete refused for unreadable storage", async () => {
+test("a ride kept only in memory survives a delete refused for storage", async () => {
   const { state } = await standIn.startRide({ mode: "free", target: { watts: 150 } });
   const id = state.rideId ?? "";
   vi.advanceTimersByTime(3_000);
@@ -634,6 +672,21 @@ test("a ride kept only in memory survives a delete refused for unreadable storag
     getItem.mockRestore();
   }
   expect((await standIn.listRides()).rides.map((ride) => ride.id)).toEqual([id]);
+
+  // Another tab stored a ride under the same id, and the delete cannot be written: both stay.
+  const other = recordedRide([{ seconds: 3, watts: 150 }], { id });
+  const stored = JSON.stringify([other]);
+  localStorage.setItem(STORE_KEY, stored);
+  const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new Error("full");
+  });
+  try {
+    expect(await standIn.deleteRide({ id })).toEqual({ done: false });
+  } finally {
+    full.mockRestore();
+  }
+  expect(localStorage.getItem(STORE_KEY)).toBe(stored);
+  expect((await standIn.listRides()).rides.map((ride) => ride.id)).toEqual([id, id]);
 
   expect(await standIn.deleteRide({ id })).toEqual({ done: true });
   expect((await standIn.listRides()).rides).toEqual([]);

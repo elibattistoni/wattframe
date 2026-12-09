@@ -445,17 +445,25 @@ says there is no ride.
   header names another ride; a write that fails is `ENGINE_ERROR` and the old `info` stays.
   `deleteRide` removes only a ride the Completed list can show (it ended properly and was not
   discarded): the ride being recorded, a ride that did not end properly (it is saved or
-  discarded with `finishInterrupted` / `discardInterrupted`) and a folder that is not a readable ride answer `done: false`. An id that has
+  discarded with `finishInterrupted` / `discardInterrupted`) and a folder that is not a
+  readable ride answer `done: false`. An id that has
   no ride any more answers `done: true`, so a second Delete is not an error, but only if its
   folder is certainly not there: a folder that cannot be checked (e.g. the sessions folder
   cannot be searched) answers `done: false`, so the ride is not taken for deleted while it is
   still on disk. Both check the id as `readRide` does, and `info` is at most 64 KB as at the
-  start. The stand-in works in local storage and is less strict: `setRideInfo` changes only a
-  record it can read, but `deleteRide` removes every stored record with that id, whatever it
-  holds (an interrupted or damaged one too), and writes the other records back as they were. It
-  answers `done: false`, as the engine does, for the ride being recorded, and for local storage
-  that cannot be read or holds something other than a list (`discardInterrupted` too): then
-  nothing is removed, not even a ride kept only in memory.
+  start. The stand-in works in local storage and follows the same rule, by its own reading of
+  a ride: each side deletes only what its Completed list shows. The engine reads a folder's
+  header and end, so a ride whose rows cannot be read is still listed and deleted; the
+  stand-in checks each record's shape, so a record with missing row columns or columns of
+  different lengths is neither listed nor deleted. `setRideInfo` changes only a record it can read, and `deleteRide` answers
+  `done: false` and changes nothing for the ride being recorded, a record it cannot read, a
+  ride without an end and one that ended as discarded. Two tabs that start in the same second
+  can store two records under one id: unless every one is a completed ride, none is removed.
+  It removes a completed ride (also one kept only in memory, which has always ended) and
+  writes the other records back as they were. Local storage that cannot be read or holds
+  something other than a list, and a write that fails, answer `done: false` too
+  (`discardInterrupted` as well): then nothing is removed, not even a ride
+  kept only in memory.
 - **An interrupted ride is saved or discarded through the engine too.** `listInterrupted`
   lists the rides without an end, newest first, never the ride being recorded, with `end`
   null; the interface reads one whole with `readRide`. `finishInterrupted` and
