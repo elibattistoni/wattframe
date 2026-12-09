@@ -246,6 +246,14 @@ class EngineError extends Error {
   readonly code = "ENGINE_ERROR";
 }
 
+/** What a start rejects with when the ride cannot be recorded: nothing was started. */
+class RecordingFailed extends Error {
+  readonly code = "RECORDING_FAILED";
+}
+
+/** As the engine's `SessionStore`: at most this many rides get a name in one second. */
+const MAX_SAME_SECOND = 100;
+
 /** `{ id }`: only a name the engine makes, as `Requests.rideId` checks it. */
 function rideIdOf(request: Record<string, unknown>): string {
   const id = request.id;
@@ -745,7 +753,8 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
    * [base], or with `-2`, `-3`... if a kept ride has it: two rides started in one second. A
    * stored record that cannot be read keeps its id too, as a folder keeps its name: Delete
    * removes by id, and must never take a new ride with a damaged one. An id this stand-in gave
-   * out before is taken too, even if its ride is gone.
+   * out before is taken too, even if its ride is gone. Past `-100` there is no name left
+   * (`RECORDING_FAILED`), as on the phone: the id must stay one the stand-in reads back.
    */
   private freeId(base: string): string {
     const taken = new Set<unknown>([
@@ -756,7 +765,10 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
       ...this.issued,
     ]);
     let id = base;
-    for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
+    for (let n = 2; taken.has(id); n++) {
+      if (n > MAX_SAME_SECOND) throw new RecordingFailed(`no free name for ${base}`);
+      id = `${base}-${n}`;
+    }
     this.issued.add(id);
     return id;
   }
