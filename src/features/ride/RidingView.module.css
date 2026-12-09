@@ -1,0 +1,259 @@
+/* The Ride view (board 2 of "Ride v1", the free ride). */
+
+.ride {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  /* No bottom bar during a ride: the view clears Android's navigation bar itself. */
+  padding-bottom: max(var(--space-6), calc(var(--space-4) + var(--inset-bottom)));
+}
+
+.head {
+  padding: 10px var(--gutter) 0;
+}
+
+.title {
+  margin: 0;
+  font: var(--text-header);
+}
+
+.title:focus {
+  outline: none;
+}
+
+.recording {
+  margin-top: 2px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: var(--text-field);
+  font-weight: 400;
+  color: var(--color-text-muted);
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-text);
+}
+
+.label {
+  margin: 0;
+  font: var(--text-field);
+  color: var(--color-text-muted);
+}
+
+.top {
+  padding: 18px var(--gutter) 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.power {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.power dd {
+  margin: 0;
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+}
+
+.powerValue {
+  font-size: 72px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.powerUnit {
+  margin-left: 6px;
+  font-family: var(--font-body);
+  font-size: 22px;
+  font-weight: 500;
+  color: var(--color-text-muted);
+}
+
+.aside {
+  padding-bottom: 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.target {
+  margin: 0;
+  font: 500 17px / 1.3 var(--font-body);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
+  text-align: right;
+}
+
+.target strong {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.metrics {
+  margin: var(--space-4) var(--gutter) 0;
+  padding-top: var(--space-3);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--color-border);
+}
+
+.metrics > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.metric {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 34px;
+  font-weight: 600;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+
+.unit {
+  margin-left: var(--space-1);
+  font-family: var(--font-body);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--color-text-muted);
+}
+
+.actions {
+  padding: var(--space-4) var(--gutter) 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.button {
+  width: 100%;
+  height: var(--touch-ride);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-button);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font: var(--text-label);
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.primary {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+/* "End and save" under Resume, on a ride on hold. */
+.end {
+  height: var(--touch-button);
+  font-size: 15px;
+}
+
+.button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.problem {
+  margin: 0;
+  font: var(--text-detail);
+  color: var(--color-danger-text);
+  text-align: center;
+}
+
+.notice {
+  margin: 10px var(--gutter) 0;
+  padding: 10px var(--space-3);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-button);
+  background: var(--color-surface);
+}
+
+.alert {
+  border-color: var(--color-danger);
+  background: var(--color-danger-surface);
+}
+
+.noticeIcon {
+  flex: none;
+  display: inline-flex;
+  color: var(--color-text-secondary);
+}
+
+.positive {
+  color: var(--color-positive);
+}
+
+.danger {
+  color: var(--color-danger-text);
+}
+
+.noticeText {
+  flex: 1;
+  font: var(--text-detail);
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
+}
+
+.noticeText strong {
+  display: block;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.rideIn {
+  margin: 18px var(--gutter) 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.stepper {
+  margin-bottom: var(--space-1);
+  display: grid;
+  grid-template-columns: var(--touch-stepper) minmax(0, 1fr) var(--touch-stepper);
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.stepValue {
+  text-align: center;
+}
+
+.stepWatts {
+  font: 600 22px / 1.2 var(--font-display);
+  font-variant-numeric: tabular-nums;
+}
+
+.stepDetail {
+  display: block;
+  font: var(--text-field);
+  font-weight: 400;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}

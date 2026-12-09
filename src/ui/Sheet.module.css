@@ -54,6 +54,16 @@
   cursor: grab;
 }
 
+/* A locked sheet (the Paused sheet) has no handle and does not move: 22 px above its title. */
+.sheet[data-locked] {
+  padding-top: 22px;
+}
+
+.sheet[data-locked] .grip {
+  touch-action: auto;
+  cursor: auto;
+}
+
 .handle {
   width: 40px;
   height: 5px;

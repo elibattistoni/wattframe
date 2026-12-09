@@ -1,8 +1,8 @@
-import { useEffect, useEffectEvent, useReducer, useRef } from "react";
+import { useEffect, useEffectEvent, useReducer, useRef, useState } from "react";
 import styles from "./App.module.css";
 import { CompletedRidesProvider } from "./app/CompletedRidesContext";
 import { DraftProvider } from "./app/DraftContext";
-import { EngineProvider } from "./app/EngineContext";
+import { EngineProvider, useEngine } from "./app/EngineContext";
 import { initialNavState, navReducer, systemBack, type Destination } from "./app/navigation";
 import { ProfileProvider, useProfile } from "./app/ProfileContext";
 import { RideSettingsProvider } from "./app/RideSettingsContext";
@@ -36,6 +36,9 @@ interface AppProps {
 }
 
 const noWorkouts: Workout[] = [];
+
+/** How long the note ("Use Pause to stop the ride") stays after system back during a ride. */
+export const BACK_NOTE_MS = 3000;
 
 /** The app: what every view shares, around the shell. */
 export function App({
@@ -83,9 +86,29 @@ function Shell() {
     if (nav.openWorkout !== null && open === undefined) dispatch({ type: "workoutDeleted" });
   }, [nav.openWorkout, open]);
 
+  // While a ride exists (running, paused or on hold) the Ride view fills the screen: no
+  // bottom bar, and no other view. A ride found when the app starts, or started from
+  // elsewhere, brings the Ride view; when the ride ends the Ride ready view is there.
+  const engineState = useEngine().state;
+  const rideOn = engineState !== null && engineState.state !== "none";
+  useEffect(() => {
+    if (rideOn && (nav.destination !== "ride" || nav.openWorkout !== null)) {
+      dispatch({ type: "go", destination: "ride" });
+    }
+  }, [rideOn, nav.destination, nav.openWorkout]);
+
+  // System back during a ride does nothing to it: a short note says how to stop.
+  const [backNote, setBackNote] = useState(0);
+  useEffect(() => {
+    if (backNote === 0) return;
+    const timer = setTimeout(() => setBackNote(0), BACK_NOTE_MS);
+    return () => clearTimeout(timer);
+  }, [backNote]);
+
   // Android's back, when nothing above the views (a sheet) has handled it.
   const onSystemBack = useEffectEvent(() => {
-    if (systemBack(nav) === "leave") leaveApp();
+    if (rideOn) setBackNote((count) => count + 1);
+    else if (systemBack(nav) === "leave") leaveApp();
     else dispatch({ type: "back" });
   });
 
@@ -181,8 +204,22 @@ function Shell() {
         {nav.destination === "ride" ? <RideView /> : null}
         {nav.destination === "profile" ? <ProfileView /> : null}
       </main>
+      {rideOn ? (
+        // Always on the page during a ride, so a screen reader hears the note when it comes.
+        <div role="status" className={styles.backNote}>
+          {backNote > 0 ? (
+            <p>
+              {engineState?.state === "hold"
+                ? "Use End and save to stop the ride"
+                : "Use Pause to stop the ride"}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
       {/* A workout's or a ride's view fills the screen; its own footer holds its button. */}
-      {open || openRide !== null ? null : <BottomBar current={nav.destination} onGo={go} />}
+      {open || openRide !== null || rideOn ? null : (
+        <BottomBar current={nav.destination} onGo={go} />
+      )}
     </div>
   );
 }

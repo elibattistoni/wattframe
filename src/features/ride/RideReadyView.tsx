@@ -5,6 +5,7 @@ import { useRideSettings } from "../../app/RideSettingsContext";
 import { formatRange, ZONES, zoneRanges, type Zone } from "../../domain/zones";
 import type { StartResult } from "../../platform/engine";
 import type { RideReadyMode } from "../../storage/rideFile";
+import { Message } from "../../ui/Message";
 import { ZoneFill } from "../../ui/ZoneBadge";
 import { EditFtpSheet } from "../profile/EditFtpSheet";
 import { freeRideInfo, freeTarget, WARM_UP, warmUpWatts, type FreeStart } from "./freeStart";
@@ -34,13 +35,24 @@ function percentRange(zone: Zone): string {
   return zone.upTo === null ? `Over ${from - 1}% FTP` : `${from}–${zone.upTo}% FTP`;
 }
 
+interface RideReadyViewProps {
+  /**
+   * The ride shown before was ended with "End and save": "whole" says "Ride saved";
+   * "partly" says that the phone could not store all of it (the engine counted write
+   * errors). Temporary, until the completed workout view (R0.2 slice 7) takes that place.
+   */
+  saved?: "whole" | "partly" | null;
+  /** The rider tapped Start: what the view said about the last ride is old news. */
+  onStart?: () => void;
+}
+
 /**
  * The Ride ready view: the screen before every ride. Two tabs, "Planned workout" and
  * "Free ride"; it opens on the one chosen last. In free mode the rider picks how the ride
  * starts (the warm-up, or steady in a zone) and starts it. Without an FTP, Start asks for
  * one first: every watt target comes from it.
  */
-export function RideReadyView() {
+export function RideReadyView({ saved = null, onStart }: RideReadyViewProps) {
   const id = useId();
   const { settings, chooseMode } = useRideSettings();
   const mode = settings.mode;
@@ -97,7 +109,7 @@ export function RideReadyView() {
           tabIndex={0}
           className={styles.panel}
         >
-          {item === "free" ? <FreeRidePanel /> : <PlannedPanel />}
+          {item === "free" ? <FreeRidePanel saved={saved} onStart={onStart} /> : <PlannedPanel />}
         </div>
       ))}
     </>
@@ -118,7 +130,7 @@ function PlannedPanel() {
   );
 }
 
-function FreeRidePanel() {
+function FreeRidePanel({ saved, onStart }: RideReadyViewProps) {
   const name = useId();
   const { profile, saveFtp } = useProfile();
   const { state, refresh, startRide, starting } = useEngine();
@@ -147,6 +159,7 @@ function FreeRidePanel() {
       return;
     }
     setProblem(null);
+    onStart?.();
     try {
       const { result } = await startRide({
         mode: "free",
@@ -234,6 +247,18 @@ function FreeRidePanel() {
 
       {/* Pinned to the bottom of the view: on a short phone the tiles scroll, Start stays. */}
       <div className={styles.startBar}>
+        {/* Not on the design: the completed workout view (R0.2 slice 7) will replace it. */}
+        <Message
+          text={
+            saved === "whole"
+              ? "Ride saved"
+              : saved === "partly"
+                ? "The ride ended, but the phone could not store all of it"
+                : null
+          }
+          tone={saved === "partly" ? "problem" : "done"}
+          placement="bar"
+        />
         {problem ? (
           <p role="alert" className={styles.problem}>
             {problem}
