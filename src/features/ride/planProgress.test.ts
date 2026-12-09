@@ -80,3 +80,21 @@ test("progress, time left in the step and in the workout", () => {
   expect(workoutLeftMs({ totalMs: 3_960_000, workoutMs: 1_818_000 })).toBe(2_142_000);
   expect(workoutLeftMs({ totalMs: null, workoutMs: 5 })).toBeNull();
 });
+
+test("a label that is not a block index is a block of its own, never part of a round", () => {
+  const steps = recorded(BLOCKS, FTP).slice(0, 2);
+  const odd = [
+    { ...(steps[0] as RecordedStep), label: "1" },
+    { ...(steps[1] as RecordedStep), label: "Next" },
+    { ...(steps[1] as RecordedStep), index: 2, label: "" },
+  ];
+  const rows = planRows(odd, null, FTP);
+  expect(rows.map((row) => row.round)).toEqual([null, null, null]);
+  expect(new Set(rows.map((row) => row.block)).size).toBe(3);
+});
+
+test("a saved warm-up keeps its name when both ends round to the same watts", () => {
+  const blocks: Block[] = [{ type: "warm-up", from: 0.449, to: 0.45, seconds: 600 }];
+  const rows = planRows(recorded(blocks, 205), blocks, 205);
+  expect(rows[0]?.name).toBe("Warm-up");
+});

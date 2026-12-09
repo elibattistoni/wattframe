@@ -22,10 +22,13 @@ export interface PlanRow {
   zones: { start: ZoneId; end: ZoneId };
 }
 
-/** The block a step comes from: the engine keeps the interface's label as given. */
+/**
+ * The block a step comes from: the engine keeps the interface's label as given, the block's
+ * index in whole digits. Any other label is a block of its own, with a key no block index
+ * can have (below 0), so it never joins another step into a round.
+ */
 function blockOf(step: RecordedStep): number {
-  const block = Number(step.label);
-  return Number.isInteger(block) && block >= 0 ? block : step.index;
+  return /^\d{1,9}$/.test(step.label) ? Number(step.label) : -1 - step.index;
 }
 
 /**
@@ -58,8 +61,9 @@ export function planRows(
       index: step.index,
       block,
       seconds: Math.round(step.durationMs / 1000),
+      // A saved warm-up or cool-down keeps its name, even when both ends round to the same watts.
       name:
-        ramp && kind && isRamp(kind)
+        kind && isRamp(kind) && !intervals
           ? rampName(kind.type)
           : ramp
             ? `${step.startW}→${step.endW} W`
