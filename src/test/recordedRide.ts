@@ -85,7 +85,9 @@ export function recordedRide(
       rows.targetW.push(stretch.target || steps.length > 1 ? step.endW : (stretch.watts ?? 0));
       rows.appliedW.push(state === "running" ? stretch.watts : null);
       rows.powerW.push(state === "hold" ? null : stretch.watts);
-      rows.cadenceRpm.push(stretch.cadence !== undefined ? stretch.cadence : stretch.watts ? 88 : null);
+      rows.cadenceRpm.push(
+        stretch.cadence !== undefined ? stretch.cadence : stretch.watts ? 88 : null,
+      );
       rows.heartRateBpm.push(stretch.heartRate !== undefined ? stretch.heartRate : 120);
     }
   }

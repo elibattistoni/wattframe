@@ -54,9 +54,9 @@ export type RideChanges = Pick<WattFrameEnginePlugin, "setRideInfo" | "deleteRid
  */
 export type CompletedSource = RideSource &
   RideChanges & {
-  addListener(event: "rideEnded", listener: () => void): Promise<PluginListenerHandle>;
-  onFront(listener: () => void): Promise<PluginListenerHandle>;
-};
+    addListener(event: "rideEnded", listener: () => void): Promise<PluginListenerHandle>;
+    onFront(listener: () => void): Promise<PluginListenerHandle>;
+  };
 
 const nothingToRemove: PluginListenerHandle = { remove: () => Promise.resolve() };
 
@@ -76,7 +76,7 @@ const engineSource: CompletedSource = {
  * The FTP for a ride recorded without one, when the rider has none either. The app asks for
  * an FTP before the first ride, so it is not expected; it is the simulated heart rate's.
  */
-const LAST_RESORT_FTP = 200;
+export const LAST_RESORT_FTP = 200;
 
 const CompletedRidesContext = createContext<CompletedRidesValue | null>(null);
 

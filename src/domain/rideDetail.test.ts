@@ -79,7 +79,11 @@ test("a ride without its own FTP uses the rider's", () => {
 test("segments: a ramp, then each zone ridden in, with steady targets of one zone joined", () => {
   const ride = recordedRide(
     [
-      { seconds: 60, watts: 120, target: { watts: 92, toWatts: 154, seconds: 60, label: "warm-up" } },
+      {
+        seconds: 60,
+        watts: 120,
+        target: { watts: 92, toWatts: 154, seconds: 60, label: "warm-up" },
+      },
       { seconds: 30, watts: 140, heartRate: 130, cadence: 86, target: { watts: 140, label: "Z2" } },
       // +5 W twice: still Endurance.
       { seconds: 30, watts: 145, heartRate: 134, cadence: 90, target: { watts: 145, label: "Z2" } },
@@ -101,9 +105,15 @@ test("segments: a ramp, then each zone ridden in, with steady targets of one zon
   ]);
   expect(segments[0]?.rising).toBe(true);
   // The paused seconds are left out of the averages and the time.
-  expect(segments[1]).toMatchObject({ averagePower: 145, averageHeartRate: 134, averageCadence: 88 });
+  expect(segments[1]).toMatchObject({
+    averagePower: 145,
+    averageHeartRate: 134,
+    averageCadence: 88,
+  });
   // The segments' times add up to the time ridden.
-  expect(segments.reduce((sum, { seconds }) => sum + seconds, 0)).toBe(rideDetail(ride, FTP).seconds);
+  expect(segments.reduce((sum, { seconds }) => sum + seconds, 0)).toBe(
+    rideDetail(ride, FTP).seconds,
+  );
 });
 
 test("a segment without heart rate or cadence says so with null", () => {

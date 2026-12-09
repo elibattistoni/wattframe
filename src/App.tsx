@@ -10,6 +10,7 @@ import { useWorkouts, WorkoutsProvider } from "./app/WorkoutsContext";
 import { BuilderView } from "./features/builder/BuilderView";
 import { ProfileView } from "./features/profile/ProfileView";
 import { RideView } from "./features/ride/RideView";
+import { CompletedWorkoutView } from "./features/workouts/CompletedWorkoutView";
 import { PlannedWorkoutView } from "./features/workouts/PlannedWorkoutView";
 import { WorkoutsView } from "./features/workouts/WorkoutsView";
 import { addBackHandler, leaveApp, listenToSystemBack } from "./platform/systemBack";
@@ -73,6 +74,9 @@ function Shell() {
       ? workouts.find((workout) => workout.id === nav.openWorkout)
       : undefined;
 
+  // The completed ride whose view fills the screen.
+  const openRide = nav.destination === "workouts" ? nav.openRide : null;
+
   // A workout that is open but no longer there (deleted, or unreadable after a re-read):
   // the list shows instead.
   useEffect(() => {
@@ -102,16 +106,19 @@ function Shell() {
   // from a workout's view, to that workout's row in the list. Not at the start, and not
   // when only the Workouts tab changes.
   const viewRef = useRef<HTMLElement>(null);
-  const shown = `${nav.destination}/${open?.id ?? ""}`;
+  const shown = `${nav.destination}/${open?.id ?? ""}/${openRide ?? ""}`;
   const shownBefore = useRef(shown);
   useEffect(() => {
     if (shownBefore.current === shown) return;
     shownBefore.current = shown;
     const view = viewRef.current;
     if (view === null) return;
-    const row = nav.focusWorkout
-      ? view.querySelector<HTMLElement>(`[data-focus="workout-${nav.focusWorkout}"]`)
-      : null;
+    const focusId = nav.focusWorkout
+      ? `workout-${nav.focusWorkout}`
+      : nav.focusRide
+        ? `ride-${nav.focusRide}`
+        : null;
+    const row = focusId ? view.querySelector<HTMLElement>(`[data-focus="${focusId}"]`) : null;
     if (row !== null) {
       // The row may be far down the list: it is scrolled into view.
       row.focus();
@@ -120,7 +127,7 @@ function Shell() {
     // A new view starts at its top, not where the list was scrolled to.
     view.scrollTop = 0;
     view.querySelector("h1")?.focus({ preventScroll: true });
-  }, [shown, nav.focusWorkout]);
+  }, [shown, nav.focusWorkout, nav.focusRide]);
 
   return (
     <div className={styles.shell}>
@@ -128,7 +135,9 @@ function Shell() {
         back={
           open
             ? { label: "Workouts", onClick: () => dispatch({ type: "closeWorkout" }) }
-            : undefined
+            : openRide !== null
+              ? { label: "Workouts", onClick: () => dispatch({ type: "closeRide" }) }
+              : undefined
         }
       />
       <main ref={viewRef} className={styles.view}>
@@ -142,6 +151,15 @@ function Shell() {
             onDeleted={() => dispatch({ type: "workoutDeleted" })}
             onStart={() => dispatch({ type: "startWorkout", id: open.id })}
           />
+        ) : openRide !== null ? (
+          <CompletedWorkoutView
+            // Another ride is another view: its sheets and its read do not carry over.
+            key={openRide}
+            id={openRide}
+            justSaved={nav.rideJustSaved}
+            onGone={() => dispatch({ type: "rideDeleted" })}
+            onDeleted={() => dispatch({ type: "rideDeleted" })}
+          />
         ) : nav.destination === "workouts" ? (
           <WorkoutsView
             tab={nav.workoutsTab}
@@ -149,6 +167,7 @@ function Shell() {
             onShowTab={(tab) => dispatch({ type: "showWorkoutsTab", tab })}
             onGo={go}
             onOpenWorkout={(id) => dispatch({ type: "openWorkout", id })}
+            onOpenRide={(id) => dispatch({ type: "openRide", id })}
           />
         ) : null}
         {nav.destination === "builder" ? (
@@ -160,8 +179,8 @@ function Shell() {
         {nav.destination === "ride" ? <RideView /> : null}
         {nav.destination === "profile" ? <ProfileView /> : null}
       </main>
-      {/* A workout's view fills the screen; its own footer holds "Start workout". */}
-      {open ? null : <BottomBar current={nav.destination} onGo={go} />}
+      {/* A workout's or a ride's view fills the screen; its own footer holds its button. */}
+      {open || openRide !== null ? null : <BottomBar current={nav.destination} onGo={go} />}
     </div>
   );
 }

@@ -266,7 +266,9 @@ function Changer({ target, name }: { target: RecordedRide; name?: string }) {
       <button
         type="button"
         onClick={() =>
-          void (name === undefined ? deleteRide(target.id).then(() => true) : renameRide(target, name))
+          void (
+            name === undefined ? deleteRide(target.id).then(() => true) : renameRide(target, name)
+          )
             .then((done) => setResult(done ? "done" : "gone"))
             .catch(() => setResult("failed"))
         }

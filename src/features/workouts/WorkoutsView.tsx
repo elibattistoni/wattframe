@@ -29,6 +29,8 @@ interface WorkoutsViewProps {
   onGo: (destination: Destination) => void;
   /** Opens a planned workout's own view. */
   onOpenWorkout: (id: string) => void;
+  /** Opens a completed ride's own view. */
+  onOpenRide: (id: string) => void;
 }
 
 /**
@@ -41,6 +43,7 @@ export function WorkoutsView({
   onShowTab,
   onGo,
   onOpenWorkout,
+  onOpenRide,
 }: WorkoutsViewProps) {
   const id = useId();
   const { profile, saveFtp } = useProfile();
@@ -172,7 +175,12 @@ export function WorkoutsView({
               }
             />
           ) : (
-            <CompletedPanel completed={completed} onRetry={reload} onGo={onGo} />
+            <CompletedPanel
+              completed={completed}
+              onRetry={reload}
+              onGo={onGo}
+              onOpenRide={onOpenRide}
+            />
           )}
         </div>
       ))}
@@ -188,10 +196,11 @@ interface CompletedPanelProps {
   completed: CompletedRides;
   onRetry: () => void;
   onGo: (destination: Destination) => void;
+  onOpenRide: (id: string) => void;
 }
 
 /** The Completed tab: the recorded rides, newest first, or why there are none to show. */
-function CompletedPanel({ completed, onRetry, onGo }: CompletedPanelProps) {
+function CompletedPanel({ completed, onRetry, onGo, onOpenRide }: CompletedPanelProps) {
   // While the rides are read the tab stays empty: a phone lists them in a moment, and the
   // Empty state would be wrong if there are some.
   if (completed.status === "loading") return null;
@@ -225,6 +234,8 @@ function CompletedPanel({ completed, onRetry, onGo }: CompletedPanelProps) {
             duration={formatMinutes(ride.seconds)}
             shape={ride.shape}
             dates={[formatRideDay(ride.startedWallMs)]}
+            onOpen={() => onOpenRide(ride.id)}
+            focusId={`ride-${ride.id}`}
           />
         </li>
       ))}
