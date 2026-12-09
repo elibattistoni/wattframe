@@ -25,9 +25,13 @@ export function planRideInfo(workout: Pick<Workout, "name" | "blocks" | "ftp">):
   // The engine refuses an `info` over 64 KB, and a start it refuses would be refused every
   // time. A workout that big (hundreds of blocks) keeps only its name: the ride still starts,
   // and its ramps are named by their watts.
-  if (new TextEncoder().encode(whole).length <= INFO_MAX_BYTES) return whole;
-  return JSON.stringify({ version: 1, name: workout.name });
+  if (fits(whole)) return whole;
+  const named = JSON.stringify({ version: 1, name: workout.name });
+  // A name of 60 characters can still be huge (combining marks): then the ride gets a plain one.
+  return fits(named) ? named : JSON.stringify({ version: 1, name: "Planned workout" });
 }
+
+const fits = (info: string) => new TextEncoder().encode(info).length <= INFO_MAX_BYTES;
 
 /** The most `info` the engine takes with a start, in bytes of UTF-8 (`MAX_INFO_BYTES`). */
 export const INFO_MAX_BYTES = 64 * 1024;

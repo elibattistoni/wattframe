@@ -90,3 +90,9 @@ test("a workout whose info would pass the engine's 64 KB keeps only its name", (
   expect(JSON.parse(over)).toEqual({ version: 1, name: "Sweet Spot 3×12" });
   expect(bytes(over)).toBeLessThan(INFO_MAX_BYTES);
 });
+
+test("a name too big for the engine gives the ride a plain one", () => {
+  const huge = "a" + "\u0301".repeat(33_000);
+  const info = planRideInfo({ ...workout, name: huge });
+  expect(JSON.parse(info)).toEqual({ version: 1, name: "Planned workout" });
+});
