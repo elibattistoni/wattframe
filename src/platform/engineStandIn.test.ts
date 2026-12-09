@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { EngineState, RideEnded, StartRequest } from "./engine";
-import { recordedRide } from "../test/recordedRide";
+import { interruptedRide, recordedRide } from "../test/recordedRide";
 import { EngineStandIn, STORE_KEY } from "./engineStandIn";
 
 const plan: StartRequest = {
@@ -585,5 +585,87 @@ test("a plan step whose end is not whole watts in range is refused", async () =>
       steps: [{ start: 0, duration: 600, watts: 92, toWatts, block: 0 }],
     } as unknown as StartRequest;
     await expect(standIn.startRide(request)).rejects.toThrow();
+  }
+});
+
+test("interrupted rides are listed newest first, saved from what was recorded, or discarded", async () => {
+  const older = interruptedRide([{ seconds: 4, watts: 150 }], {
+    startedWallMs: Date.UTC(2026, 11, 3, 8),
+    name: "Older",
+  });
+  const completed = recordedRide([{ seconds: 3, watts: 150 }], {
+    startedWallMs: Date.UTC(2026, 11, 4, 8),
+  });
+  const newer = interruptedRide(
+    [
+      { seconds: 5, watts: 150 },
+      { seconds: 2, watts: 0, state: "paused" },
+    ],
+    { startedWallMs: Date.UTC(2026, 11, 5, 8), mode: "plan" },
+  );
+  const damaged = { id: "20261206-080000", end: null, rows: {} };
+  localStorage.setItem(STORE_KEY, JSON.stringify([older, completed, newer, damaged]));
+
+  const { rides } = await standIn.listInterrupted();
+  expect(rides).toEqual([
+    {
+      id: newer.id,
+      mode: "plan",
+      startedWallMs: newer.startedWallMs,
+      source: "simulated",
+      ftp: 250,
+      end: null,
+    },
+    expect.objectContaining({ id: older.id, end: null }),
+  ]);
+  expect((await standIn.listRides()).rides.map((ride) => ride.id)).toEqual([completed.id]);
+
+  expect(await standIn.finishInterrupted({ id: newer.id })).toEqual({ done: true });
+  const saved = (await standIn.readRide({ id: newer.id })).ride;
+  expect(saved?.end).toEqual({
+    reason: "interrupted",
+    endedWallMs: newer.startedWallMs + 7000,
+    sessionMs: 6000,
+    workoutMs: 5000,
+    rows: 7,
+    missedSeconds: 0,
+    writeErrors: 0,
+  });
+  expect(saved?.rows).toEqual(newer.rows);
+  expect((await standIn.listRides()).rides.map((ride) => ride.id)).toEqual([
+    newer.id,
+    completed.id,
+  ]);
+  expect((await standIn.listInterrupted()).rides.map((ride) => ride.id)).toEqual([older.id]);
+  // Saved already: Save again is not a failure, and changes nothing.
+  expect(await standIn.finishInterrupted({ id: newer.id })).toEqual({ done: true });
+  // A saved ride is not discarded this way.
+  expect(await standIn.discardInterrupted({ id: newer.id })).toEqual({ done: false });
+
+  expect(await standIn.discardInterrupted({ id: older.id })).toEqual({ done: true });
+  expect((await standIn.listInterrupted()).rides).toEqual([]);
+  expect(await standIn.discardInterrupted({ id: older.id })).toEqual({ done: true });
+  expect(await standIn.finishInterrupted({ id: older.id })).toEqual({ done: false });
+  // A record that cannot be read is left alone.
+  expect(await standIn.discardInterrupted({ id: damaged.id })).toEqual({ done: false });
+  expect(JSON.parse(localStorage.getItem(STORE_KEY) ?? "[]")).toContainEqual(damaged);
+});
+
+test("the ride being recorded is never offered, saved or discarded as interrupted", async () => {
+  const { state } = await standIn.startRide({ mode: "free", target: { watts: 150 } });
+  const id = state.rideId ?? "";
+  await vi.advanceTimersByTimeAsync(3000);
+  expect((await standIn.listInterrupted()).rides).toEqual([]);
+  expect(await standIn.finishInterrupted({ id })).toEqual({ done: false });
+  expect(await standIn.discardInterrupted({ id })).toEqual({ done: false });
+  expect((await standIn.getState()).state).toBe("running");
+});
+
+test("interrupted rides take only the requests the phone takes", async () => {
+  for (const call of ["finishInterrupted", "discardInterrupted"] as const) {
+    for (const id of ["../x", "", "20261208-20451"]) {
+      await expect(standIn[call]({ id })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    }
+    await expect(standIn[call](null as never)).rejects.toMatchObject({ code: "BAD_REQUEST" });
   }
 });
