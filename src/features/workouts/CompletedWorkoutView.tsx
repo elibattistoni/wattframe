@@ -309,8 +309,8 @@ function Summary({ detail }: { detail: RideDetail }) {
   );
 }
 
-/** The ramp's icon from the board: up for a warm-up, down for a cool-down. */
-function RampIcon({ rising }: { rising: boolean }) {
+/** A ramp segment's outline, as board 10 draws it (not the zone-coloured ramp of the Planned view). */
+function SegmentRampIcon({ rising }: { rising: boolean }) {
   return (
     <svg width="32" height="22" viewBox="0 0 32 22" aria-hidden="true" className={styles.rampIcon}>
       <path d={rising ? "M1.5 20.5h29v-17l-29 9z" : "M1.5 20.5h29v-8l-29-9z"} />
@@ -380,7 +380,7 @@ function Segments({ segments, heartRate, cadence, headingId }: SegmentsProps) {
               <span className={styles.segmentMark}>
                 {segment.kind === "ramp" ? (
                   <span aria-label={segment.rising ? "Ramp up" : "Ramp down"} role="img">
-                    <RampIcon rising={segment.rising} />
+                    <SegmentRampIcon rising={segment.rising} />
                   </span>
                 ) : (
                   <ZoneBadge zone={segment.zone} />
