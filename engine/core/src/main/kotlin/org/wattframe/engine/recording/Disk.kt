@@ -57,9 +57,11 @@ internal object Disk {
      */
     fun writeWhole(file: File, text: String) {
         val tmp = File(file.parentFile, file.name + ".tmp")
+        // A file left there is removed (a link or a hard link: the name only, never what it
+        // leads to), and a new one is made: nothing that was there is ever written into.
+        Files.deleteIfExists(tmp.toPath())
         FileChannel.open(
-            tmp.toPath(),
-            StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING, NO_LINKS,
+            tmp.toPath(), StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE, NO_LINKS,
         ).use { channel ->
             val bytes = ByteBuffer.wrap(text.toByteArray(Charsets.UTF_8))
             while (bytes.hasRemaining()) channel.write(bytes)
@@ -67,6 +69,42 @@ internal object Disk {
         }
         Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE)
         syncDirectory(file.parentFile)
+    }
+
+    /** The start of the name a ride's folder gets while it is removed. Never a ride's id. */
+    const val REMOVING_PREFIX = ".removing-"
+
+    /**
+     * Removes a ride's folder so that it is never seen half removed: it is first renamed to
+     * a hidden name in the same folder ([REMOVING_PREFIX]), in one step, and then emptied.
+     * If the rename fails, nothing was touched and this throws. If emptying it fails, the ride
+     * is gone all the same and this returns: what is left is removed by [removeLeftovers].
+     */
+    fun removeRide(dir: File) {
+        val parent = dir.parentFile
+        val hidden = File(parent, REMOVING_PREFIX + dir.name)
+        // A leftover of an earlier removal of a ride with the same name would block the rename.
+        deleteTree(hidden)
+        Files.move(dir.toPath(), hidden.toPath(), StandardCopyOption.ATOMIC_MOVE)
+        syncDirectory(parent)
+        try {
+            deleteTree(hidden)
+            syncDirectory(parent)
+        } catch (e: IOException) {
+            // Hidden already; tried again at the next start of a ride.
+        }
+    }
+
+    /** Removes what is left of rides whose removal stopped halfway (see [removeRide]). Best effort. */
+    fun removeLeftovers(root: File) {
+        val leftovers = root.listFiles { file -> file.name.startsWith(REMOVING_PREFIX) } ?: return
+        for (leftover in leftovers) {
+            try {
+                deleteTree(leftover)
+            } catch (e: IOException) {
+                // Tried again at the next start of a ride.
+            }
+        }
     }
 
     /**

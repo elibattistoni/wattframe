@@ -487,9 +487,94 @@ class RecordingTest {
 
         assertTrue(ride.bench.engine.end())
         assertEquals("keep", target.readText())
-        // The end could not be written: the error is counted, and the ride reads as unfinished.
-        assertEquals(1, ride.bench.ended.single().logErrors)
-        assertFalse(assertNotNull(store.read(ride.id)).finished)
+        // The link is removed, not written through, and the end file is written in its place.
+        assertEquals(0, ride.bench.ended.single().logErrors)
+        assertTrue(assertNotNull(store.read(ride.id)).finished)
+    }
+
+    @Test
+    fun `a file left where a temporary file goes is never written into`() {
+        val target = File(folder, "target.txt").apply { writeText("keep") }
+        val ride = start(RideMode.PLAN, listOf(steady(600, 100)))
+        ride.bench.time.advance(2_000)
+        // A hard link is a second name for the same file: writing to it would change the file.
+        Files.createLink(File(File(root, ride.id), Format.END_FILE + ".tmp").toPath(), target.toPath())
+
+        assertTrue(ride.bench.engine.end())
+        assertEquals("keep", target.readText())
+        assertTrue(assertNotNull(store.read(ride.id)).finished)
+    }
+
+    @Test
+    fun `a link in place of the sessions folder is never used`() {
+        val outside = File(folder, "outside").apply { mkdirs() }
+        val ride = start(RideMode.PLAN, listOf(steady(3, 100)))
+        ride.bench.time.advance(3_000)
+        // The real folder moves out of the way, and a link to it takes its place.
+        val moved = File(outside, "sessions")
+        assertTrue(root.renameTo(moved))
+        Files.createSymbolicLink(root.toPath(), moved.toPath())
+
+        assertEquals(emptyList(), store.ids())
+        assertNull(store.read(ride.id))
+        assertFalse(store.delete(ride.id))
+        assertTrue(File(moved, ride.id).isDirectory)
+        assertFailsWith<IOException> { store.create(RideMode.PLAN, 1_796_760_000_000, "simulated", 200, null) }
+        assertEquals(listOf(ride.id), moved.list()?.toList())
+    }
+
+    @Test
+    fun `a ride is never seen half removed, and what a removal left is cleared later`() {
+        val ride = start(RideMode.PLAN, listOf(steady(3, 100)))
+        ride.bench.time.advance(3_000)
+        // A folder inside the ride whose content cannot be removed.
+        val stuck = File(File(root, ride.id), "stuck").apply { mkdirs() }
+        File(stuck, "file").writeText("x")
+        assertTrue(stuck.setWritable(false))
+        val hiddenStuck = File(File(root, Disk.REMOVING_PREFIX + ride.id), "stuck")
+        try {
+            assertTrue(store.delete(ride.id))
+            assertEquals(emptyList(), store.ids())
+            assertNull(store.read(ride.id))
+            assertEquals(listOf(Disk.REMOVING_PREFIX + ride.id), root.list()?.toList())
+        } finally {
+            hiddenStuck.setWritable(true)
+            stuck.setWritable(true)
+        }
+
+        val next = store.create(RideMode.PLAN, 1_796_770_000_000, "simulated", 200, null)
+        assertEquals(listOf(next.id), root.list()?.toList())
+    }
+
+    @Test
+    fun `a required file emptied or cut at its start is reported`() {
+        val ride = start(RideMode.PLAN, listOf(steady(6, 100)))
+        ride.bench.time.advance(6_000)
+        file(ride, Format.ROWS_FILE).writeText("")
+        val events = file(ride, Format.EVENTS_FILE)
+        events.writeText(events.readText().substringAfter('\n'))
+
+        val read = assertNotNull(store.read(ride.id))
+        assertEquals(listOf(Format.ROWS_FILE, Format.EVENTS_FILE), read.unreadableFiles)
+        assertEquals(emptyList(), read.rows)
+        // What is left of the events is still read.
+        assertTrue(read.events.isNotEmpty())
+    }
+
+    @Test
+    fun `rows lost after the end was written are reported`() {
+        val ride = start(RideMode.PLAN, listOf(steady(6, 100)))
+        ride.bench.time.advance(6_000)
+        assertTrue(assertNotNull(store.read(ride.id)).unreadableFiles.isEmpty())
+
+        // The last two rows never reached the disk (a final save that failed, then a power cut).
+        val rows = file(ride, Format.ROWS_FILE)
+        rows.writeText(rows.readLines().dropLast(2).joinToString("\n", postfix = "\n"))
+
+        val read = assertNotNull(store.read(ride.id))
+        assertTrue(read.finished)
+        assertEquals(listOf(Format.ROWS_FILE), read.unreadableFiles)
+        assertEquals(ride.memory.rows.dropLast(2), read.rows)
     }
 
     @Test

@@ -174,8 +174,7 @@ class FileRideLog internal constructor(
                 // The file is removed just below.
             }
         }
-        Disk.deleteTree(dir)
-        Disk.syncDirectory(dir.parentFile)
+        Disk.removeRide(dir)
     }
 
     companion object {

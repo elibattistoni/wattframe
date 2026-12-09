@@ -4,6 +4,7 @@ import java.io.File
 import java.io.IOException
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -34,7 +35,13 @@ class SessionStore internal constructor(private val root: File, private val sink
      * start, call [FileRideLog.discard].
      */
     fun create(mode: RideMode, startedWallMs: Long, source: String, ftpW: Int?, info: String?): FileRideLog {
-        Files.createDirectories(root.toPath())
+        if (rootIsLink()) throw IOException("the sessions folder is a link")
+        if (!Files.exists(root.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+            Files.createDirectories(root.toPath())
+            // The new folder's name is in its parent: put it on the disk too.
+            Disk.syncDirectory(root.parentFile)
+        }
+        Disk.removeLeftovers(root)
         val base = ID_FORMAT.format(Instant.ofEpochMilli(startedWallMs))
         var id = base
         var dir = File(root, id)
@@ -84,6 +91,7 @@ class SessionStore internal constructor(private val root: File, private val sink
 
     /** The ids of the rides that have a header, oldest first. */
     fun ids(): List<String> {
+        if (rootIsLink()) return emptyList()
         val folders = root.listFiles { file -> isId(file.name) && Disk.isDirectory(file) } ?: return emptyList()
         return folders.filter { Disk.isFile(File(it, Format.HEADER_FILE)) }
             .map { it.name }
@@ -100,7 +108,7 @@ class SessionStore internal constructor(private val root: File, private val sink
      * listed in [Recording.unreadableFiles]; what the other files hold is still returned.
      */
     fun read(id: String): Recording? {
-        if (!isId(id)) return null
+        if (!isId(id) || rootIsLink()) return null
         val dir = File(root, id)
         if (!Disk.isDirectory(dir)) return null
         val unreadable = ArrayList<String>()
@@ -117,14 +125,27 @@ class SessionStore internal constructor(private val root: File, private val sink
 
         val header = Format.parseHeader(load(Format.HEADER_FILE, required = false) ?: return null) ?: return null
         val info = load(Format.INFO_FILE, required = false)
-        val steps = readLines(load(Format.STEPS_FILE, required = true) ?: "", Format.STEPS_COLUMNS, Format::parseStep)
-        val rows = readLines(load(Format.ROWS_FILE, required = true) ?: "", Format.ROWS_COLUMNS, Format::parseRow)
-        val events = readLines(load(Format.EVENTS_FILE, required = true) ?: "", Format.EVENTS_COLUMNS, Format::parseEvent)
+        // A file the writer made always starts with its line of column names. Without it
+        // (a file emptied or cut at its start) what it held is lost, whatever is left.
+        fun <T : Any> csv(name: String, columns: String, parse: (String) -> T?): Lines<T> {
+            val text = load(name, required = true) ?: return Lines(emptyList(), 0)
+            if (!text.startsWith(columns + "\n")) unreadable.add(name)
+            return readLines(text, columns, parse)
+        }
+
+        val steps = csv(Format.STEPS_FILE, Format.STEPS_COLUMNS, Format::parseStep)
+        val rows = csv(Format.ROWS_FILE, Format.ROWS_COLUMNS, Format::parseRow)
+        val events = csv(Format.EVENTS_FILE, Format.EVENTS_COLUMNS, Format::parseEvent)
         // No end file: the ride did not end properly. An end file that cannot be read whole
         // is unreadable as well.
         val endText = load(Format.END_FILE, required = false)
         val end = endText?.let { Format.parseEnd(it, header.mode) }
         if (endText != null && end == null) unreadable.add(Format.END_FILE)
+        // A row the engine counts is a row in the file. Fewer rows than the end file counts:
+        // some were lost after they were written (a final save that failed, then a power cut).
+        if (end != null && rows.items.size < end.rows && Format.ROWS_FILE !in unreadable) {
+            unreadable.add(Format.ROWS_FILE)
+        }
         return Recording(
             header = header,
             info = info,
@@ -142,15 +163,22 @@ class SessionStore internal constructor(private val root: File, private val sink
      * still being recorded.
      */
     fun delete(id: String): Boolean {
-        if (!isId(id) || id in open) return false
+        if (!isId(id) || id in open || rootIsLink()) return false
+        val dir = File(root, id)
+        if (!Files.exists(dir.toPath(), LinkOption.NOFOLLOW_LINKS)) return true
         return try {
-            Disk.deleteTree(File(root, id))
-            Disk.syncDirectory(root)
+            Disk.removeRide(dir)
             true
         } catch (e: IOException) {
             false
         }
     }
+
+    /**
+     * Only this code writes here, so a link in place of the sessions folder was put by
+     * something else and could lead anywhere: it is never used.
+     */
+    private fun rootIsLink(): Boolean = Files.isSymbolicLink(root.toPath())
 
     companion object {
         private const val MAX_SAME_SECOND = 100
