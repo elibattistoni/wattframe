@@ -223,7 +223,8 @@ Decisions:
 
 One folder per ride, in `sessions/` in the app's private folder. The folder's name is the
 ride's id: its start time in UTC, as `20261208-204512`; a second ride started in the same
-second gets `-2`, and so on. Only `SessionStore` and `FileRideLog` write there. An id that
+second gets `-2`, and so on. While the app runs an id is never given out twice, even after
+its ride was discarded or deleted (the follower relies on it, see "The engine plugin"). Only `SessionStore` and `FileRideLog` write there. An id that
 comes from outside is used only if it has that form, so it can never point out of the folder.
 
 | File         | What it holds                                                                                   | Written                                                    |
@@ -363,13 +364,15 @@ says there is no ride.
 - **Every call answers with the state right after it**, so the interface never waits for an
   event. `followEngine` reads the state at once, takes every update and reads again when the
   app comes back to the front: updates sent while Android paused the web view are lost. A
-  read whose answer is older than a state already passed on is dropped. So is a state the
-  engine made before the last one passed on, which can still arrive after it (an update that
-  crossed a read's answer on the bridge): one of the same ride with a lower `sessionMs` (that
-  clock never stops, unlike `workoutMs`; an equal one passes), or one of a ride the last
-  state's `lastEnded` says has ended. No ride, or a new one, always passes. An old "no ride"
-  that arrives after a new ride's first state is not caught: it cannot be told from a ride
-  that went away without an end. A view that missed a
+  state is never replaced by one the engine made before it, whatever order they arrive in
+  (an update can cross a read's answer on the bridge). Where the states say it, that order
+  is theirs: of two states of one ride, the higher `sessionMs` is the later (that clock never
+  stops, unlike `workoutMs`), and a state of the ride the last one's `lastEnded` names is
+  older, since a ride ID is never given out twice while the app runs (`SessionStore` and the
+  stand-in remember every ID they gave out, even of a ride discarded or deleted). Otherwise
+  (no ride, another ride, an equal clock), the order the reads and updates began in decides:
+  of two reads the later one wins. An old "no ride" that arrives after a new ride's first
+  state is not caught: it cannot be told from a ride that went away without an end. A view that missed a
   `rideEnded` (the web view was paused, or the activity was made again) finds it in
   `lastEnded`. `engineFollower` is the same with a `read()` that asks again, in the same
   order: a view calls it after a command, so it shows what the command did without waiting
@@ -557,7 +560,8 @@ that the list does not read every recording whole each time it opens (an hour is
 rows): a summary is worked out from `readRide` once, for a ride that has none, and the file
 is written again without the rides that are gone. A kept summary is used only if its start
 time (to the millisecond) and time ridden match what the engine lists under that id: an id
-comes back when a ride is deleted and another starts in the same second. A ride whose
+can come back, in a later run of the app, when a ride is deleted and another starts in the
+same second. A ride whose
 recording holds values the engine never writes (a power that is not a number, columns of
 different lengths, a date no JavaScript date can hold) is left out of the list, alone. A summary that cannot be used, a file of
 another version (raise `SUMMARY_VERSION` when the rule or the thumbnail changes) or a read or
