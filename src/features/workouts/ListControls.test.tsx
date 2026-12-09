@@ -144,6 +144,7 @@ test("the chip and the order stay after a workout's view, and the lists keep the
   fireEvent.click(screen.getByRole("button", { name: "Workouts" }));
   expect(namesIn("Planned workouts")).toEqual(["endurance short", "Endurance 90"]);
   expect(chip("Endurance").getAttribute("aria-pressed")).toBe("true");
+  expect(sortButton().textContent).toBe("Z–A");
 
   // The Completed list has its own, still All and newest first.
   fireEvent.click(screen.getByRole("tab", { name: /^Completed/ }));

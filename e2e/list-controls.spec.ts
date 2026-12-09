@@ -87,3 +87,64 @@ test("the chips scroll sideways and the Sort button stays on a small phone", asy
   const firstRow = await boxOf(rows(page).nth(0));
   expect(groupBox.y + groupBox.height).toBeLessThanOrEqual(firstRow.y);
 });
+
+/** How far a chip's right edge is from where the fade begins: 0 or less is clear of it. */
+async function intoFade(page: Page, name: string) {
+  const strip = await boxOf(chips(page));
+  const chip = await boxOf(chips(page).getByRole("button", { name, exact: true }));
+  return chip.x + chip.width - (strip.x + strip.width - 44);
+}
+
+test("on a keyboard the arrows move the tick and Enter takes it", async ({ page }) => {
+  await openWithWorkouts(page);
+  await sortButton(page).tap();
+  const newest = sheet(page).getByRole("radio", { name: "Newest first" });
+  await newest.focus();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  // Still open: nothing is taken yet, and the list is as it was.
+  await expect(sheet(page)).toBeVisible();
+  await expect(sheet(page).getByRole("radio", { name: "Name A–Z" })).toBeChecked();
+  await expect(sortButton(page)).toHaveText("Newest");
+
+  await page.keyboard.press("Enter");
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(sortButton(page)).toHaveText("A–Z");
+  await expect(rows(page).nth(0)).toContainText("All out");
+  await expect(sortButton(page)).toBeFocused();
+
+  // Space takes the ticked order as well.
+  await page.keyboard.press("Enter");
+  await sheet(page).getByRole("radio", { name: "Name A–Z" }).focus();
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Space");
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(sortButton(page)).toHaveText("Oldest");
+});
+
+test("a chip reached with Tab, and the last one, come clear of the fade", async ({ page }) => {
+  await openWithWorkouts(page);
+  await chips(page).getByRole("button", { name: "Endurance" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(chips(page).getByRole("button", { name: "Tempo" })).toBeFocused();
+  expect(await intoFade(page, "Tempo")).toBeLessThanOrEqual(0.5);
+
+  // Scrolled to the end, under the widest Sort label, the last chip is whole.
+  await chips(page).evaluate((element) => (element.scrollLeft = element.scrollWidth));
+  expect(await intoFade(page, "Anaerobic")).toBeLessThanOrEqual(0.5);
+});
+
+test("back on the list, the chip that is on is in sight", async ({ page }) => {
+  await openWithWorkouts(page);
+  const anaerobic = chips(page).getByRole("button", { name: "Anaerobic" });
+  await anaerobic.scrollIntoViewIfNeeded();
+  await anaerobic.tap();
+  const bar = page.getByRole("navigation", { name: "Main" });
+  await bar.getByRole("button", { name: "Profile" }).tap();
+  await bar.getByRole("button", { name: "Workouts" }).tap();
+
+  await expect(anaerobic).toHaveAttribute("aria-pressed", "true");
+  expect(await intoFade(page, "Anaerobic")).toBeLessThanOrEqual(0.5);
+  const strip = await boxOf(chips(page));
+  expect((await boxOf(anaerobic)).x).toBeGreaterThanOrEqual(strip.x);
+});

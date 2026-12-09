@@ -56,3 +56,21 @@ test("the list handed over is not changed", () => {
   viewOf(items, { category: null, sort: "nameAZ" });
   expect(items).toEqual(copy);
 });
+
+test("names equal but for case and accents keep the newest first, in both orders", () => {
+  const same: Listed[] = [
+    { name: "zone", category: 1 },
+    { name: "Zóne", category: 2 },
+    { name: "ZONE", category: 3 },
+  ];
+  expect(names(viewOf(same, { category: null, sort: "nameAZ" }))).toEqual([
+    "zone 1",
+    "Zóne 2",
+    "ZONE 3",
+  ]);
+  expect(names(viewOf(same, { category: null, sort: "nameZA" }))).toEqual([
+    "zone 1",
+    "Zóne 2",
+    "ZONE 3",
+  ]);
+});
