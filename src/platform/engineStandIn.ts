@@ -199,11 +199,13 @@ function interruptedEnd(ride: RecordedRide): NonNullable<RecordedRide["end"]> | 
   if (lastEvent !== undefined && (typeof lastEvent !== "object" || lastEvent === null)) return null;
   const event = lastEvent as
     Partial<Record<"wallMs" | "sessionMs" | "workoutMs", unknown>> | undefined;
-  const lastRowWall: unknown = ride.rows.wallMs.at(-1) ?? 0;
-  const lastRowWorkout: unknown = ride.rows.workoutMs.at(-1) ?? 0;
-  const eventWall = event?.wallMs ?? 0;
-  const eventSession = event?.sessionMs ?? 0;
-  const eventWorkout = event?.workoutMs ?? 0;
+  // 0 only where there is no row, or no event: a row or event there must have its times.
+  const hasRow = count > 0;
+  const lastRowWall: unknown = hasRow ? ride.rows.wallMs.at(-1) : 0;
+  const lastRowWorkout: unknown = hasRow ? ride.rows.workoutMs.at(-1) : 0;
+  const eventWall = event ? event.wallMs : 0;
+  const eventSession = event ? event.sessionMs : 0;
+  const eventWorkout = event ? event.workoutMs : 0;
   if (
     !isNumber(lastRowWall) ||
     !isNumber(lastRowWorkout) ||
@@ -597,8 +599,11 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
       const record = stored.find(hasId);
       // Nothing there by that id: gone already.
       if (record === undefined) return Promise.resolve({ done: true });
-      // A record that cannot be read, or a ride that ended, is left alone.
-      if (!isRecordedRide(record) || record.end !== null) return Promise.resolve({ done: false });
+      // A record that cannot be read, a ride that ended, or one whose end cannot be worked
+      // out (never offered) is left alone.
+      if (!isRecordedRide(record) || record.end !== null || interruptedEnd(record) === null) {
+        return Promise.resolve({ done: false });
+      }
       return Promise.resolve({ done: saveStored(stored.filter((item) => !hasId(item))) });
     } catch (e) {
       return Promise.reject(e);

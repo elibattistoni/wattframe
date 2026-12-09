@@ -674,7 +674,7 @@ test("an interrupted ride's session is never shorter than its workout", async ()
   ]);
 });
 
-test("an interrupted record with a value that is not a number is never offered or saved", async () => {
+test("an interrupted record with a time that is not a number is never offered, saved or discarded", async () => {
   const badRow = interruptedRide([{ seconds: 3, watts: 150 }], {
     startedWallMs: Date.UTC(2026, 11, 3, 8),
   });
@@ -687,13 +687,22 @@ test("an interrupted record with a value that is not a number is never offered o
     ...interruptedRide([{ seconds: 3, watts: 150 }], { startedWallMs: Date.UTC(2026, 11, 5, 8) }),
     events: [null],
   };
-  const records = [badRow, badEvent, notAnEvent];
+  const nullRow = interruptedRide([{ seconds: 3, watts: 150 }], {
+    startedWallMs: Date.UTC(2026, 11, 6, 8),
+  });
+  (nullRow.rows.workoutMs as unknown[])[2] = null;
+  const timelessEvent = {
+    ...interruptedRide([{ seconds: 3, watts: 150 }], { startedWallMs: Date.UTC(2026, 11, 7, 8) }),
+    events: [{ type: "session_start", detail: "" }],
+  };
+  const records = [badRow, badEvent, notAnEvent, nullRow, timelessEvent];
   localStorage.setItem(STORE_KEY, JSON.stringify(records));
   const before = localStorage.getItem(STORE_KEY);
 
   expect((await standIn.listInterrupted()).rides).toEqual([]);
   for (const { id } of records) {
     expect(await standIn.finishInterrupted({ id })).toEqual({ done: false });
+    expect(await standIn.discardInterrupted({ id })).toEqual({ done: false });
   }
   expect(localStorage.getItem(STORE_KEY)).toBe(before);
 });
