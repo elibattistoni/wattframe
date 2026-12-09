@@ -186,6 +186,7 @@ export function WorkoutGraph({ blocks, ftp, onAdd, onBlock, held }: WorkoutGraph
             box={box}
             zones={zonesOf(blocks[index] as Block)}
             base={GRAPH.base}
+            grouped
           />
         ))}
       </svg>

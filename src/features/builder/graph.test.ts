@@ -107,3 +107,38 @@ test("a cool-down slopes down, and its low end never drops out of sight", () => 
   expect(box?.yEnd).toBe(174);
   expect(box?.y).toBe(box?.yStart);
 });
+
+test("intervals are a bar per work and recovery, as wide as their time, a unit apart", () => {
+  const intervals: Block = {
+    type: "intervals",
+    work: { power: 1.1, seconds: 180 },
+    recovery: { power: 0.5, seconds: 180 },
+    repeats: 5,
+  };
+  // 3 minutes of a 60-minute axis are 14.4 units: a bar of 13.4 and a unit of room.
+  const parts = blockBoxes([intervals], 60)[0]?.parts ?? [];
+  expect(parts.map(({ part }) => part)).toEqual(
+    Array.from({ length: 5 }, () => ["work", "recovery"]).flat(),
+  );
+  expect(parts[0]?.x).toBe(GRAPH.left);
+  expect(parts[0]?.width).toBeCloseTo(13.4, 5);
+  expect(parts[1]?.x).toBeCloseTo(GRAPH.left + 14.4, 5);
+  expect(parts[0]?.y).toBeCloseTo(yOfPower(1.1), 5);
+  expect(parts[1]?.y).toBeCloseTo(yOfPower(0.5), 5);
+  // The block reaches as high as its work, and the slot after it sits at its recovery.
+  expect(blockBoxes([intervals], 60)[0]?.y).toBeCloseTo(yOfPower(1.1), 5);
+  expect(slotBox([intervals], 60).y).toBe(Math.min(yOfPower(0.5), GRAPH.base - 46));
+});
+
+test("bars thinner than 3 units touch, so many short rounds still fill their time", () => {
+  const intervals: Block = {
+    type: "intervals",
+    work: { power: 1.2, seconds: 15 },
+    recovery: { power: 0.5, seconds: 15 },
+    repeats: 50,
+  };
+  const parts = blockBoxes([intervals], 60)[0]?.parts ?? [];
+  expect(parts).toHaveLength(100);
+  expect(parts[0]?.width).toBeCloseTo(1.2, 5);
+  expect(parts[99]?.x).toBeCloseTo(GRAPH.left + 99 * 1.2, 5);
+});
