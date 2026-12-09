@@ -101,11 +101,12 @@ export async function loadWorkouts(store: FileStore): Promise<Workout[]> {
 }
 
 /**
- * Saves a workout beside the ones that are known: its own file first, then the index
- * that makes it part of the list. A new workout goes at the end of the index; one that is
- * listed already keeps its place, and its file is replaced. If the second write fails the
- * file is there but not listed, so the list on the phone is still the list on the screen;
- * saving again with the same id writes both again.
+ * Saves a workout beside the ones that are known. A new workout: its own file first, then
+ * the index that makes it part of the list, at the end. If the second write fails the file
+ * is there but not listed, so the list on the phone is still the list on the screen; saving
+ * again with the same id writes both again. A workout that is listed already: only its file
+ * is replaced. The index would not change, and a failed write of it would report a failure
+ * for a workout that is saved.
  */
 export async function saveWorkout(
   store: FileStore,
@@ -120,7 +121,8 @@ export async function saveWorkout(
   }
   await store.write(fileOf(id), text, isWorkout(id));
   const ids = known.map((item) => item.id);
-  if (!ids.includes(id)) ids.push(id);
+  if (ids.includes(id)) return;
+  ids.push(id);
   await store.write(INDEX, JSON.stringify({ version: VERSION, ids }), isIndex);
 }
 

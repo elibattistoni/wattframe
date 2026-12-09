@@ -257,6 +257,22 @@ test("saving a listed workout again replaces its file and keeps its place in the
   expect([...store.files.keys()].filter((name) => name.startsWith("workout-"))).toHaveLength(2);
 });
 
+test("saving a listed workout again writes only its file: an index that cannot be written does not matter", async () => {
+  const store = memoryFileStore();
+  const first = workout(A, "First");
+  const second = workout(B, "Second");
+  await saveWorkout(store, first, []);
+  await saveWorkout(store, second, [first]);
+
+  const write = store.write;
+  store.write = (name, ...rest) =>
+    name === "workouts.json" ? Promise.reject(new Error("disk full")) : write(name, ...rest);
+  const renamed = { ...first, name: "Renamed" };
+  await saveWorkout(store, renamed, [first, second]);
+
+  expect(await loadWorkouts(store)).toEqual([renamed, second]);
+});
+
 test("a deleted workout leaves the index first, then its file goes", async () => {
   const store = memoryFileStore();
   const first = workout(A, "First");
