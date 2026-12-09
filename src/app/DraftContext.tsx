@@ -2,6 +2,7 @@ import { createContext, use, useCallback, useRef, useState } from "react";
 import type { Block } from "../domain/workout";
 import { saveDraft, type Draft } from "../storage/draftFile";
 import type { FileStore } from "../storage/fileStore";
+import { newWorkoutId } from "../storage/workoutFiles";
 
 /** A block that was deleted, so that it can be put back. */
 export interface Deleted {
@@ -47,6 +48,18 @@ interface DraftContextValue {
    * again never empties blocks the rider changed since.
    */
   notEmptied: boolean;
+  /**
+   * The id and the first-save time for saving the Builder's blocks as a planned workout.
+   * The same as long as the blocks are not changed: saving them again (after an error
+   * that may have hidden a save that worked, or when the Builder could not be emptied)
+   * writes the same workout again instead of a copy of it.
+   */
+  saveAttempt: () => SaveAttempt;
+}
+
+export interface SaveAttempt {
+  id: string;
+  created: string;
 }
 
 const DraftContext = createContext<DraftContextValue | null>(null);
@@ -72,6 +85,7 @@ export function DraftProvider({ store, initial, children }: DraftProviderProps) 
   const [pending, setPending] = useState(0);
   const [undo, setUndo] = useState<Undo | null>(null);
   const [notEmptied, setNotEmptied] = useState(false);
+  const attempt = useRef<{ draft: Draft } & SaveAttempt>(null);
 
   function saveBlocks(blocks: Block[], change: { deleted?: Deleted } = {}): Promise<void> {
     setPending((count) => count + 1);
@@ -107,6 +121,8 @@ export function DraftProvider({ store, initial, children }: DraftProviderProps) 
   const forgetUndo = useCallback(() => setUndo((now) => (now?.state === "ready" ? null : now)), []);
 
   async function emptyAfterSave(): Promise<boolean> {
+    // The blocks are saved: a block deleted before that is no longer offered back.
+    setUndo(null);
     try {
       await saveBlocks([]);
       return true;
@@ -114,6 +130,15 @@ export function DraftProvider({ store, initial, children }: DraftProviderProps) 
       setNotEmptied(true);
       return false;
     }
+  }
+
+  function saveAttempt(): SaveAttempt {
+    // Every write shows a new draft, so the same draft means the same blocks.
+    if (attempt.current?.draft !== draft) {
+      attempt.current = { draft, id: newWorkoutId(), created: new Date().toISOString() };
+    }
+    const { id, created } = attempt.current;
+    return { id, created };
   }
 
   return (
@@ -127,6 +152,7 @@ export function DraftProvider({ store, initial, children }: DraftProviderProps) 
         forgetUndo,
         emptyAfterSave,
         notEmptied,
+        saveAttempt,
       }}
     >
       {children}

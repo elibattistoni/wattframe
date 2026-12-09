@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useDraft, type Deleted } from "../../app/DraftContext";
+import { useDraft, type Deleted, type SaveAttempt } from "../../app/DraftContext";
 import { useProfile } from "../../app/ProfileContext";
 import { useWorkouts } from "../../app/WorkoutsContext";
 import {
@@ -12,7 +12,6 @@ import {
 } from "../../domain/workout";
 import { suggestName } from "../../domain/workoutName";
 import { formatRange, zoneRanges, type ZoneId } from "../../domain/zones";
-import { newWorkoutId } from "../../storage/workoutFiles";
 import { PrimaryButton, SmallButton } from "../../ui/Button";
 import { Message } from "../../ui/Message";
 import { ZoneBadge } from "../../ui/ZoneBadge";
@@ -33,8 +32,11 @@ type Open =
   | { sheet: "edit"; index: number }
   | { sheet: "actions"; index: number }
   | { sheet: "clear" }
-  /** `id` is the saved workout's: made once per sheet, so trying again writes the same files. */
-  | { sheet: "save"; id: string };
+  /**
+   * The saved workout's id and first-save time: the same for the same blocks, so trying
+   * again writes the same files.
+   */
+  | ({ sheet: "save" } & SaveAttempt);
 
 interface BuilderViewProps {
   /** The workout was saved as a planned workout, under this id. */
@@ -49,8 +51,17 @@ interface BuilderViewProps {
 export function BuilderView({ onSaved }: BuilderViewProps) {
   const { profile, saveFtp } = useProfile();
   const { addWorkout } = useWorkouts();
-  const { draft, saveBlocks, saving, undo, putBack, forgetUndo, emptyAfterSave, notEmptied } =
-    useDraft();
+  const {
+    draft,
+    saveBlocks,
+    saving,
+    undo,
+    putBack,
+    forgetUndo,
+    emptyAfterSave,
+    notEmptied,
+    saveAttempt,
+  } = useDraft();
   const [open, setOpen] = useState<Open | null>(null);
   const viewRef = useRef<HTMLDivElement>(null);
   /** What gets the focus once the sheets are closed, when what had it is gone. */
@@ -205,10 +216,7 @@ export function BuilderView({ onSaved }: BuilderViewProps) {
 
         {blocks.length > 0 && ftp !== null ? (
           <div className={styles.save}>
-            <PrimaryButton
-              onClick={() => show({ sheet: "save", id: newWorkoutId() })}
-              held={saving}
-            >
+            <PrimaryButton onClick={() => show({ sheet: "save", ...saveAttempt() })} held={saving}>
               Save workout
             </PrimaryButton>
           </div>
@@ -222,8 +230,8 @@ export function BuilderView({ onSaved }: BuilderViewProps) {
           blocks={blocks.length}
           ftp={ftp}
           onSave={async (name) => {
-            const { id } = open;
-            await addWorkout({ id, name, created: new Date().toISOString(), blocks, tags: [] });
+            const { id, created } = open;
+            await addWorkout({ id, name, created, blocks, tags: [] });
             // The workout is in Planned, and the Builder starts again empty. If the empty
             // draft cannot be written the blocks stay here, and the Builder says so; the
             // workout is saved all the same.

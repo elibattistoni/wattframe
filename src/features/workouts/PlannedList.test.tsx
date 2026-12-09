@@ -247,9 +247,14 @@ test("if the workout cannot be saved the sheet says so, and trying again saves i
 test("a save that failed but reached the phone is not dropped by the next save", async () => {
   const store = await openWithOneSaved();
 
-  // The rider gives up on it, and saves the Builder's workout again under another name.
+  // The rider gives up on it, changes the Builder's workout and saves that one.
   fireEvent.click(inSheet("Cancel"));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  fireEvent.click(button(/^Block 3 of 3/));
+  fireEvent.click(inSheet(/^Delete block/));
+  await waitFor(() =>
+    expect(screen.getAllByRole("button", { name: /^Block \d of 2/ })).toHaveLength(2),
+  );
   fireEvent.click(button("Save workout"));
   fireEvent.change(nameField(), { target: { value: "Third" } });
   fireEvent.click(inSheet("Save"));
@@ -262,6 +267,31 @@ test("a save that failed but reached the phone is not dropped by the next save",
     "Second",
     "Third",
   ]);
+});
+
+test("a save that failed but reached the phone is listed once the Workouts view opens", async () => {
+  await openWithOneSaved();
+
+  fireEvent.click(inSheet("Cancel"));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  goTo("Workouts");
+
+  await waitFor(() => expect(listedNames()).toEqual(["Second", "First"]));
+});
+
+test("saving the same blocks again after such a save writes the same workout, not a copy", async () => {
+  const store = await openWithOneSaved();
+
+  fireEvent.click(inSheet("Cancel"));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  fireEvent.click(button("Save workout"));
+  fireEvent.change(nameField(), { target: { value: "Renamed" } });
+  fireEvent.click(inSheet("Save"));
+
+  await screen.findByRole("list", { name: "Planned workouts" });
+  expect(listedNames()).toEqual(["Renamed", "First"]);
+  expect((await loadWorkouts(store)).map((workout) => workout.name)).toEqual(["First", "Renamed"]);
+  expect([...store.files.keys()].filter((name) => name.startsWith("workout-"))).toHaveLength(2);
 });
 
 test("trying again after a save that failed but reached the phone lists the workout once", async () => {
@@ -351,6 +381,48 @@ test("a change made after that ends the offer: Try again never empties newer blo
   goTo("Builder");
   expect(screen.getByRole("status").textContent).toBe("");
   expect(screen.getAllByRole("button", { name: /^Block \d of 2/ })).toHaveLength(2);
+});
+
+test("saving blocks the Builder could not empty writes the same workout again, not a copy", async () => {
+  const store = await saveWithoutEmptying();
+
+  fireEvent.click(button("Save workout"));
+  fireEvent.click(inSheet("Save"));
+
+  await screen.findByRole("list", { name: "Planned workouts" });
+  expect(rows()).toHaveLength(1);
+  expect(await loadWorkouts(store)).toHaveLength(1);
+});
+
+test("saving ends an Undo that failed: the Builder then offers only to empty itself", async () => {
+  const store = openApp({ blocks: endurance });
+  goTo("Builder");
+  fireEvent.click(button(/^Block 3 of 3/));
+  fireEvent.click(inSheet(/^Delete block/));
+  await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Block deletedUndo"));
+
+  const write = store.write;
+  store.write = (name, ...rest) =>
+    name === "draft.json" ? Promise.reject(new Error("disk full")) : write(name, ...rest);
+  fireEvent.click(button("Undo"));
+  await screen.findByText("The block could not be put back");
+
+  fireEvent.click(button("Save workout"));
+  fireEvent.click(inSheet("Save"));
+  await screen.findByRole("list", { name: "Planned workouts" });
+  goTo("Builder");
+  await waitFor(() =>
+    expect(screen.getByRole("status").textContent).toBe(
+      "Saved, but the Builder could not be emptiedTry again",
+    ),
+  );
+
+  store.write = write;
+  fireEvent.click(button("Try again"));
+  expect(await screen.findByRole("button", { name: "Add first block" })).toBeTruthy();
+  // Emptied, not the deleted block put back.
+  expect(await loadDraft(store)).toEqual({ blocks: [] });
+  expect((await loadWorkouts(store))[0]?.blocks).toHaveLength(2);
 });
 
 test("New and Saved last until the Workouts view is left", async () => {
