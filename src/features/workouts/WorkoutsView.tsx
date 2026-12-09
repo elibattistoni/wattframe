@@ -40,13 +40,6 @@ export function WorkoutsView({ tab, savedWorkout, onShowTab, onGo }: WorkoutsVie
   // the same instant the later one comes first as well.
   const planned = [...workouts].reverse().sort((a, b) => b.created.localeCompare(a.created));
   const saved = planned.find((workout) => workout.id === savedWorkout);
-  // A screen reader announces a status line that changes, not one that arrives with its
-  // text: the list comes with an empty message, and the text follows a frame later.
-  const [listShown, setListShown] = useState(false);
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => setListShown(true));
-    return () => cancelAnimationFrame(frame);
-  }, []);
   const { ftp } = profile;
   const [settingFtp, setSettingFtp] = useState(false);
   // A new rider: until the FTP is set, the Planned list shows the welcome.
@@ -138,7 +131,7 @@ export function WorkoutsView({ tab, savedWorkout, onShowTab, onGo }: WorkoutsVie
                 ))}
               </ul>
               <Message
-                text={saved && listShown ? "Saved" : null}
+                text={saved ? "Saved" : null}
                 detail={saved ? `${saved.name} is in Planned` : undefined}
               />
             </>

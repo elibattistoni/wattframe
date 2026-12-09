@@ -620,8 +620,11 @@ test("a write that is still running when the Builder is left holds it on return 
   goTo("Builder");
 
   expect(blockNames()).toHaveLength(1);
-  // The undo that is running is still on the screen, and still held.
-  expect(button("Undo").disabled).toBe(true);
+  // The undo that is running is still on the screen (a frame later, so that it is
+  // announced), and still held.
+  expect((await screen.findByRole<HTMLButtonElement>("button", { name: "Undo" })).disabled).toBe(
+    true,
+  );
   fireEvent.click(button(/^Block 1 of 1/));
   fireEvent.click(button("Clear"));
   expect(screen.queryByRole("dialog")).toBeNull();
@@ -654,7 +657,7 @@ test("an undo that fails while the rider is elsewhere says so on return, and can
   // Still there after leaving again: the rider asked for the block and does not have it.
   goTo("Profile");
   goTo("Builder");
-  fireEvent.click(button("Try again"));
+  fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
   await waitFor(() => expect(blockNames()).toHaveLength(2));
   expect(savedBlocks(store)).toEqual([steady(100, 600), steady(170, 300)]);
   expect(screen.getByRole("status").textContent).toBe("");

@@ -316,8 +316,11 @@ async function saveWithoutEmptying() {
   await waitFor(() => expect(button("Save workout").getAttribute("aria-disabled")).toBeNull());
   // The workout is saved; the blocks stay, and the Builder says why they are still here.
   expect(screen.getAllByRole("button", { name: /^Block \d of 3/ })).toHaveLength(3);
-  expect(screen.getByRole("status").textContent).toBe(
-    "Saved, but the Builder could not be emptiedTry again",
+  // The Builder comes with the message: it shows a frame later, so that it is announced.
+  await waitFor(() =>
+    expect(screen.getByRole("status").textContent).toBe(
+      "Saved, but the Builder could not be emptiedTry again",
+    ),
   );
   store.write = write;
   return store;

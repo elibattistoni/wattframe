@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { CheckIcon } from "./icons";
 import styles from "./Message.module.css";
 
@@ -13,14 +14,22 @@ interface MessageProps {
 }
 
 /**
- * A short message that floats at the bottom of a view after something happened.
+ * A short message at the bottom of a view after something happened.
  * The place it is announced from is always on the page, so a screen reader hears the
- * text when it appears.
+ * text when it appears. A screen reader announces a status line that changes, not one
+ * that arrives with its text: a message that comes with the view is shown a frame later.
  */
 export function Message({ text, detail, tone = "done", action }: MessageProps) {
+  const [placed, setPlaced] = useState(text === null);
+  useEffect(() => {
+    if (placed) return;
+    const frame = requestAnimationFrame(() => setPlaced(true));
+    return () => cancelAnimationFrame(frame);
+  }, [placed]);
+
   return (
     <div role="status" className={styles.place}>
-      {text === null ? null : (
+      {text === null || !placed ? null : (
         <div className={styles.message}>
           {tone === "done" ? (
             <span className={styles.mark}>
