@@ -6,7 +6,8 @@ import { characters } from "../../domain/characters";
 import { formatRange, zoneRanges } from "../../domain/zones";
 import { SmallButton } from "../../ui/Button";
 import { OptionRow } from "../../ui/OptionRow";
-import { PencilIcon, ProfileIcon, SlidersIcon } from "../../ui/icons";
+import { BellIcon, PencilIcon, ProfileIcon, SlidersIcon } from "../../ui/icons";
+import { SwitchRow } from "../../ui/SwitchRow";
 import { ViewTitle } from "../../ui/ViewTitle";
 import { ZoneBadge } from "../../ui/ZoneBadge";
 import { ShownWhileRidingSheet } from "../ride/ShownWhileRidingSheet";
@@ -16,14 +17,16 @@ import styles from "./ProfileView.module.css";
 
 /**
  * The Profile view: the rider's name, the FTP and the six zones it gives.
- * "While riding" opens the sheet that chooses the values shown on the Ride view. Devices join it later.
+ * "While riding" opens the sheet that chooses the values shown on the Ride view, and turns the
+ * block change alerts on or off. Devices join it later.
  */
 export function ProfileView() {
   const { profile, saveFtp, saveName } = useProfile();
   const [editingFtp, setEditingFtp] = useState(false);
   const [editingName, setEditingName] = useState(false);
   const [choosingMetrics, setChoosingMetrics] = useState(false);
-  const chosen = useRideSettings().settings.metrics.length;
+  const { settings, setBlockAlerts } = useRideSettings();
+  const chosen = settings.metrics.length;
   const { ftp, name } = profile;
 
   return (
@@ -90,6 +93,14 @@ export function ProfileView() {
           title="Shown while riding"
           detail={`${chosen} of ${MAX_RIDE_METRICS} chosen · power and In zone always shown`}
           onClick={() => setChoosingMetrics(true)}
+        />
+        {/* The notification over other apps joins this switch in R0.3. */}
+        <SwitchRow
+          icon={<BellIcon size={20} />}
+          title="Block change alerts"
+          detail="Sound and screen edge 5 s before"
+          on={settings.blockAlerts}
+          onChange={setBlockAlerts}
         />
       </section>
 

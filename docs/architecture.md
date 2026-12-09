@@ -508,9 +508,10 @@ the files but the ride summaries are read before the app is shown (`src/app/Star
 so no view has a loading state; the Completed list, which asks the engine, is the one
 exception.
 
-`ride.json` holds `{ version, mode, metrics }`: the Ride ready view's tab and the values
-shown on the Ride view (see "Shown while riding"). `metrics` was added without raising the
-version: a file without it has the defaults. A list with an id this version does not know,
+`ride.json` holds `{ version, mode, metrics, blockAlerts }`: the Ride ready view's tab, the
+values shown on the Ride view (see "Shown while riding") and whether block change alerts are
+on (see "Block change alerts"). `metrics` and `blockAlerts` were added without raising the
+version: a file without them has the defaults, and only `false` turns the alerts off. A list with an id this version does not know,
 an id twice or more than four is cleaned, not refused, so the tab chosen survives it.
 
 **Planned workouts** (`src/storage/workoutFiles.ts`):
@@ -1240,6 +1241,55 @@ while one exists.
     are drawn once for the ride, the line only when the power ridden changes (its revision).
   - **On a phone shorter than 700 px** the large numbers shrink to 44 px; at 320 × 568 the
     view scrolls to Pause. At the design's 360 × 728 everything fits.
+  - **Block change alerts** (`blockAlerts.ts`, `useBlockCountdown.ts`, `BlockChangeEdge.tsx`,
+    `src/platform/alertSound.ts`; board 19 of "Android v1", R0.2 slice 13): 5 s before each
+    step change the alert sound plays once and the edge of the app's area pulses once a
+    second at 5, 4, 3, 2 and 1 s, then once more, longer and stronger, for a full second at
+    the change. Every pulse is in the colour of the step that is coming (its start zone);
+    Recovery uses `--zone-1-text`, the lighter grey. A pulse fades in over 150 ms and out
+    over 450 ms: a 4 px inset ring and a 40 px glow at half strength (6 px, 56 px, 65 % at
+    the change), drawn over the app's area, not behind Android's bars. With "Remove
+    animations" (`prefers-reduced-motion`, which Android's WebView takes from that setting)
+    the edge stays lit for the last 5 s and goes dark at the change. Nothing in free mode,
+    while paused or on hold, before the end of the last step (the workout ends; no block
+    follows), or with "Block change alerts" off on Profile.
+    - **The timing is in the web view.** Each engine state sets the countdown's clock
+      again from its `stepRemainingMs` and the moment it arrived (a render of the same
+      state again does not move it); local timers fire the beats between updates, and the
+      engine sends an update at each step's end. The change's pulse is kept when the next
+      step's first state arrives, and shown from that state if it comes before the timer,
+      even when another update follows before any timer fires. Within one countdown the
+      pulses only move forward: an update reaches the view a few milliseconds after the
+      engine measured it, so one that arrives just after a beat began can put the clock back
+      into the beat before. That beat is not shown again, and the pulse showing is not cut
+      short: a pulse before the change stays until the next one replaces it (at most a
+      second past its own), so the lit edge of "Remove animations" never goes dark between
+      two. The change's pulse is dropped once an update says the new step is a second old.
+      Reason: one clock for the sound and the pulse, and no change to the engine. In R0.2 the
+      ride goes on hold when the app leaves the front, so nothing has to fire while the web
+      view is away. The alert over other apps (R0.3) needs the engine to time it, from the
+      foreground service.
+    - **The sound plays once per change, on time only**: when the 5 s mark passes while
+      running, at most 300 ms late. A ride resumed with 4 s left, or a view opened more than
+      300 ms after the 5 s mark, gets the pulses still to come but no sound; one opened or
+      resumed within those 300 ms plays it, a little late.
+    - **The sound** is a two-note chime (880 Hz for 140 ms, then 1318.5 Hz for 250 ms, each
+      with a 5 ms rise and an exponential fade), made in code: no audio file. The app's
+      second native plugin, `WattFrameAlerts` (`engine/android`, `WattFrameAlertsPlugin.kt`,
+      `BlockChangeChime.kt`), plays it with an `AudioTrack` at the **media volume** (usage
+      `MEDIA`), so a silent phone still plays it and headphones get it. It asks for a short
+      audio focus that lets other apps lower their sound (`GAIN_TRANSIENT_MAY_DUCK`) and
+      gives it back 150 ms after the chime; when the focus is refused (a phone call) the
+      chime is skipped. A chime that cannot be written, rewound or played gives the focus
+      back at once, and the player is made again for the next chime; after the activity is
+      destroyed a play still on its way makes no new player. It is a plugin of its own so the engine plugin stays the engine's.
+      In a browser `alertSoundStandIn.ts` plays the same notes with the Web Audio API and
+      keeps the time of each in `window.wattframeAlertSounds`, which the browser tests read.
+    - **The switch** ("Block change alerts", `SwitchRow` in Profile's "While riding", under
+      "Shown while riding") is on until the rider turns it off, applies at once and is
+      written to `ride.json` (`blockAlerts`). Its line names the sound and the screen edge;
+      the notification joins it in R0.3. The design's row has no icon; here it has a bell,
+      as the "Shown while riding" row beside it has its icon.
   - **"In zone"** (`zoneClock.ts`): the time since the target entered its current zone, on
     the workout clock. A ±5 W step inside the zone does not restart it; a new step into
     another zone restarts it from the step's start; a ramp that crosses a limit, from the

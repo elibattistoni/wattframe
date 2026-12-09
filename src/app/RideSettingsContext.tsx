@@ -17,6 +17,8 @@ interface RideSettingsContextValue {
    * the screen draws again both count.
    */
   toggleMetric: (id: RideMetricId, on: boolean) => void;
+  /** Turns the block change alerts (sound and screen edge) on or off, at once, and writes it. */
+  setBlockAlerts: (on: boolean) => void;
   /**
    * How a free ride starts, as chosen on the Free ride tab. Kept here, while the app is
    * open, so it survives the Ride ready view closing (Pick mode, another destination);
@@ -35,7 +37,10 @@ interface RideSettingsProviderProps {
   children: React.ReactNode;
 }
 
-/** What the ride screens remember: the tab the Ride ready view opens on, the values shown while riding. */
+/**
+ * What the ride screens remember: the tab the Ride ready view opens on, the values shown while
+ * riding, whether block change alerts are on.
+ */
 export function RideSettingsProvider({ store, initial, children }: RideSettingsProviderProps) {
   const [settings, setSettings] = useState(initial);
   const [freeStart, chooseFreeStart] = useState<FreeStart>("warm-up");
@@ -66,8 +71,14 @@ export function RideSettingsProvider({ store, initial, children }: RideSettingsP
     change({ metrics });
   }
 
+  function setBlockAlerts(on: boolean) {
+    if (on !== latest.current.blockAlerts) change({ blockAlerts: on });
+  }
+
   return (
-    <RideSettingsContext value={{ settings, chooseMode, toggleMetric, freeStart, chooseFreeStart }}>
+    <RideSettingsContext
+      value={{ settings, chooseMode, toggleMetric, setBlockAlerts, freeStart, chooseFreeStart }}
+    >
       {children}
     </RideSettingsContext>
   );

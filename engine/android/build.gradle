@@ -1,5 +1,6 @@
-// The Android side of the session engine: the engine's thread, the simulated devices and
-// the Capacitor plugin. Built only as part of the Android app (android/settings.gradle).
+// The Android side of the session engine: the engine's thread, the simulated devices, the
+// Capacitor plugin and the ride's alert sounds (WattFrameAlertsPlugin). Built only as part
+// of the Android app (android/settings.gradle).
 apply plugin: 'com.android.library'
 apply plugin: 'org.jetbrains.kotlin.android'
 

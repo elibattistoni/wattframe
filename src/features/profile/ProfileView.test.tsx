@@ -525,3 +525,22 @@ test("Profile has a While riding section; its row opens the Shown while riding s
   fireEvent.click(within(sheet).getByRole("button", { name: "Close" }));
   expect(screen.queryByRole("dialog")).toBeNull();
 });
+
+test("Block change alerts are on at first; the switch turns the sound and the edge off, and back on", async () => {
+  const { store } = openProfile(205);
+  const alerts = screen.getByRole("switch", { name: /Block change alerts/ });
+  expect(alerts.textContent).toContain("Sound and screen edge 5 s before");
+  expect(alerts.ariaChecked).toBe("true");
+
+  fireEvent.click(alerts);
+  expect(alerts.ariaChecked).toBe("false");
+  await waitFor(() =>
+    expect(JSON.parse(store.files.get("ride.json") ?? "{}").blockAlerts).toBe(false),
+  );
+
+  fireEvent.click(alerts);
+  expect(alerts.ariaChecked).toBe("true");
+  await waitFor(() =>
+    expect(JSON.parse(store.files.get("ride.json") ?? "{}").blockAlerts).toBe(true),
+  );
+});
