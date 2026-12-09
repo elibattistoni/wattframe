@@ -17,10 +17,13 @@ test("past 30 hours the step grows in whole hours", () => {
 });
 
 test("a damaged clock still gets a handful of ticks", () => {
-  for (const total of [1e12, 1e15 / 1000, Number.MAX_VALUE]) {
+  // 1.07e20: the step rounds to just under a fifth of it, which once drew a sixth tick.
+  for (const total of [1e12, 1e15 / 1000, 1.07e20, Number.MAX_VALUE]) {
     const ticks = timeTicks(total);
     expect(ticks.length).toBeGreaterThan(1);
     expect(ticks.length).toBeLessThanOrEqual(5);
+    // Always rising: no two ticks share a place (or a React key).
+    ticks.slice(1).forEach((at, index) => expect(at).toBeGreaterThan(ticks[index] ?? at));
   }
   for (const total of [-60, Number.NaN, Number.POSITIVE_INFINITY]) {
     expect(timeTicks(total)).toEqual([0]);

@@ -149,7 +149,10 @@ export function timeTicks(totalSeconds: number): number[] {
     Math.ceil(totalSeconds / 5 / 3600) * 60;
   const step = minutes * 60;
   const ticks: number[] = [];
-  for (let at = 0; at < totalSeconds || at === 0; at += step) ticks.push(at);
+  // At most 5: for a huge clock the step can round to just under a fifth of the total.
+  for (let at = 0; (at < totalSeconds || at === 0) && ticks.length < 5; at += step) {
+    ticks.push(at);
+  }
   return ticks;
 }
 
