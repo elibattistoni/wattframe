@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { EngineState, RideEnded, StartRequest } from "./engine";
+import { recordedRide } from "../test/recordedRide";
 import { EngineStandIn, STORE_KEY } from "./engineStandIn";
 
 const plan: StartRequest = {
@@ -403,4 +404,44 @@ test("what is in the stand-in's storage and is not a list of rides reads as none
   expect((await new EngineStandIn().listRides()).rides).toEqual([]);
   localStorage.setItem(STORE_KEY, JSON.stringify([{ id: "../x", rows: {} }, 5]));
   expect((await new EngineStandIn().listRides()).rides).toEqual([]);
+});
+
+test("one damaged record hides only itself", async () => {
+  const intact = recordedRide([{ seconds: 3, watts: 150 }], { name: "Intact" });
+  const later = Date.UTC(2026, 11, 5, 8);
+  const damaged = [
+    { ...recordedRide([{ seconds: 3, watts: 150 }], { startedWallMs: later }), end: undefined },
+    {
+      ...recordedRide([{ seconds: 3, watts: 150 }], { startedWallMs: later + 1000 }),
+      rows: { ...intact.rows, powerW: [150] },
+    },
+    { ...recordedRide([{ seconds: 3, watts: 150 }], { startedWallMs: later + 2000 }), mode: "x" },
+    {
+      ...recordedRide([{ seconds: 3, watts: 150 }], { startedWallMs: later + 3000 }),
+      end: { reason: "user_end" },
+    },
+  ];
+  localStorage.setItem(STORE_KEY, JSON.stringify([intact, ...damaged]));
+  const fresh = new EngineStandIn();
+  expect((await fresh.listRides()).rides.map((ride) => ride.id)).toEqual([intact.id]);
+  expect((await fresh.readRide({ id: intact.id })).ride?.info).toBe(intact.info);
+  expect((await fresh.readRide({ id: damaged[0]?.id ?? "" })).ride).toBeNull();
+});
+
+test("rides of one second are listed as the engine lists them: -10 after -9", async () => {
+  const at = Date.UTC(2026, 11, 5, 8);
+  const rides = [1, 2, 9, 10, 11].map((n) =>
+    recordedRide([{ seconds: 2, watts: 150 }], {
+      startedWallMs: at,
+      id: n === 1 ? "20261205-080000" : `20261205-080000-${n}`,
+    }),
+  );
+  localStorage.setItem(STORE_KEY, JSON.stringify(rides));
+  expect((await new EngineStandIn().listRides()).rides.map((ride) => ride.id)).toEqual([
+    "20261205-080000-11",
+    "20261205-080000-10",
+    "20261205-080000-9",
+    "20261205-080000-2",
+    "20261205-080000",
+  ]);
 });

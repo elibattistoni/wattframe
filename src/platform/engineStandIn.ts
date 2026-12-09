@@ -105,22 +105,74 @@ function recordedStep(index: number, startMs: number, step: StandInStep): Record
   };
 }
 
+const ROW_COLUMNS = [
+  "wallMs",
+  "state",
+  "holdReason",
+  "workoutMs",
+  "stepIndex",
+  "targetW",
+  "appliedW",
+  "powerW",
+  "cadenceRpm",
+  "heartRateBpm",
+] as const satisfies readonly (keyof RecordedRows)[];
+
+const END_REASONS: readonly unknown[] = ["complete", "user_end", "discarded"];
+const isNumber = (value: unknown): value is number =>
+  typeof value === "number" && Number.isFinite(value);
+
+/**
+ * Whether a stored record is a ride the stand-in can hand out: a header, an end (or none),
+ * and every column of rows of the same length. Each record is checked alone, as the engine
+ * reads each folder alone: one damaged record hides only itself.
+ */
+function isRecordedRide(value: unknown): value is RecordedRide {
+  if (typeof value !== "object" || value === null) return false;
+  const ride = value as Record<string, unknown>;
+  const end = ride.end as Record<string, unknown> | null | undefined;
+  const rows = ride.rows as Record<string, unknown> | null | undefined;
+  if (
+    typeof ride.id !== "string" ||
+    !RIDE_ID.test(ride.id) ||
+    (ride.mode !== "plan" && ride.mode !== "free") ||
+    !isNumber(ride.startedWallMs) ||
+    typeof ride.source !== "string" ||
+    (ride.ftp !== null && !isNumber(ride.ftp)) ||
+    (ride.info !== null && typeof ride.info !== "string") ||
+    !Array.isArray(ride.steps) ||
+    !Array.isArray(ride.events) ||
+    !isNumber(ride.droppedLines) ||
+    !Array.isArray(ride.unreadableFiles)
+  ) {
+    return false;
+  }
+  if (end !== null) {
+    if (typeof end !== "object" || !END_REASONS.includes(end.reason)) return false;
+    const times = ["endedWallMs", "sessionMs", "workoutMs", "rows", "missedSeconds"] as const;
+    if (!times.every((key) => isNumber(end[key])) || !isNumber(end.writeErrors)) return false;
+  }
+  if (typeof rows !== "object" || rows === null) return false;
+  const length = Array.isArray(rows.wallMs) ? rows.wallMs.length : -1;
+  return ROW_COLUMNS.every((key) => {
+    const column = rows[key];
+    return Array.isArray(column) && column.length === length;
+  });
+}
+
 /** The recorded rides kept in local storage. Anything that is not a list of rides reads as none. */
 function loadRides(): RecordedRide[] {
   try {
     const data: unknown = JSON.parse(localStorage.getItem(STORE_KEY) ?? "[]");
-    if (!Array.isArray(data)) return [];
-    return data.filter(
-      (ride): ride is RecordedRide =>
-        typeof ride === "object" &&
-        ride !== null &&
-        typeof (ride as RecordedRide).id === "string" &&
-        RIDE_ID.test((ride as RecordedRide).id) &&
-        typeof (ride as RecordedRide).rows === "object",
-    );
+    return Array.isArray(data) ? data.filter(isRecordedRide) : [];
   } catch {
     return [];
   }
+}
+
+/** The number after the dash of a ride that started in the same second as another: 1 without. */
+function sameSecondNumber(id: string): number {
+  return id.length > 15 ? Number(id.slice(16)) : 1;
 }
 
 /** False if the rides could not be kept: the storage is full, or not allowed. */
@@ -355,7 +407,11 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
     this.current();
     const rides = this.recorded()
       .filter((ride) => ride.end !== null && ride.end.reason !== "discarded")
-      .sort((a, b) => b.startedWallMs - a.startedWallMs || (a.id < b.id ? 1 : -1))
+      // Newest first, as the engine lists them: by start, then "-10" after "-9".
+      .sort(
+        (a, b) =>
+          b.startedWallMs - a.startedWallMs || sameSecondNumber(b.id) - sameSecondNumber(a.id),
+      )
       .map(({ id, mode, startedWallMs, source, ftp, end }) => ({
         id,
         mode,
