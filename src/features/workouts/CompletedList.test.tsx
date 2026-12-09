@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "../../App";
 import { STORE_KEY } from "../../platform/engineStandIn";
 import { memoryFileStore } from "../../storage/fileStore";
@@ -29,7 +29,12 @@ const free = recordedRide([{ seconds: 45 * 60, watts: 170 }], {
   info: null,
 });
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  // In 2026, the rides' year: a ride of another year is written with its year.
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 9, 12) });
+});
+afterEach(() => vi.useRealTimers());
 
 function openCompleted(rides: unknown[]) {
   localStorage.setItem(STORE_KEY, JSON.stringify(rides));
