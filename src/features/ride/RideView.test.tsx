@@ -436,7 +436,8 @@ test("leaving the Ride tab while a start is on its way and coming back does not 
   expect(fake.startRide).toHaveBeenCalledTimes(1);
 
   await act(async () => resolve({ result: "started", state: noRide }));
-  expect(fake.reads).toBe(2);
+  // The tap on the view opened again did nothing; the start's own answer reads the state.
+  expect(fake.reads).toBe(1);
   expect(startButton().getAttribute("aria-disabled")).toBeNull();
 });
 

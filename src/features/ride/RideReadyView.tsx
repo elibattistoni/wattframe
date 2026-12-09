@@ -135,9 +135,9 @@ function FreeRidePanel({ saved, onStart }: Pick<RideReadyViewProps, "saved" | "o
   }
 
   async function start() {
-    // A start already on its way is not sent again (see EngineProvider): a second tap
-    // waits for the same answer.
-    if (!trainerReady) return;
+    // While a start is on its way a tap does nothing: its answer belongs to the start that
+    // was sent, maybe from the other tab (EngineProvider still sends one start).
+    if (starting || !trainerReady) return;
     if (ftp === null) {
       setSettingFtp(true);
       return;

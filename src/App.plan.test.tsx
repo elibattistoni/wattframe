@@ -189,6 +189,27 @@ test("a refused start says why, until another workout is chosen", async () => {
   stop();
 });
 
+test("a tap while a start is on its way does nothing, and its refusal is not told under another workout", async () => {
+  let answer: (value: unknown) => void = () => undefined;
+  fake.startRide.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+  const stop = renderApp();
+  goTo("Ride");
+  fireEvent.click(screen.getByRole("button", { name: /Sweet Spot/ }));
+  fireEvent.click(startWorkout());
+  await waitFor(() => expect(startWorkout().getAttribute("aria-disabled")).toBe("true"));
+
+  // Another workout, chosen while the first start is on its way, and a tap on Start.
+  fireEvent.click(screen.getByRole("button", { name: "Pick another" }));
+  fireEvent.click(screen.getByRole("button", { name: /Endurance 90/ }));
+  fireEvent.click(startWorkout());
+  await act(() => answer({ result: "not_in_front", state: noRide }));
+
+  expect(fake.startRide).toHaveBeenCalledTimes(1);
+  expect(chosenName()).toBe("Endurance 90");
+  expect(screen.queryByRole("alert")).toBeNull();
+  stop();
+});
+
 test("Pick another opens the list in Pick mode; a tap on a workout comes back with it", () => {
   const stop = renderApp();
   goTo("Ride");

@@ -66,9 +66,9 @@ export function PlannedPanel({
   const trainerReady = state === null || state.trainer === "ready";
 
   async function start() {
-    // A start already on its way is not sent again (see EngineProvider): a second tap
-    // waits for the same answer.
-    if (!chosen || ftp === null || !trainerReady) return;
+    // While a start is on its way a tap does nothing: its answer belongs to the workout it
+    // was sent for, maybe not the one chosen now (EngineProvider still sends one start).
+    if (starting || !chosen || ftp === null || !trainerReady) return;
     const workout = chosen;
     setProblem(null);
     onStart?.();
