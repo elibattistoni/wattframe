@@ -680,8 +680,8 @@ lives above the views so it is still there after a change of tab.
   workout; a Builder emptied by a save or by Clear follows the Profile again. Deleting the
   last block keeps the FTP, so Undo puts the block back at the same watts.
 - **Adding a block:** the dashed slot, or "Add block before / after" from a block's
-  actions, opens the block types (`AddBlockSheet.tsx`: Warm-up, the six zones, Cool-down, in
-  the order a workout has them), then the block's details. Without an FTP there are no
+  actions, opens the block types (`AddBlockSheet.tsx`: Warm-up, the six zones, Intervals,
+  Cool-down, in the order a workout has them), then the block's details. Without an FTP there are no
   watts to build with: the first tap opens "Set your FTP", and the block types follow when
   it is saved.
 - **The block's details** (`BlockSheet.tsx`): the zone follows the power. − and + move the
@@ -697,12 +697,27 @@ lives above the views so it is still there after a change of tab.
   duration, each stepped (5 W, 30 s) or typed, under a preview of the ramp
   (`RampPreview.tsx`) with its watts at both ends. Each power line says its share of the FTP
   and its zone ("45% FTP · Z1"). An end whose watts did not change keeps its stored share.
+- **Intervals' details** (`IntervalsSheet.tsx`): a Work card and a Recovery card, each with
+  the zone chips, power (5 W) and duration (15 s steps, 0:15 to 60:00), then Repeats and a
+  preview with a bar for every work and recovery (`IntervalsPreview.tsx`); the total time
+  is in the subtitle. A new block (`newIntervals`) is 5 rounds of 3:00 at the power a tap on
+  Z5 gives and 3:00 at the power a tap on Z1 gives (230 and 105 W at 205 W). The block lasts
+  at most 3 hours: Repeats stops at the most rounds that fit, a longer part lowers the rounds
+  at once, and the hint then reads "at most N in 3 hours". Typed text in these fields is
+  taken as for the zone block (a tap selects the value a frame later; browser tests type
+  after that, not with `fill`).
 - **Ramps in the graph** (`BlockShape.tsx`, shared with the planned workout view): a slope
   from the start power to the end power, its colour going from the zone it starts in to the
   zone it ends in (an SVG gradient between the two zone colours). The slot after a ramp is
   as tall as where it ends. Like a steady block, a ramp end above 132 % stops at the top of
   the plot, so a ramp between two powers above 132 % is drawn flat; the scale stays the
   board's for the rare ramp that high.
+- **Intervals in the graph** (`BlockShape.tsx`, geometry in `graph.ts`): a bar for every
+  work and every recovery in its zone's colour, a unit apart (touching when a bar is under
+  3 units). The Builder groups them as on the board: a faint box behind the rounds with
+  "Intervals · N rounds" at its top, "N×" in a narrow box, nothing in a tiny one. The
+  planned workout's profile draws the bars alone. The slot after intervals is as tall as
+  the last recovery.
 - **An edit keeps what it does not change.** Watts are a rounded share, so the details
   sheet gives back the block's stored share unless the watts were changed: an edit of the
   duration never moves the power, at any FTP. `saveDraft` refuses a draft that
@@ -1138,5 +1153,6 @@ Measured with `npm run size` after `npm run build`.
 | 2026-12-09 | Slice 10: chips, Sort (+ R0.2)   | 331 kB (105.7 kB)   | 41.6 kB (7.5 kB) | 170.5 kB |
 | 2026-12-09 | Slice 7: warm-up, cool-down      | 338.8 kB (108.0 kB) | 43.2 kB (7.7 kB) | 170.5 kB |
 | 2026-12-09 | Slice 9: workout FTP (+ R0.2)    | 354.7 kB (112.6 kB) | 50.8 kB (8.7 kB) | 170.5 kB |
+| 2026-12-09 | Slice 8: intervals (+ R0.2)      | 385.9 kB (122.0 kB) | 58.9 kB (9.9 kB) | 170.5 kB |
 
 The baseline is React itself plus the four font files. The debug APK is 9.1 MB.
