@@ -128,7 +128,8 @@ function FreeRidePanel({ saved, onStart }: Pick<RideReadyViewProps, "saved" | "o
   const { profile, saveFtp } = useProfile();
   const { state, refresh, startRide, starting } = useEngine();
   const { ftp } = profile;
-  const [choice, setChoice] = useState<FreeStart>("warm-up");
+  // Kept in the context: it survives a look at the Planned list in Pick mode.
+  const { freeStart: choice, chooseFreeStart: setChoice } = useRideSettings();
   const [settingFtp, setSettingFtp] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
