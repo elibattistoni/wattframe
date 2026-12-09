@@ -511,9 +511,9 @@ so its summary is never kept.
 `ride.json` holds `{ version, mode }`: the tab of the Ride ready view the rider chose last
 (`"plan"` or `"free"`, `src/storage/rideFile.ts`). It is written in the background when the
 tab changes; a write that fails is not reported, and the next start of the app opens on the
-tab saved before. Without the file the view opens on Free ride (until a planned workout can
-be ridden, R0.2 slice 12: until then Start workout only says it comes next). It is a preference, not
-the rider's data: if it cannot be read, the view also opens on Free ride, the app opens as
+tab saved before. Without the file the view opens on Planned workout, as on the design. It
+is a preference, not the rider's data: if it cannot be read, the view also opens on Planned
+workout, the app opens as
 usual, and the file is left as it is (the one exception to the next rule).
 
 `profile.json` holds `{ version, ftp, name }`. The name was added without raising the
@@ -998,8 +998,12 @@ while one exists.
   shows when each was last done; a recorded ride does not say which planned workout it
   was, so the rows say when it was created, as the Planned list does. Without any planned
   workout the tab offers "Open the Builder"; with workouts but no FTP (a profile file that
-  could not be read), "Set your FTP" (neither is on the design). Until slice 12, Start
-  workout only shows "Riding a planned workout comes in the next version".
+  could not be read), "Set your FTP" (neither is on the design). Start workout starts the
+  ride (`planStart.ts`): the engine gets `expand(blocks, workoutFtp(...))`, the FTP, and
+  `info` `{ "version": 1, "name", "workout": { "blocks", "ftp"? } }`: the name for the
+  Completed views, and the workout as built (its own FTP only if it has one), so a later
+  view can show it or ride it again after the planned workout was edited or deleted
+  (`plannedBlocks` reads it back, checking each block).
 - **Starting:** the start goes through `EngineProvider.startRide`, which holds it while its
   answer is on its way: a second tap, even from a Ride view left and opened again, gets the
   same answer instead of sending a second start. Both tab panels stay mounted (the other one
@@ -1008,15 +1012,46 @@ while one exists.
   closes the Ride ready view.
   `started` and `already_riding` read the state again; the view then shows the ride.
   `not_in_front`, `trainer_not_ready`, `invalid_setup` and a refused call (`RECORDING_FAILED`
-  or any other code) say so above Start and start nothing. Start waits while the engine says
-  the trainer is not connected.
+  or any other code) say so above Start and start nothing (`START_REFUSED`, `startFailed`,
+  shared by both tabs; on the Planned workout tab until another workout is chosen). Start
+  waits while the engine says the trainer is not connected.
 - **Ride view** (`RidingView.tsx`, board 2 of "Ride v1"): shown while a ride exists, keyed
   by its `rideId`, so another ride never inherits a sheet or the stepper. The power very
   large ("—" when missing, never 0), "Target 170 W" and the zone of the target ("Z3
   Tempo", `ZoneTag`, from the Profile FTP); heart rate, cadence, "In zone" and ride time;
   the full-width Pause; in free mode "Ride in" (the ±5 W stepper and the zone tiles) and
   "This ride so far" (boards 2, 2b, 2c). The sliders icon ("Shown while riding") comes with
-  slice 9.
+  slice 9. In plan mode `PlannedRide` takes the place of the title, the power and the
+  metrics (below); the buttons, the notices and the sheets are the same in both modes.
+  - **Plan mode** (`PlannedRide.tsx`, board 3 of "Ride v1", board 5 of "Android v1"): the
+    workout's name and "Block 2 of 3 · round 2 of 3"; on the left the block list, on the
+    right the power with "Target 189 W" and a short zone badge (`ZoneFill`, so it fits on
+    one line), "Block ends in" (the step's `stepRemainingMs`; on hold "Left in block"),
+    heart rate, cadence, Elapsed (the time ridden) and Workout left (`totalMs − workoutMs`);
+    the graph below.
+  - **The block list** (`planProgress.ts`) has **one row for each step**, as the board
+    shows them: an intervals block is a row for every work and every recovery, the work
+    marked "189 W · 2/3". The rounds are counted from the steps that share a block index
+    (the step's label, as the interface gave it); a block with one step is a steady block
+    or a ramp, named "Warm-up" or "Cool-down" from the blocks kept in `info` ("92→154 W"
+    without them). The line under the title counts the Builder's blocks (one intervals
+    block is one block), not the rows: the board's "Block 4 of 8" was drawn before intervals
+    were one block. Done rows are dimmed with a check, the current one is marked "NOW" with
+    its zone and a progress bar, and the list scrolls itself to keep it in sight with the row
+    before it.
+  - **Where the steps come from** (`usePlannedRide.ts`): the engine writes all of a plan's
+    steps when it starts, so `readRideSoFar()` gives them, with the FTP the ride is ridden at
+    and its `info`. It is read once when the view opens (again at the next step if that read
+    failed): the view needs neither the planned workout nor navigation state, and draws a
+    ride found when the app opens in the same way. The power line takes the rows of that
+    read, then the power of each running state as it comes, one point a second of the
+    workout clock: a long ride is never read again every second.
+  - **The graph** (`RideProgressGraph.tsx`): the board's 358 × 100 drawing, FTP dashed at
+    y 24.8; the steps in their zones' colours (a ramp is a slope from its start zone's
+    colour to its end zone's), the part ridden faded (35 %) with the power ridden over it,
+    the rest bright, and a white "now" marker (`--color-now`) with the time ridden above it.
+  - **On a phone shorter than 700 px** the large numbers shrink to 44 px; at 320 × 568 the
+    view scrolls to Pause. At the design's 360 × 728 everything fits.
   - **"In zone"** (`zoneClock.ts`): the time since the target entered its current zone, on
     the workout clock. A ±5 W step inside the zone does not restart it; a new step into
     another zone restarts it from the step's start; a ramp that crosses a limit, from the
@@ -1104,12 +1139,16 @@ while one exists.
   "Workout complete · saved in Completed"; the Ride ready view is not shown on the way.
   When the engine counted write errors (`lastEnded.writeErrors`), the Ride ready view stays
   and says "The ride ended, but the phone could not store all of it": the ride may be
-  missing from the Completed list. After Discard ride, or a plan that ended by itself, it
-  says nothing. (`RideView` without `onSaved` says "Ride saved" above Start.) The focus
+  missing from the Completed list. **A planned workout that ends by itself** after its last
+  step (`complete`) is saved in the same way and lands in the same place as End and save:
+  the task's temporary landing on the Completed list was older than the Completed workout
+  view (R0.2 slice 7). After Discard ride it says nothing. (`RideView` without `onSaved` says
+  "Ride saved" above Start.) The focus
   moves to the title of the new view when a ride starts, ends or takes the place of another.
 - **The shell during a ride** (`App.tsx`): while a ride exists the bottom bar is hidden and
   the Ride destination is shown, also for a ride found when the app starts; when it ends,
-  the Ride ready view is there, or the ride's own view after End and save. One line on the Ride ready view says that the trainer and
+  the Ride ready view is there, or the ride's own view after End and save or the end of a
+  planned workout. One line on the Ride ready view says that the trainer and
   the heart rate monitor are simulated; it goes when real devices arrive (R0.3).
 
 ## Sheets
