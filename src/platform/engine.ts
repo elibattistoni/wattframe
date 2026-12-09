@@ -301,6 +301,22 @@ export interface EngineFollower {
   read: () => void;
 }
 
+/**
+ * Whether the engine made [state] before [last], so it must not replace it:
+ * - the same ride, with a lower `sessionMs`. That clock never stops (unlike `workoutMs`,
+ *   which stands still while paused or on hold), so a lower one was made earlier. An equal
+ *   one cannot be ordered and passes.
+ * - a ride that [last] says has ended: the engine sets `lastEnded` before the update that
+ *   says there is no ride, and a ride never comes back once ended.
+ * Any other state passes: no ride, or a new one.
+ */
+function madeBefore(state: EngineState, last: EngineState): boolean {
+  const ride = state.rideId;
+  if (typeof ride !== "string") return false;
+  if (ride === last.lastEnded?.rideId) return true;
+  return ride === last.rideId && state.sessionMs < last.sessionMs;
+}
+
 /** `followEngine`, with a way to read the state again. */
 export function engineFollower(onState: (state: EngineState) => void): EngineFollower {
   let following = true;
@@ -309,9 +325,15 @@ export function engineFollower(onState: (state: EngineState) => void): EngineFol
   // newer one, and of two reads the later one wins.
   let begun = 0;
   let shown = 0;
+  // The order a state began in is not when the engine made it: an update made before a read's
+  // answer may still cross it on the bridge and arrive after it. What the state says decides
+  // too (see `madeBefore`).
+  let last: EngineState | null = null;
   const show = (order: number, state: EngineState) => {
     if (!following || order < shown) return;
+    if (last !== null && madeBefore(state, last)) return;
     shown = order;
+    last = state;
     onState(state);
   };
   const handles: Promise<PluginListenerHandle>[] = [];
