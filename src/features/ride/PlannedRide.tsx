@@ -95,7 +95,8 @@ export function PlannedRide({ state, notice, target, energyKj, onChooseShown }: 
       case "timeInBlock":
         return {
           label: "In block",
-          value: current ? formatDuration(Math.floor(state.stepElapsedMs / 1000)) : "—",
+          // The engine's own clock: it does not wait for the recording to be read.
+          value: formatDuration(Math.floor(state.stepElapsedMs / 1000)),
         };
       default:
         // Free-ride values (Average power in zone) are never in a planned ride's list.
