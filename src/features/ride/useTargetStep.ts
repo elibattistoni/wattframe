@@ -60,8 +60,9 @@ export function useTargetStep(state: EngineState, ftp: number) {
   const sentRef = useRef<number | null>(null);
   /** A target chosen whole that waits for the change on its way. */
   const chosenRef = useRef<Chosen | null>(null);
-  /** A target chosen whole is on its way: taps wait for its step. */
+  /** A target chosen whole is on its way: taps wait for its step (and − and + say so). */
   const choosing = useRef(false);
+  const [choosingNow, setChoosingNow] = useState(false);
   /** The step the last accepted change made. */
   const acceptedStep = useRef<number | null>(null);
   /** The state the last accepted change answered with: newer than the one drawn, at first. */
@@ -131,7 +132,7 @@ export function useTargetStep(state: EngineState, ftp: number) {
   const zoneRampTo = zone === null ? null : zoneStartWatts(zone, ftp);
   const base = ramp !== null && !rampOver ? ramp.toW : (zoneRampTo ?? state.targetW);
 
-  const canStep = state.state === "running" && state.targetW !== null;
+  const canStep = state.state === "running" && state.targetW !== null && !choosingNow;
   const shown = asked ?? base;
   const top = maxWatts(ftp);
 
@@ -170,6 +171,7 @@ export function useTargetStep(state: EngineState, ftp: number) {
           let answer;
           let settlesAt: number | null = null;
           choosing.current = true;
+          setChoosingNow(true);
           try {
             // Made inside: a target that cannot be made ends as failed, like a failed call.
             const made = chosen.make(fromW);
@@ -180,6 +182,7 @@ export function useTargetStep(state: EngineState, ftp: number) {
             break;
           } finally {
             choosing.current = false;
+            setChoosingNow(false);
           }
           // Refused, or the ride stopped or is another one: a choice that waits behind it goes
           // too. Its sheet may have been confirmed after a Resume newer than this answer; the

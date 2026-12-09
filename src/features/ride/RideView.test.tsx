@@ -1267,6 +1267,25 @@ test("an answer that shows another ride drops the zone change waiting behind it"
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
+test("− and + wait while a zone change is on its way, also once a pause and resume closed its sheet", async () => {
+  renderRide({ state: riding() });
+  let first: (answer: CommandAnswer) => void = () => {};
+  fake.changeTarget.mockReturnValueOnce(new Promise<CommandAnswer>((settle) => (first = settle)));
+  fireEvent.click(tile(/Threshold/));
+  fireEvent.click(switchButton());
+  engineSays(riding({ state: "paused" }));
+  engineSays(riding());
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(plus().disabled).toBe(true);
+  expect(minus().disabled).toBe(true);
+
+  await act(async () =>
+    first(done(riding({ stepIndex: 1, stepLabel: "Z4", targetW: 170, stepRemainingMs: 3000 }))),
+  );
+  await flush();
+  expect(plus().disabled).toBe(false);
+});
+
 test("a zone change whose target cannot be made ends as failed, and nothing is sent", async () => {
   const hook: { choose?: ReturnType<typeof useTargetStep>["choose"] } = {};
   function Probe() {
