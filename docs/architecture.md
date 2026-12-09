@@ -197,7 +197,7 @@ comes from outside is used only if it has that form, so it can never point out o
 | File         | What it holds                                                                                   | Written                                                    |
 | ------------ | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
 | `header.csv` | `key,value` lines: version (1), id, mode, start time, data source, the ride's FTP               | Once, last of the start files: no header, no ride          |
-| `info.json`  | What the interface keeps with the ride (the workout as built, a name), as given                 | Once, at the start; absent if the interface gave nothing   |
+| `info.json`  | What the interface keeps with the ride (the workout as built, a name), as given                 | At the start (absent if none given); whole on a rename     |
 | `steps.csv`  | `index,start_ms,duration_ms,start_w,end_w,tag`                                                  | At the start for a plan; one line per new target when free |
 | `rows.csv`   | `slot,wall_ms,state,hold,workout_ms,step,target_w,applied_w,power_w,cadence_rpm,heart_rate_bpm` | One line per second of the session clock                   |
 | `events.csv` | `wall_ms,session_ms,workout_ms,type,detail`: pause, hold, target, link error…                   | As they happen                                             |
@@ -265,7 +265,8 @@ Decisions:
   rewritten every second.
 - **The engine stores `info.json` without reading it.** Reason: what the interface shows of a
   ride later (its blocks, its name, the zones) changes with the interface; the engine needs
-  only the steps.
+  only the steps. A rename is the interface giving a new `info` (`setRideInfo`), written
+  whole like the other small files: the engine still never looks inside.
 - **A ride that did not end properly is read, not repaired.** It has no `end.csv`; what the app
   does with it (finish it, offer to keep it) is slice 10.
 
@@ -289,6 +290,8 @@ src/platform/engine.ts ──▶ WattFrameEnginePlugin ──▶ EngineHost ─�
 | `changeTarget(target)` | Free mode: `{ watts }`, or a ramp `{ watts, toWatts, seconds }` | `{ done, state }`   |
 | `listRides()`          | The completed rides, newest first                               | `{ rides }`         |
 | `readRide({ id })`     | One recorded ride, whole                                        | `{ ride }` or null  |
+| `setRideInfo(request)` | `{ id, info }`: replaces a recorded ride's `info.json` (rename) | `{ done, state }`   |
+| `deleteRide({ id })`   | Removes a recorded ride's folder                                | `{ done, state }`   |
 | event `update`         | The state changed: at least once a second during a ride         | the state           |
 | event `rideEnded`      | A ride ended: by itself, by End or by Discard; once             | how it ended        |
 
@@ -356,6 +359,14 @@ says there is no ride.
   (`BAD_REQUEST`), so it can never point out of `sessions/`. The plugin turns lists into
   JSON arrays itself (`Json.kt`): `JSONObject.put` would write any other object as the text
   of its `toString()`.
+- **A recorded ride is renamed and deleted through the engine**, which owns its folder.
+  `setRideInfo` writes the new `info` whole (temporary file, sync, rename) and answers
+  `done: false` for the ride being recorded, for an id with no ride, or for a folder whose
+  header names another ride; a write that fails is `ENGINE_ERROR` and the old `info` stays.
+  `deleteRide` refuses the ride being recorded (`done: false`) and answers `done: true` for
+  an id that has no ride any more, so a second Delete is not an error. Both check the id as
+  `readRide` does, and `info` is at most 64 KB as at the start. The stand-in does the same in
+  local storage, and keeps the stored records it cannot read when it writes the others back.
 
 Decisions:
 
@@ -538,6 +549,7 @@ There is no router. `src/app/navigation.ts` holds the state (which of the four d
 is shown, and which Workouts tab) in a reducer, and the rule for Android's system back:
 
 - From a planned workout's view, back goes to the Workouts list, as its "‹ Workouts" does.
+  From a completed ride's view, back goes to the Completed tab.
 - From the Builder, Ride and Profile, back goes to the Workouts list. From the Builder while
   it edits a planned workout too: the edit stays in the Builder.
 - From the Workouts list, back leaves the app. The app goes to the background and keeps its
@@ -560,6 +572,13 @@ the list, with `focusWorkout` set so the row the view was opened from gets the f
 through its `data-focus` mark), `workoutDeleted` (the list, with no row to return to) and
 `startWorkout` (the Ride destination, with the workout's id as `rideWorkout`). Going to
 another destination closes the view. A view whose workout no longer exists shows the list.
+
+**A completed ride's view** is the same: the Workouts destination with `openRide` set to the
+ride's id. `openRide` (from a Completed row), `closeRide` ("‹ Workouts" and back: the
+Completed tab, with `focusRide` so its row gets the focus again), `rideDeleted` (the
+Completed tab, after Delete ride or when the ride is gone) and `rideSaved` (opens the ride
+with `rideJustSaved`, for "End and save": the view then says "Workout complete · saved in
+Completed"). Opening one view closes any other, and its focus and message.
 
 When the destination changes, the shell moves the focus to the title of the new view (an
 `h1` that only screen readers see, `src/ui/ViewTitle.tsx`), because the control that had the
@@ -743,7 +762,7 @@ summaries), worked out by `src/domain/rideSummary.ts`.
 - **A row** is the Planned list's `WorkoutRow`: the thumbnail, the name, the category with
   its dot, the time ridden in whole minutes (pauses and holds do not count) and the day it
   was ridden, "Thu 4 Dec" (`formatRideDay`, with the year when it is not the current one).
-  Rows cannot be opened yet: the Completed workout view comes in slice 7.
+  A row opens the ride's view (see below), and back returns to that row.
 - **Name:** the `name` the Ride views store in the ride's `info` (`{ version: 1, name }`);
   without one, "Free ride" or "Planned workout".
 - **Power:** zones, category and thumbnail use **3-second power**: each second ridden
@@ -756,8 +775,40 @@ summaries), worked out by `src/domain/rideSummary.ts`.
 - **Thumbnail:** the ridden seconds cut into at most 28 stretches of equal time, each in the
   zone of its average 3-second power, drawn as the Planned list draws a workout.
 - **A damaged ride** (dropped lines or unreadable files) is listed like any other: the list
-  has no place for a mark in the design, and the Completed workout view (slice 7) will say
-  what is missing.
+  has no place for a mark in the design; the Completed workout view says what is missing.
+
+## Completed workout view
+
+`src/features/workouts/CompletedWorkoutView.tsx`, numbers worked out by
+`src/domain/rideDetail.ts`, charts in `RideCharts.tsx`. A row of the Completed list opens it.
+It fills the screen: "‹ Workouts" in the top bar, no bottom bar. It reads the ride whole
+(`readRide`) when it opens; an answer that comes after it closed is dropped. A ride that is
+gone (deleted elsewhere, or a rename the engine refuses) returns to the Completed list; a ride
+that cannot be read says so, with "Try again".
+
+- **The top:** the name with "⋯", the category with its dot, the day and time ("Mon 30 Nov,
+  09:10"), and "Ridden at FTP 205 W" (the FTP kept with the ride; a ride without one says
+  "Zones at your FTP …"), followed by "· Simulated trainer" when the header's source is
+  `simulated`. A damaged ride adds a note that names what is missing.
+- **Summary:** duration (time ridden: pauses and holds do not count), average and maximum
+  power, average and maximum heart rate, average cadence and work in kJ (power summed over
+  the ridden seconds). Averages are over the seconds that have the value; a measured 0 counts.
+- **Charts:** power (the target drawn under it, zone by zone, a dashed FTP line and the zone
+  limits), heart rate and cadence, on one time axis of time ridden, at most `CHART_POINTS`
+  (640) points each. A gap in a value is a gap in its line, never a drop to 0.
+- **Segments:** the steps cut into what the rider chose. A ramp is a segment alone ("Warm-up",
+  "Cool-down" from its tag, otherwise "Ramp"); steady targets in a row in the same zone are
+  joined into one, its target shown as a range ("target 140–150"). Each has its time
+  ridden, average power, heart rate and cadence.
+- **Time in zones:** from 3-second power, as the list's category, hardest first, whole
+  percents that add up to 100.
+- **A value never recorded** (no heart rate monitor, no cadence) has no tile, no chart and no
+  column in Segments, rather than a row of zeros or dashes.
+- **"⋯"** opens Rename (the Rename sheet: the interface makes the new `info` with
+  `infoWithName`, which keeps its other keys, and the kept summary's name is changed in
+  place, after any read under way) and Delete ride (asks first, then the Completed tab).
+- **Plan-mode rides** use the same layout for now; the Blocks view of a plan comes later.
+  "Ride again" and "Save as planned workout" come in R0.2 slice 14.
 
 ## Ride views
 
