@@ -1,0 +1,69 @@
+/* The chips scroll sideways under the Sort button, fading out before it. */
+.controls {
+  flex: none;
+  margin-top: 14px;
+  padding-left: var(--gutter);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.chips {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 2px 0;
+  scrollbar-width: none;
+  /* A mask reads only how opaque a colour is: any token that is fully opaque will do. */
+  mask-image: linear-gradient(90deg, var(--color-bg) 85%, transparent);
+}
+
+/* Room after the last chip, so it can scroll clear of the fade. */
+.chips::after {
+  content: "";
+  flex: none;
+  width: 32px;
+}
+
+.chip {
+  flex: none;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: var(--text-detail);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.chip[aria-pressed="true"] {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font-weight: 600;
+}
+
+.chip:focus-visible,
+.sort:focus-visible {
+  outline-offset: -2px;
+}
+
+.sort {
+  flex: none;
+  height: var(--touch-min);
+  padding: 0 12px 0 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: var(--text-detail);
+  font-weight: 600;
+  cursor: pointer;
+}
