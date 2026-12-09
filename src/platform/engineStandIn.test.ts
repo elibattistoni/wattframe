@@ -577,16 +577,46 @@ test("storage that cannot be read never reports a ride gone", async () => {
   } finally {
     getItem.mockRestore();
   }
-  // Storage that holds something other than a list cannot be read either.
-  localStorage.setItem(STORE_KEY, "{}");
-  expect(await standIn.deleteRide({ id: ride.id })).toEqual({ done: false });
-  expect(localStorage.getItem(STORE_KEY)).toBe("{}");
-
-  localStorage.setItem(STORE_KEY, stored);
+  // Refused, so nothing was written: the same bytes are still there, and deleting works on them.
   expect(localStorage.getItem(STORE_KEY)).toBe(stored);
   expect(await standIn.deleteRide({ id: ride.id })).toEqual({ done: true });
   expect(await standIn.discardInterrupted({ id: interrupted.id })).toEqual({ done: true });
   expect(JSON.parse(localStorage.getItem(STORE_KEY) ?? "null")).toEqual([]);
+
+  // Storage that holds something other than a list cannot be read either.
+  localStorage.setItem(STORE_KEY, "{}");
+  expect(await standIn.deleteRide({ id: ride.id })).toEqual({ done: false });
+  expect(localStorage.getItem(STORE_KEY)).toBe("{}");
+});
+
+test("a ride kept only in memory survives a delete refused for unreadable storage", async () => {
+  const { state } = await standIn.startRide({ mode: "free", target: { watts: 150 } });
+  const id = state.rideId ?? "";
+  vi.advanceTimersByTime(3_000);
+  // Storage cannot be written at the end: the ride is kept in memory only.
+  const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new Error("full");
+  });
+  try {
+    await standIn.end();
+  } finally {
+    setItem.mockRestore();
+  }
+  expect(localStorage.getItem(STORE_KEY)).toBeNull();
+  expect((await standIn.listRides()).rides.map((ride) => ride.id)).toEqual([id]);
+
+  const getItem = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+    throw new Error("blocked");
+  });
+  try {
+    expect(await standIn.deleteRide({ id })).toEqual({ done: false });
+  } finally {
+    getItem.mockRestore();
+  }
+  expect((await standIn.listRides()).rides.map((ride) => ride.id)).toEqual([id]);
+
+  expect(await standIn.deleteRide({ id })).toEqual({ done: true });
+  expect((await standIn.listRides()).rides).toEqual([]);
 });
 
 test("a planned warm-up ramps from its start watts to its end watts", async () => {
