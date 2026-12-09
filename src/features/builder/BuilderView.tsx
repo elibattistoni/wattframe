@@ -5,11 +5,15 @@ import { useWorkouts } from "../../app/WorkoutsContext";
 import {
   DURATION_DEFAULT,
   formatDuration,
+  isRamp,
+  RAMP_DEFAULT,
+  rampName,
   sameBlocks,
   totalSeconds,
   wattsOf,
   zoneStartWatts,
   type Block,
+  type RampType,
 } from "../../domain/workout";
 import { suggestName } from "../../domain/workoutName";
 import { formatRange, zoneRanges, type ZoneId } from "../../domain/zones";
@@ -24,6 +28,7 @@ import { BlockActionsSheet } from "./BlockActionsSheet";
 import { BlockSheet } from "./BlockSheet";
 import styles from "./BuilderView.module.css";
 import { ClearSheet } from "./ClearSheet";
+import { RampSheet } from "./RampSheet";
 import { SaveChangesSheet } from "./SaveChangesSheet";
 import { SaveWorkoutSheet } from "./SaveWorkoutSheet";
 import { WorkoutGraph } from "./WorkoutGraph";
@@ -33,6 +38,7 @@ type Open =
   | { sheet: "ftp"; thenAddAt: number | null; focusAfter?: string }
   | { sheet: "add"; at: number }
   | { sheet: "new"; at: number; zone: ZoneId }
+  | { sheet: "newRamp"; at: number; type: RampType }
   | { sheet: "edit"; index: number }
   | { sheet: "actions"; index: number }
   | { sheet: "clear" }
@@ -342,7 +348,13 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
       {open?.sheet === "add" && ftp !== null ? (
         <AddBlockSheet
           ftp={ftp}
-          onPick={(zone) => setOpen({ sheet: "new", at: open.at, zone })}
+          onPick={(kind) =>
+            setOpen(
+              typeof kind === "number"
+                ? { sheet: "new", at: open.at, zone: kind }
+                : { sheet: "newRamp", at: open.at, type: kind },
+            )
+          }
           onClose={() => setOpen(null)}
         />
       ) : null}
@@ -364,7 +376,42 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
         />
       ) : null}
 
-      {open?.sheet === "edit" && ftp !== null && edited ? (
+      {open?.sheet === "newRamp" && ftp !== null ? (
+        <RampSheet
+          mode="add"
+          type={open.type}
+          place={placeOfNew(open.at)}
+          ftp={ftp}
+          from={RAMP_DEFAULT[open.type].from}
+          to={RAMP_DEFAULT[open.type].to}
+          seconds={DURATION_DEFAULT}
+          onSave={(block) =>
+            change([...blocks.slice(0, open.at), block, ...blocks.slice(open.at)], {
+              // The first slot is replaced by the small one after the block.
+              focus: blocks.length === 0 ? "slot" : undefined,
+            })
+          }
+          onClose={() => setOpen(null)}
+        />
+      ) : null}
+
+      {open?.sheet === "edit" && ftp !== null && edited && isRamp(edited) ? (
+        <RampSheet
+          mode="edit"
+          type={edited.type}
+          place={`Block ${open.index + 1} of ${blocks.length} · ${rampName(edited.type).toLowerCase()}`}
+          ftp={ftp}
+          from={edited.from}
+          to={edited.to}
+          seconds={edited.seconds}
+          onSave={(block) =>
+            change(blocks.map((item, index) => (index === open.index ? block : item)))
+          }
+          onClose={() => setOpen(null)}
+        />
+      ) : null}
+
+      {open?.sheet === "edit" && ftp !== null && edited && !isRamp(edited) ? (
         <BlockSheet
           mode="edit"
           place={`Block ${open.index + 1} of ${blocks.length} · zone block`}
@@ -382,7 +429,7 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
       {open?.sheet === "actions" && edited ? (
         <BlockActionsSheet
           title={`Block ${open.index + 1} of ${blocks.length}`}
-          detail={`Zone block · ${formatDuration(edited.seconds)}`}
+          detail={`${isRamp(edited) ? rampName(edited.type) : "Zone block"} · ${formatDuration(edited.seconds)}`}
           onEdit={() => setOpen({ sheet: "edit", index: open.index })}
           onAddBefore={() => setOpen(adding(open.index))}
           onAddAfter={() => setOpen(adding(open.index + 1))}

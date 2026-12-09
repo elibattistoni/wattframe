@@ -1,4 +1,4 @@
-import { isBlock, type Block } from "../domain/workout";
+import { isBlock, keptBlock, type Block } from "../domain/workout";
 import { cleanWorkoutName } from "../domain/workoutName";
 import type { FileStore } from "./fileStore";
 
@@ -73,7 +73,7 @@ function parseWorkout(text: string, id: string): Workout | null {
     id,
     name,
     created,
-    blocks: blocks.map(({ type, power, seconds }) => ({ type, power, seconds })),
+    blocks: blocks.map(keptBlock),
     tags,
   };
 }

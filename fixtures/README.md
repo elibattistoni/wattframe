@@ -6,11 +6,13 @@ the session engine, so both expand a workout into the same steps.
 Each file in `workouts/` holds:
 
 - `description`: what the example shows.
-- `blocks`: the workout as it is stored. `power` is a share of the FTP (1 is the FTP),
+- `blocks`: the workout as it is stored. A `steady` block has a `power`; a `warm-up` or a
+  `cool-down` goes from `from` to `to`. Powers are shares of the FTP (1 is the FTP),
   `seconds` a duration.
 - `expanded`: for one or more FTPs, the `steps` the workout gives: `start` and `duration`
   in seconds, `watts` as a whole number, `block` as the index of the block the step comes
-  from.
+  from. A ramp's step also has `toWatts`, the whole watts at its end: the engine goes from
+  `watts` to `toWatts` in a straight line, rounded a half up (`roundToInt`).
 
 **Rounding.** `watts` is the product `power × ftp` of two double-precision numbers, as the
 computer holds it, rounded to the nearest whole number, a half up: `Math.round(power * ftp)`

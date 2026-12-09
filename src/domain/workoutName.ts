@@ -1,6 +1,6 @@
 import { categoryOfWorkout } from "./category";
 import { characters } from "./characters";
-import { zoneOfBlock, type Block } from "./workout";
+import { isRamp, zoneOfBlock, type Block, type SteadyBlock } from "./workout";
 import { ZONES } from "./zones";
 
 /** A workout's name is kept trimmed and at most this many characters long, as a reader counts them. */
@@ -25,16 +25,19 @@ function shortDuration(seconds: number): string {
 }
 
 /**
- * The name the Save sheet starts with, from the main block: the longest block in the zone
- * that gives the workout its category (the first of them if several are as long).
- * "60′ Endurance" for a workout whose main block is 60 minutes in Z2.
+ * The name the Save sheet starts with, from the main block: the longest steady block in the
+ * zone that gives the workout its category (the first of them if several are as long).
+ * "60′ Endurance" for a workout whose main block is 60 minutes in Z2. Warm-up and cool-down
+ * are never the main block: a workout with no steady block in that zone gets the zone's
+ * name alone.
  */
 export function suggestName(blocks: readonly Block[], ftp: number): string {
   const category = categoryOfWorkout(blocks, ftp);
   const name = ZONES.find((zone) => zone.id === category)?.name ?? "";
   const main = blocks
+    .filter((block): block is SteadyBlock => !isRamp(block))
     .filter((block) => zoneOfBlock(block, ftp).id === category)
-    .reduce<Block | null>(
+    .reduce<SteadyBlock | null>(
       (longest, block) => (longest === null || block.seconds > longest.seconds ? block : longest),
       null,
     );

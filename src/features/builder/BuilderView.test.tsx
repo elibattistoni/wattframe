@@ -121,12 +121,14 @@ test("the first block is added through the block types and the block's details",
       .map((item) => item.textContent),
   ).toEqual([
     "",
+    "Warm-up Power ramps up",
     "Z1Recovery 0–113 W",
     "Z2Endurance 114–154 W",
     "Z3Tempo 155–185 W",
     "Z4Threshold 186–215 W",
     "Z5VO2max 216–246 W",
     "Z6Anaerobic 247+ W",
+    "Cool-down Power ramps down",
   ]);
 
   fireEvent.click(button(/Endurance/));

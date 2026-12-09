@@ -4,6 +4,8 @@ import { zoneRanges, type Zone, type ZoneId } from "./zones";
  * A workout is a list of blocks. A block's power is kept as a share of the FTP, so the
  * same workout gives other watts when the FTP changes. For riding it is expanded into a
  * flat list of steps in watts (`expand`): that list is what the session engine follows.
+ * A block is steady (one power) or a ramp (a warm-up or a cool-down, from one power to
+ * another).
  */
 
 /** A stretch at one power. */
@@ -15,17 +17,54 @@ export interface SteadyBlock {
   seconds: number;
 }
 
-/** Warm-up, cool-down and intervals join later. */
-export type Block = SteadyBlock;
+/** A warm-up or a cool-down: the power goes in a straight line from one target to another. */
+export interface RampBlock {
+  type: RampType;
+  /** The target at the start, as a share of the FTP. */
+  from: number;
+  /** The target at the end, as a share of the FTP. */
+  to: number;
+  /** How long it lasts, in seconds. */
+  seconds: number;
+}
 
-/** One stretch of a ride at one target, in the order they are ridden. */
+export type RampType = "warm-up" | "cool-down";
+
+/** Intervals join later. */
+export type Block = SteadyBlock | RampBlock;
+
+export function isRamp(block: Block): block is RampBlock {
+  return block.type !== "steady";
+}
+
+/** Where a block starts, as a share of the FTP. */
+export function startPower(block: Block): number {
+  return isRamp(block) ? block.from : block.power;
+}
+
+/** Where a block ends, as a share of the FTP. */
+export function endPower(block: Block): number {
+  return isRamp(block) ? block.to : block.power;
+}
+
+/** "Warm-up", "Cool-down". */
+export function rampName(type: RampType): string {
+  return type === "warm-up" ? "Warm-up" : "Cool-down";
+}
+
+/**
+ * One stretch of a ride, in the order they are ridden. A steady step holds `watts`; a ramp
+ * goes from `watts` to `toWatts` in a straight line (see `rampWattsAt`).
+ */
 export interface Step {
   /** Seconds from the start of the workout. */
   start: number;
   /** Seconds it lasts. */
   duration: number;
-  /** The target in whole watts. */
+  /** The target in whole watts; for a ramp, the target at its start. */
   watts: number;
+  /** Only for a ramp: the target at its end, in whole watts. */
+  toWatts?: number;
   /** The block it comes from, counted from 0. */
   block: number;
 }
@@ -37,6 +76,16 @@ export const DURATION_STEP = 30;
 export const DURATION_MIN = 30;
 export const DURATION_MAX = 3 * 60 * 60;
 export const DURATION_DEFAULT = 10 * 60;
+
+/**
+ * A new warm-up or cool-down, as shares of the FTP. The warm-up is the design's 45 % → 75 %
+ * (92 → 154 W at 205 W), the same as the warm-up of a free ride; the cool-down is the
+ * design's 65 % → 40 % (133 → 82 W at 205 W).
+ */
+export const RAMP_DEFAULT: Record<RampType, { from: number; to: number }> = {
+  "warm-up": { from: 0.45, to: 0.75 },
+  "cool-down": { from: 0.65, to: 0.4 },
+};
 
 /**
  * The target in whole watts: the product as the computer holds it, rounded, a half up.
@@ -67,7 +116,11 @@ export function percentOfFtp(watts: number, ftp: number): number {
 
 /** The zone a number of watts falls in, with the same limits as the zone list. */
 export function zoneOfWatts(watts: number, ftp: number): Zone {
-  const ranges = zoneRanges(ftp);
+  return zoneIn(zoneRanges(ftp), watts);
+}
+
+/** `zoneOfWatts` with the zone list already worked out, for many watts at one FTP. */
+function zoneIn(ranges: ReturnType<typeof zoneRanges>, watts: number): Zone {
   const range = ranges.find(({ to }) => to === null || watts <= to) ?? ranges[ranges.length - 1];
   return (range as (typeof ranges)[number]).zone;
 }
@@ -118,16 +171,70 @@ export function parseDuration(typed: string): number | null {
   return numbers.length === 2 ? first * 60 + second : first * 3600 + second * 60 + third;
 }
 
-/** The zone a block is in at an FTP: the zone of its target in whole watts. */
-export function zoneOfBlock(block: Block, ftp: number): Zone {
+/** The zone a steady block is in at an FTP: the zone of its target in whole watts. */
+export function zoneOfBlock(block: SteadyBlock, ftp: number): Zone {
   return zoneOfWatts(wattsOf(block.power, ftp), ftp);
 }
 
-/** How long a workout spends in each zone, in seconds. */
+/** The zones a block starts and ends in: the same zone twice for a steady block. */
+export function zonesOfEnds(block: Block, ftp: number): { start: Zone; end: Zone } {
+  return {
+    start: zoneOfWatts(wattsOf(startPower(block), ftp), ftp),
+    end: zoneOfWatts(wattsOf(endPower(block), ftp), ftp),
+  };
+}
+
+/**
+ * The target of a ramp after some time, in whole watts: a straight line from `startW` to
+ * `endW`, rounded a half up. It is the rule of the engine (`Step.targetAt` in Kotlin, with
+ * `roundToInt`), so what the app counts is what the trainer is asked for.
+ */
+export function rampWattsAt(startW: number, endW: number, duration: number, at: number): number {
+  if (at <= 0) return startW;
+  if (at >= duration) return endW;
+  return Math.round(startW + (endW - startW) * (at / duration));
+}
+
+/** A stretch of a block in one zone. */
+export interface ZoneStretch {
+  zone: ZoneId;
+  seconds: number;
+}
+
+/**
+ * The zones a block passes through, in order, with the seconds in each. A steady block is
+ * one stretch. A ramp is counted a second at a time, each second at the target the engine
+ * gives at its start, so its time in zones is that of the ride.
+ */
+export function zoneStretches(block: Block, ftp: number): ZoneStretch[] {
+  if (!isRamp(block)) return [{ zone: zoneOfBlock(block, ftp).id, seconds: block.seconds }];
+  const ranges = zoneRanges(ftp);
+  const startW = wattsOf(block.from, ftp);
+  const endW = wattsOf(block.to, ftp);
+  const stretches: ZoneStretch[] = [];
+  for (let at = 0; at < block.seconds; at++) {
+    const zone = zoneIn(ranges, rampWattsAt(startW, endW, block.seconds, at)).id;
+    const last = stretches[stretches.length - 1];
+    if (last?.zone === zone) last.seconds += 1;
+    else stretches.push({ zone, seconds: 1 });
+  }
+  return stretches;
+}
+
+/** How long blocks spend in each zone, in seconds. */
 export function secondsInZones(blocks: readonly Block[], ftp: number): Record<ZoneId, number> {
   const seconds: Record<ZoneId, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 };
-  for (const block of blocks) seconds[zoneOfBlock(block, ftp).id] += block.seconds;
+  for (const block of blocks) {
+    for (const stretch of zoneStretches(block, ftp)) seconds[stretch.zone] += stretch.seconds;
+  }
   return seconds;
+}
+
+/** Whether two blocks are the same: same type, same targets, same duration. */
+export function sameBlock(a: Block, b: Block): boolean {
+  if (a.type !== b.type || a.seconds !== b.seconds) return false;
+  if (isRamp(a)) return isRamp(b) && a.from === b.from && a.to === b.to;
+  return !isRamp(b) && a.power === b.power;
 }
 
 /** Whether two lists hold the same blocks, in the same order. */
@@ -136,12 +243,7 @@ export function sameBlocks(a: readonly Block[], b: readonly Block[]): boolean {
     a.length === b.length &&
     a.every((block, index) => {
       const other = b[index];
-      return (
-        other !== undefined &&
-        block.type === other.type &&
-        block.power === other.power &&
-        block.seconds === other.seconds
-      );
+      return other !== undefined && sameBlock(block, other);
     })
   );
 }
@@ -150,30 +252,53 @@ export function totalSeconds(blocks: readonly Block[]): number {
   return blocks.reduce((sum, block) => sum + block.seconds, 0);
 }
 
-/** The steps of a workout in watts, for an FTP. */
+/**
+ * The steps of a workout in watts, for an FTP: one per block. A ramp's step has the whole
+ * watts of both ends; the engine draws the straight line between them.
+ */
 export function expand(blocks: readonly Block[], ftp: number): Step[] {
   let start = 0;
   return blocks.map((block, index) => {
-    const step = { start, duration: block.seconds, watts: wattsOf(block.power, ftp), block: index };
+    const step: Step = isRamp(block)
+      ? {
+          start,
+          duration: block.seconds,
+          watts: wattsOf(block.from, ftp),
+          toWatts: wattsOf(block.to, ftp),
+          block: index,
+        }
+      : { start, duration: block.seconds, watts: wattsOf(block.power, ftp), block: index };
     start += block.seconds;
     return step;
   });
 }
 
+function isPower(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= POWER_MAX;
+}
+
+function isDuration(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= DURATION_MIN &&
+    value <= DURATION_MAX &&
+    value % DURATION_STEP === 0
+  );
+}
+
 /** Whether a value read from a file is a block the app can use. */
 export function isBlock(value: unknown): value is Block {
   if (typeof value !== "object" || value === null) return false;
-  const { type, power, seconds } = value as Record<string, unknown>;
-  return (
-    type === "steady" &&
-    typeof power === "number" &&
-    Number.isFinite(power) &&
-    power >= 0 &&
-    power <= POWER_MAX &&
-    typeof seconds === "number" &&
-    Number.isInteger(seconds) &&
-    seconds >= DURATION_MIN &&
-    seconds <= DURATION_MAX &&
-    seconds % DURATION_STEP === 0
-  );
+  const { type, power, from, to, seconds } = value as Record<string, unknown>;
+  if (!isDuration(seconds)) return false;
+  if (type === "steady") return isPower(power);
+  return (type === "warm-up" || type === "cool-down") && isPower(from) && isPower(to);
+}
+
+/** A copy of a block read from a file with only what the app knows: nothing else is carried along. */
+export function keptBlock(block: Block): Block {
+  return isRamp(block)
+    ? { type: block.type, from: block.from, to: block.to, seconds: block.seconds }
+    : { type: block.type, power: block.power, seconds: block.seconds };
 }
