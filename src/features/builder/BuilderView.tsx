@@ -68,6 +68,8 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
     replaceDraft,
   } = useDraft();
   const [open, setOpen] = useState<Open | null>(null);
+  /** "Cancel edit" without a sheet could not empty the Builder. */
+  const [cancelFailed, setCancelFailed] = useState(false);
   const viewRef = useRef<HTMLDivElement>(null);
   /** What gets the focus once the sheets are closed, when what had it is gone. */
   const focusNext = useRef<string | null>(null);
@@ -129,6 +131,12 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
     onOpenWorkout(original.id);
   }
 
+  /** "Cancel edit" of an edit that changed nothing: no sheet, so a failure is a message. */
+  function cancelUnchanged() {
+    setCancelFailed(false);
+    cancelEdit().catch(() => setCancelFailed(true));
+  }
+
   async function saveNew(name: string) {
     const { id, created } = beginSave(name);
     await saveWorkout({ id, name, created, blocks, tags: [] });
@@ -162,12 +170,20 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
             disabled: saving,
           },
         }
-      : {
-          // Not on the design: the Builder could not be emptied after its workout was saved.
-          text: notEmptied ? "Saved, but the Builder could not be emptied" : null,
-          tone: "problem",
-          action: { label: "Try again", onClick: () => void emptyAgain(), disabled: saving },
-        };
+      : // Not on the design: "Cancel edit" could not empty the Builder. Only while the
+        // blocks are still the saved ones: after a change, Cancel edit asks first.
+        cancelFailed && original !== undefined && sameBlocks(original.blocks, blocks)
+        ? {
+            text: "The edit could not be cancelled",
+            tone: "problem",
+            action: { label: "Try again", onClick: cancelUnchanged, disabled: saving },
+          }
+        : {
+            // Not on the design: the Builder could not be emptied after its workout was saved.
+            text: notEmptied ? "Saved, but the Builder could not be emptied" : null,
+            tone: "problem",
+            action: { label: "Try again", onClick: () => void emptyAgain(), disabled: saving },
+          };
 
   return (
     <div ref={viewRef} className={styles.view}>
@@ -189,7 +205,7 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
             onClick={() => {
               if (saving) return;
               // An edit that changed nothing has nothing to lose.
-              if (sameBlocks(original.blocks, blocks)) void cancelEdit().catch(() => undefined);
+              if (sameBlocks(original.blocks, blocks)) cancelUnchanged();
               else show({ sheet: "discard" });
             }}
             held={saving}

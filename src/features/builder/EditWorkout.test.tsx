@@ -130,6 +130,24 @@ test("Cancel edit without changes opens the workout again and empties the Builde
   expect(await loadDraft(store)).toEqual({ blocks: [] });
 });
 
+test("Cancel edit that cannot empty the Builder says so, and Try again finishes it", async () => {
+  const store = await openApp();
+  await editThreshold();
+  const write = store.disk.write;
+  store.disk.write = () => Promise.reject(new Error("storage is full"));
+  fireEvent.click(button("Cancel edit"));
+
+  const status = screen.getByRole("status");
+  await waitFor(() => expect(status.textContent).toContain("The edit could not be cancelled"));
+  expect(screen.getByText("Editing")).toBeTruthy();
+  expect(blockCount()).toBe(4);
+
+  store.disk.write = write;
+  fireEvent.click(within(status).getByRole("button", { name: "Try again" }));
+  await screen.findByRole("button", { name: "Start workout" });
+  expect(await loadDraft(store)).toEqual({ blocks: [] });
+});
+
 test("Cancel edit after a change asks first; Discard leaves the workout as it was", async () => {
   const store = await openApp();
   await editThreshold();
