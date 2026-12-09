@@ -1,4 +1,5 @@
 import {
+  DEFAULT_PLAN_METRICS,
   DEFAULT_RIDE_METRICS,
   normalizeRideMetrics,
   type RideMetricId,
@@ -12,8 +13,13 @@ export type RideReadyMode = "plan" | "free";
 export interface RideSettings {
   /** The tab the rider chose last: the view opens on it. */
   mode: RideReadyMode;
-  /** The values shown on the Ride view besides the power: at most four (see `rideMetrics`). */
+  /**
+   * The values a free ride shows besides the power and "In zone": at most four (see
+   * `rideMetrics`).
+   */
   metrics: RideMetricId[];
+  /** The values a planned ride shows besides the power and "Block ends in": at most four. */
+  planMetrics: RideMetricId[];
   /** "Block change alerts" on Profile: the sound and the screen edge before a block change. */
   blockAlerts: boolean;
 }
@@ -22,6 +28,7 @@ export interface RideSettings {
 export const defaultRideSettings: RideSettings = {
   mode: "plan",
   metrics: [...DEFAULT_RIDE_METRICS],
+  planMetrics: [...DEFAULT_PLAN_METRICS],
   blockAlerts: true,
 };
 
@@ -37,16 +44,21 @@ function parse(text: string): RideSettings | null {
     return null;
   }
   if (typeof data !== "object" || data === null) return null;
-  const { version, mode, metrics, blockAlerts } = data as Record<string, unknown>;
+  const { version, mode, metrics, planMetrics, blockAlerts } = data as Record<string, unknown>;
   if (version !== VERSION) return null;
   if (mode !== "plan" && mode !== "free") return null;
-  // `metrics` and `blockAlerts` were added without raising the version: a file without them
-  // has the defaults. A value that is not usable as it is (metrics: not a list, an id this
-  // version does not know, one twice, over four) is cleaned rather than refused: the tab
-  // chosen last must survive it.
+  // `metrics`, `planMetrics` and `blockAlerts` were added without raising the version: a file
+  // without them has the defaults. A value that is not usable as it is (a list that is not a
+  // list, an id this version does not know or the mode does not offer, one twice, over four)
+  // is cleaned rather than refused: the tab chosen last must survive it.
   return {
     mode,
-    metrics: Array.isArray(metrics) ? normalizeRideMetrics(metrics) : [...DEFAULT_RIDE_METRICS],
+    metrics: Array.isArray(metrics)
+      ? normalizeRideMetrics(metrics, "free")
+      : [...DEFAULT_RIDE_METRICS],
+    planMetrics: Array.isArray(planMetrics)
+      ? normalizeRideMetrics(planMetrics, "plan")
+      : [...DEFAULT_PLAN_METRICS],
     // Only a choice to turn them off turns them off: anything else leaves them on.
     blockAlerts: blockAlerts !== false,
   };
@@ -69,7 +81,8 @@ export async function saveRideSettings(store: FileStore, settings: RideSettings)
     JSON.stringify({
       version: VERSION,
       mode: settings.mode,
-      metrics: normalizeRideMetrics(settings.metrics),
+      metrics: normalizeRideMetrics(settings.metrics, "free"),
+      planMetrics: normalizeRideMetrics(settings.planMetrics, "plan"),
       blockAlerts: settings.blockAlerts,
     }),
     isRideSettings,

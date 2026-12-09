@@ -26,7 +26,6 @@ export function ProfileView() {
   const [editingName, setEditingName] = useState(false);
   const [choosingMetrics, setChoosingMetrics] = useState(false);
   const { settings, setBlockAlerts } = useRideSettings();
-  const chosen = settings.metrics.length;
   const { ftp, name } = profile;
 
   return (
@@ -91,7 +90,7 @@ export function ProfileView() {
         <OptionRow
           icon={<SlidersIcon size={20} />}
           title="Shown while riding"
-          detail={`${chosen} of ${MAX_RIDE_METRICS} chosen · power and In zone always shown`}
+          detail={`Free ride ${settings.metrics.length} of ${MAX_RIDE_METRICS} · planned ride ${settings.planMetrics.length} of ${MAX_RIDE_METRICS}`}
           onClick={() => setChoosingMetrics(true)}
         />
         {/* The notification over other apps joins this switch in R0.3. */}

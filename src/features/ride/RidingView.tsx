@@ -4,7 +4,7 @@ import { useRideSettings } from "../../app/RideSettingsContext";
 import { formatDuration, percentOfFtp, zoneOfWatts } from "../../domain/workout";
 import { engine, type EngineState } from "../../platform/engine";
 import { StepButton } from "../../ui/Button";
-import { CheckIcon, SlidersIcon } from "../../ui/icons";
+import { CheckIcon } from "../../ui/icons";
 import { ZoneTag } from "../../ui/ZoneBadge";
 import { InfoIcon, PauseIcon, PlayIcon, StopIcon, WarningIcon } from "./rideIcons";
 import { modeName, PausedSheet, PauseOrEndSheet, rideTime } from "./RideSheets";
@@ -15,7 +15,7 @@ import { choiceTarget, currentChoice, RAMP_LABELS, type RideChoice } from "./rid
 import { PlannedRide } from "./PlannedRide";
 import { RideSoFar } from "./RideSoFar";
 import { energyKj, followTotals, zoneAverageW, type RideTotals } from "./rideTotals";
-import { ShownWhileRidingSheet } from "./ShownWhileRidingSheet";
+import { ShownWhileRidingButton, ShownWhileRidingSheet } from "./ShownWhileRidingSheet";
 import { RideTiles } from "./RideTiles";
 import { ZoneChangeSheet } from "./ZoneChangeSheet";
 import styles from "./RidingView.module.css";
@@ -35,9 +35,9 @@ function Measured({ value, unit }: { value: number | null; unit: string }) {
  * The Ride view while a ride exists. In plan mode the workout takes the top of the view
  * (`PlannedRide`, board 3); the buttons, the notices and the sheets are the same.
  *
- * In free mode (board 2 of "Ride v1"): the power very large, with the target and its
- * zone; "In zone" and the values the rider chose in "Shown while riding" (the sliders
- * icon); the full-width Pause; "Ride in" (the ±5 W stepper and the zone tiles).
+ * Both modes have the sliders icon of "Shown while riding", each with its own choice of
+ * values. In free mode (board 2 of "Ride v1"): the power very large, with the target and its
+ * zone; "In zone" and the values the rider chose; the full-width Pause; "Ride in" (the ±5 W stepper and the zone tiles).
  *
  * There is no End button: Pause opens "Pause or end?". A ride paused by the rider shows the
  * Paused sheet, which nothing dismisses. A ride on hold (the app was interrupted, or the
@@ -105,6 +105,8 @@ export function RidingView({ state }: { state: EngineState }) {
           state={state}
           notice={hold ? <HoldNotice state={state} /> : null}
           target={targetLine(state)}
+          energyKj={energyKj(nextTotals)}
+          onChooseShown={running ? () => setChoosing(true) : null}
         />
       ) : (
         <>
@@ -116,16 +118,11 @@ export function RidingView({ state }: { state: EngineState }) {
               <span className={styles.dot} aria-hidden="true" />
               Recording
             </span>
-            <button
-              type="button"
+            <ShownWhileRidingButton
               className={styles.sliders}
-              aria-label="Shown while riding"
-              aria-haspopup="dialog"
               disabled={!running}
               onClick={() => setChoosing(true)}
-            >
-              <SlidersIcon />
-            </button>
+            />
           </div>
 
           {hold ? <HoldNotice state={state} /> : null}
@@ -256,7 +253,12 @@ export function RidingView({ state }: { state: EngineState }) {
         <PauseOrEndSheet state={state} onClose={() => setAsking(false)} />
       ) : null}
       {state.state === "paused" ? <PausedSheet state={state} /> : null}
-      {choosing ? <ShownWhileRidingSheet onClose={() => setChoosing(false)} /> : null}
+      {choosing ? (
+        <ShownWhileRidingSheet
+          mode={state.mode === "plan" ? "plan" : "free"}
+          onClose={() => setChoosing(false)}
+        />
+      ) : null}
     </section>
   );
 }

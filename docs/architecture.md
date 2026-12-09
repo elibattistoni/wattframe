@@ -516,11 +516,13 @@ the files but the ride summaries are read before the app is shown (`src/app/Star
 so no view has a loading state; the Completed list, which asks the engine, is the one
 exception.
 
-`ride.json` holds `{ version, mode, metrics, blockAlerts }`: the Ride ready view's tab, the
-values shown on the Ride view (see "Shown while riding") and whether block change alerts are
-on (see "Block change alerts"). `metrics` and `blockAlerts` were added without raising the
-version: a file without them has the defaults, and only `false` turns the alerts off. A list with an id this version does not know,
-an id twice or more than four is cleaned, not refused, so the tab chosen survives it.
+`ride.json` holds `{ version, mode, metrics, planMetrics, blockAlerts }`: the Ride ready
+view's tab, the values a free ride and a planned ride show (see "Shown while riding") and
+whether block change alerts are on (see "Block change alerts"). `metrics`, `planMetrics` and
+`blockAlerts` were added without raising the version: a file without them has the defaults
+(for `planMetrics`, board 3's four), and only `false` turns the alerts off. A list with an id
+this version does not know, one its kind of ride does not offer, an id twice or more than four
+is cleaned, not refused, so the tab chosen survives it.
 
 **Planned workouts** (`src/storage/workoutFiles.ts`):
 
@@ -590,8 +592,8 @@ update) or a read or
 write that fails costs only time. A ride recorded without an FTP follows the rider's FTP,
 so its summary is never kept.
 
-`ride.json` holds `{ version, mode }`: the tab of the Ride ready view the rider chose last
-(`"plan"` or `"free"`, `src/storage/rideFile.ts`). It is written in the background when the
+`ride.json`'s `mode` is the tab of the Ride ready view the rider chose last
+(`"plan"` or `"free"`, `src/storage/rideFile.ts`; the whole file is above). It is written in the background when the
 tab changes; a write that fails is not reported, and the next start of the app opens on the
 tab saved before. Without the file the view opens on Planned workout, as on the design. It
 is a preference, not the rider's data: if it cannot be read, the view also opens on Planned
@@ -1212,20 +1214,33 @@ while one exists.
   Tempo", `ZoneTag`, from the Profile FTP); "In zone" and the values the rider chose (see
   "Shown while riding" below); the full-width Pause; in free mode "Ride in" (the ±5 W
   stepper and the zone tiles) and "This ride so far" (boards 2, 2b, 2c). In plan mode `PlannedRide` takes the place of
-  the title, the power and the values (below), with board 3's own: the sliders icon is not
-  there yet; the buttons, the notices and the sheets are the same in both modes.
+  the title, the power and the values (below), with board 3's own and the same sliders icon
+  (`ShownWhileRidingButton`); the buttons, the notices and the sheets are the same in both
+  modes.
   - **Shown while riding** (`ShownWhileRidingSheet.tsx`, `src/domain/rideMetrics.ts`; board
-    4 of "Ride v1" and Profile's "While riding" row, which opens the same sheet): the
-    sliders icon in the head of the Ride view opens a sheet of switches. The power and
-    "In zone" are always shown. The rest, in this order: Heart rate, Cadence, Elapsed time,
-    Average power in zone, Energy; at most four on, then the others are disabled until one
-    is turned off ("n of 4 chosen"). The sheet is for a running ride: a pause or a hold closes it, and the icon is disabled then. A switch applies at once and is written to `ride.json`
-    (`RideSettingsContext.toggleMetric`, each change starting from the one before it), so
-    the sheet has only its "×". Heart rate, Cadence and Elapsed time are on until the
-    rider chooses. A missing value shows "—", never 0.
-    - **What a free ride offers.** "Time left in workout", "Time left in block" and "Time in
-      current block" are not offered: a free ride has no end and no blocks, and its block
-      is the target's zone, which "In zone" already is. A planned ride is to add them: not done yet, plan mode shows board 3's values.
+    4 of "Ride v1" and Profile's "While riding" row): the sliders icon in the head of the
+    Ride view, in both modes, opens a sheet of switches for the kind of ride it is. **A free
+    ride and a planned ride each keep their own choice** (`metrics` and `planMetrics`):
+    a planned ride offers values a free ride has no use for, and one shared list would make
+    them count against the free ride's four. Profile's row ("Free ride 3 of 4 · planned
+    ride 4 of 4") opens the same sheet with both, one section each. At most four on in each,
+    then the others are disabled until one is turned off ("n of 4 chosen"). The sheet is
+    for a running ride: a pause or a hold closes it, and the icon is disabled then. A switch
+    applies at once and is written to `ride.json` (`RideSettingsContext.toggleMetric`, each
+    change starting from the one before it), so the sheet has only its "×". A missing
+    value shows "—", never 0.
+    - **What a free ride offers.** The power and "In zone" are always shown. The rest, in
+      this order: Heart rate, Cadence, Elapsed time, Average power in zone, Energy. Heart
+      rate, Cadence and Elapsed time are on until the rider chooses. "Time left in workout"
+      and "Time in current block" are not offered: a free ride has no end and no blocks,
+      and its block is the target's zone, which "In zone" already is.
+    - **What a planned ride offers** (decided 9 Dec 2026). The power and "Block ends in"
+      are always shown. The rest, in this order: Heart rate, Cadence, Elapsed time, Energy,
+      Time left in workout, Time in current block; they fill board 3's four small slots,
+      with short labels ("Elapsed", "Workout left", "In block"). Until the rider chooses:
+      board 3's four (Heart rate, Cadence, Elapsed, Workout left). "Time left in block" is
+      not offered: it is the same clock as "Block ends in". "Average power in zone" is not
+      offered either: a planned ride changes zone with its blocks.
     - **Energy and Average power in zone** (`rideTotals.ts`): the engine gives neither, so
       the view adds them up from the states it sees: power times the ride time that passed
       between two states. They count only what the view has watched: a gap of more than 5 s
@@ -1241,8 +1256,9 @@ while one exists.
     workout's name and "Block 2 of 3 · round 2 of 3"; on the left the block list, on the
     right the power with "Target 189 W" and a short zone badge (`ZoneFill`, so it fits on
     one line), "Block ends in" (the step's `stepRemainingMs`; on hold "Left in block"),
-    heart rate, cadence, Elapsed (the time ridden) and Workout left (`totalMs − workoutMs`);
-    the graph below.
+    the values chosen in "Shown while riding" (Workout left is `totalMs − workoutMs`, In
+    block the step's `stepElapsedMs`; Energy comes from `RidingView`'s totals); the graph
+    below.
   - **The block list** (`planProgress.ts`) has **one row for each step**, as the board
     shows them: an intervals block is a row for every work and every recovery, the work
     marked "189 W · 2/3". The rounds are counted from the steps that share a block index

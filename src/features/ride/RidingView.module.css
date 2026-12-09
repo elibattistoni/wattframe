@@ -20,23 +20,7 @@
 .sliders {
   grid-column: 2;
   grid-row: 1 / span 2;
-  width: var(--touch-min);
-  height: var(--touch-min);
   margin: -6px -10px 0 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  border-radius: var(--radius-button);
-  background: transparent;
-  color: var(--color-text-secondary);
-  cursor: pointer;
-}
-
-/* On a ride that is not running the icon does nothing: it looks so. */
-.sliders:disabled {
-  opacity: 0.4;
-  cursor: default;
 }
 
 .title {

@@ -3,6 +3,17 @@
 .head {
   padding: 10px var(--gutter) 0;
   min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--space-3);
+  align-items: start;
+}
+
+/* "Shown while riding": the sliders icon, in the corner of the head, as in free mode. */
+.sliders {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  margin: -6px -10px 0 0;
 }
 
 .title {

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { App } from "../../App";
 import { listenToSystemBack } from "../../platform/systemBack";
@@ -504,16 +504,18 @@ test("Profile has a While riding section; its row opens the Shown while riding s
 
   expect(screen.getByRole("heading", { level: 2, name: "While riding" })).toBeTruthy();
   const row = screen.getByRole("button", { name: /Shown while riding/ });
-  expect(row.textContent).toContain("3 of 4 chosen");
+  expect(row.textContent).toContain("Free ride 3 of 4 · planned ride 4 of 4");
 
   fireEvent.click(row);
   const sheet = screen.getByRole("dialog", { name: "Shown while riding" });
-  expect(within(sheet).getByRole("switch", { name: "Energy" }).ariaChecked).toBe("false");
+  const free = within(sheet).getByRole("region", { name: "Free ride" });
+  expect(within(free).getByText("Power and In zone always shown")).toBeTruthy();
+  expect(within(free).getByRole("switch", { name: "Energy" }).ariaChecked).toBe("false");
 
-  fireEvent.click(within(sheet).getByRole("switch", { name: "Energy" }));
+  fireEvent.click(within(free).getByRole("switch", { name: "Energy" }));
 
   // The row behind the sheet already says it, and the choice is on its way to the phone.
-  expect(row.textContent).toContain("4 of 4 chosen");
+  expect(row.textContent).toContain("Free ride 4 of 4");
   await waitFor(() =>
     expect(JSON.parse(store.files.get("ride.json") ?? "{}").metrics).toEqual([
       "heartRate",
@@ -524,6 +526,88 @@ test("Profile has a While riding section; its row opens the Shown while riding s
   );
   fireEvent.click(within(sheet).getByRole("button", { name: "Close" }));
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("Profile's sheet has a Planned ride section with its own choice of four", async () => {
+  const { store } = openProfile(205);
+  const row = screen.getByRole("button", { name: /Shown while riding/ });
+  fireEvent.click(row);
+  const plan = within(screen.getByRole("dialog", { name: "Shown while riding" })).getByRole(
+    "region",
+    { name: "Planned ride" },
+  );
+
+  expect(within(plan).getByText("Power and Block ends in always shown")).toBeTruthy();
+  expect(
+    within(plan)
+      .getAllByRole("switch")
+      .map((item) => item.textContent),
+  ).toEqual([
+    "Heart rate",
+    "Cadence",
+    "Elapsed time",
+    "Energy",
+    "Time left in workout",
+    "Time in current block",
+  ]);
+  expect(within(plan).getByRole("status").textContent).toContain("4 of 4 chosen");
+  // Board 3's four are on, so the rest waits.
+  expect(within(plan).getByRole<HTMLButtonElement>("switch", { name: "Energy" }).disabled).toBe(
+    true,
+  );
+
+  fireEvent.click(within(plan).getByRole("switch", { name: "Cadence" }));
+  fireEvent.click(within(plan).getByRole("switch", { name: "Time in current block" }));
+
+  expect(row.textContent).toContain("Free ride 3 of 4 · planned ride 4 of 4");
+  await waitFor(() =>
+    expect(JSON.parse(store.files.get("ride.json") ?? "{}").planMetrics).toEqual([
+      "heartRate",
+      "elapsed",
+      "workoutLeft",
+      "timeInBlock",
+    ]),
+  );
+  // The free ride's choice is not touched.
+  expect(JSON.parse(store.files.get("ride.json") ?? "{}").metrics).toEqual([
+    "heartRate",
+    "cadence",
+    "elapsed",
+  ]);
+});
+
+test("Profile's two counters each say which kind of ride they count", () => {
+  openProfile(205);
+  fireEvent.click(screen.getByRole("button", { name: /Shown while riding/ }));
+  const sheet = screen.getByRole("dialog", { name: "Shown while riding" });
+
+  expect(
+    within(sheet)
+      .getAllByRole("status")
+      .map((status) => status.textContent),
+  ).toEqual([
+    "Free ride: 3 of 4 chosen",
+    "Planned ride: 4 of 4 chosen · turn one off to choose another",
+  ]);
+});
+
+test("a switch in each section, before the screen draws again, both count", async () => {
+  const { store } = openProfile(205);
+  fireEvent.click(screen.getByRole("button", { name: /Shown while riding/ }));
+  const sheet = screen.getByRole("dialog", { name: "Shown while riding" });
+  const free = within(sheet).getByRole("region", { name: "Free ride" });
+  const plan = within(sheet).getByRole("region", { name: "Planned ride" });
+
+  act(() => {
+    within(free).getByRole("switch", { name: "Energy" }).click();
+    within(plan).getByRole("switch", { name: "Time left in workout" }).click();
+  });
+
+  await waitFor(() => {
+    const file = JSON.parse(store.files.get("ride.json") ?? "{}");
+    expect(file.metrics).toEqual(["heartRate", "cadence", "elapsed", "energy"]);
+    expect(file.planMetrics).toEqual(["heartRate", "cadence", "elapsed"]);
+  });
 });
 
 test("Block change alerts are on at first; the switch turns the sound and the edge off, and back on", async () => {
