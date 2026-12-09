@@ -78,9 +78,12 @@ receives this list and never sees blocks or shares of the FTP.
 
 **The ramp rule** (shared with the engine): both ends are whole watts (`wattsOf`), and the
 target after `t` of `d` seconds is `round(watts + (toWatts − watts) × t / d)`, a half up:
-`rampWattsAt` in TypeScript, `Step.targetAt` with `roundToInt` in Kotlin. Time in zones
-counts a ramp a second at a time with this rule (`zoneStretches`), so what the app shows
-is what the trainer is asked for.
+`rampWattsAt` in TypeScript, `Step.targetAt` with `roundToInt` in Kotlin, with the same order
+of operations. As for `wattsOf`, the half is the value as the computer holds it, not on
+paper: 3 → 207 W over 600 s is 113.5 W at second 325 on paper, 113.49999999999999 in both
+languages, so 113 W; a test on each side pins that case. Time in zones counts a ramp a
+second at a time with this rule (`zoneStretches`), so what the app shows is what the trainer
+is asked for.
 
 `fixtures/workouts/*.json` pin the expansion for both languages: each file holds blocks and
 the steps they give at one or more FTPs (see `fixtures/README.md`).
@@ -632,7 +635,9 @@ lives above the views so it is still there after a change of tab.
 - **Ramps in the graph** (`BlockShape.tsx`, shared with the planned workout view): a slope
   from the start power to the end power, its colour going from the zone it starts in to the
   zone it ends in (an SVG gradient between the two zone colours). The slot after a ramp is
-  as tall as where it ends.
+  as tall as where it ends. Like a steady block, a ramp end above 132 % stops at the top of
+  the plot, so a ramp between two powers above 132 % is drawn flat; the scale stays the
+  board's for the rare ramp that high.
 - **An edit keeps what it does not change.** Watts are a rounded share, so the details
   sheet gives back the block's stored share unless the watts were changed: an edit of the
   duration never moves the power, at any FTP. `saveDraft` refuses a draft that
