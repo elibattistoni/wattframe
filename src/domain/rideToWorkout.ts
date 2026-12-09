@@ -5,6 +5,7 @@ import {
   DURATION_MIN,
   DURATION_STEP,
   POWER_MAX,
+  WORKOUT_SECONDS_MAX,
   powerOf,
   zoneOfWatts,
   type Block,
@@ -33,14 +34,19 @@ import {
  * block longer than the Builder's 3 hours is cut into blocks of at most 3 hours; past the
  * Builder's 100 blocks, the shortest block joins the one after it (before it, when last).
  *
- * Null when the ride has no time ridden: there is nothing to make blocks of.
+ * Null when the ride has no time ridden: there is nothing to make blocks of. Null too when
+ * it would last more than the 24 hours the engine rides a plan for (a free ride has no
+ * limit), or when its clock is damaged: the workout could not be started, and a damaged
+ * clock could ask for millions of blocks.
  */
 export function rideToBlocks(stretches: readonly TargetStretch[], ftp: number): Block[] | null {
   const ridden = stretches.reduce((sum, stretch) => sum + stretch.seconds, 0);
-  if (ridden <= 0) return null;
+  if (!Number.isFinite(ridden) || ridden <= 0) return null;
+  const total = Math.max(DURATION_MIN, roundTo(ridden, DURATION_STEP));
+  if (total > WORKOUT_SECONDS_MAX) return null;
 
   const joined = joinSteady(passThrough(stretches), ftp);
-  const timed = roundDurations(joined, Math.max(DURATION_MIN, roundTo(ridden, DURATION_STEP)));
+  const timed = roundDurations(joined, total);
   const fitted = fewerBlocks(splitLong(timed));
   return fitted.map((stretch) => blockOf(stretch, ftp));
 }

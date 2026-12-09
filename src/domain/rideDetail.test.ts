@@ -305,3 +305,19 @@ test("a planned ride ended early shows the blocks it reached; a ramp without its
     ["Ramp", 30, true],
   ]);
 });
+
+test("a damaged ride whose rows run past its recorded end: Blocks stop at the end", () => {
+  const ride = recordedRide(
+    [
+      { seconds: 30, watts: 150, target: { watts: 150, toWatts: 150, seconds: 30, label: "0" } },
+      { seconds: 30, watts: 170, target: { watts: 170, toWatts: 170, seconds: 30, label: "1" } },
+    ],
+    { ftp: FTP, mode: "plan" },
+  );
+  if (!ride.end) throw new Error("a recorded ride has an end");
+  ride.end.workoutMs = 29_000;
+  expect(rideBlocks(ride, null, FTP).map(({ seconds }) => seconds)).toEqual([29]);
+  // Without a usable end, the last row ends it.
+  ride.end.workoutMs = Number.NaN;
+  expect(rideBlocks(ride, null, FTP).map(({ seconds }) => seconds)).toEqual([30, 30]);
+});

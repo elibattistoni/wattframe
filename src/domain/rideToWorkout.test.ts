@@ -2,7 +2,15 @@ import { expect, test } from "vitest";
 import { recordedRide } from "../test/recordedRide";
 import { rideTargets, type TargetStretch } from "./rideDetail";
 import { rideToBlocks } from "./rideToWorkout";
-import { BLOCKS_MAX, DURATION_MAX, isBlock, totalSeconds, wattsOf, type Block } from "./workout";
+import {
+  BLOCKS_MAX,
+  DURATION_MAX,
+  WORKOUT_SECONDS_MAX,
+  isBlock,
+  totalSeconds,
+  wattsOf,
+  type Block,
+} from "./workout";
 
 // FTP 200: Z1 to 110 W, Z2 to 150 W, Z3 to 180 W, Z4 to 210 W.
 const FTP = 200;
@@ -210,4 +218,35 @@ test("every block made is one the Builder takes", () => {
   expect(blocks.length).toBeGreaterThan(0);
   expect(blocks.every(isBlock)).toBe(true);
   expect(totalSeconds(blocks)).toBe(1110);
+});
+
+test("the seconds between the last row and the recorded end belong to the last target", () => {
+  const ride = recordedRide([{ seconds: 44, watts: 140, target: { watts: 140, label: "Z2" } }], {
+    ftp: FTP,
+  });
+  if (!ride.end) throw new Error("a recorded ride has an end");
+  // The ride ended 1.2 s after its last row: 45.2 s ridden, which rounds to 1:00, not 0:30.
+  ride.end.workoutMs = 45_200;
+  const targets = rideTargets(ride);
+  expect(targets).toHaveLength(1);
+  expect(targets[0]?.seconds).toBeCloseTo(45.2);
+  expect(totalSeconds(rideToBlocks(targets, FTP) ?? [])).toBe(60);
+
+  // A damaged end (not a number, or not after the start) adds nothing.
+  ride.end.workoutMs = Number.NaN;
+  expect(rideTargets(ride)[0]?.seconds).toBe(44);
+  ride.end.workoutMs = 0;
+  expect(rideTargets(ride)[0]?.seconds).toBe(44);
+});
+
+test("a ride longer than the engine rides a plan for, or with a damaged clock, gives no blocks", () => {
+  // 24 h is the longest plan the engine starts; 24 h 00:30 is not one.
+  expect(totalSeconds(rideToBlocks([steady(140, WORKOUT_SECONDS_MAX)], FTP) ?? [])).toBe(
+    WORKOUT_SECONDS_MAX,
+  );
+  expect(rideToBlocks([steady(140, WORKOUT_SECONDS_MAX + 30)], FTP)).toBeNull();
+  // A clock read from a damaged file: answered at once, without making millions of blocks.
+  expect(rideToBlocks([steady(140, 1e12)], FTP)).toBeNull();
+  expect(rideToBlocks([steady(140, Number.POSITIVE_INFINITY)], FTP)).toBeNull();
+  expect(rideToBlocks([steady(140, Number.NaN)], FTP)).toBeNull();
 });

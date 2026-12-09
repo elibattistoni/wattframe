@@ -340,8 +340,9 @@ export function rideBlocks(
     ridden.set(stepIndex, into);
   }
 
-  // Where the ride stopped on the workout clock: its recorded end, or its last row.
-  const endMs = Math.max(previousMs, ride.end?.workoutMs ?? 0);
+  // Where the ride stopped on the workout clock: its recorded end, or its last row when
+  // the end is missing or damaged.
+  const endMs = recordedEndMs(ride) ?? previousMs;
   const seen = new Map<number, number>();
   const out: BlockRow[] = [];
   for (const step of ordered) {
@@ -403,7 +404,9 @@ export type TargetStretch =
  * from there on. What "Save as planned workout" and "Ride again" build a free ride's blocks
  * from.
  */
-export function rideTargets(ride: Pick<RecordedRide, "rows" | "steps">): TargetStretch[] {
+export function rideTargets(
+  ride: Pick<RecordedRide, "rows" | "steps"> & { end?: RecordedRide["end"] },
+): TargetStretch[] {
   const { rows } = ride;
   const steps = new Map<number, RecordedStep>();
   for (const step of ride.steps) steps.set(step.index, step);
@@ -439,7 +442,17 @@ export function rideTargets(ride: Pick<RecordedRide, "rows" | "steps">): TargetS
         : { kind: "steady", watts: target.endW, seconds },
     );
   }
+  // The seconds between the last row and the recorded end belong to the last target.
+  const endMs = recordedEndMs(ride);
+  const last = out[out.length - 1];
+  if (last && endMs !== null && endMs > previousMs) last.seconds += (endMs - previousMs) / 1000;
   return out;
+}
+
+/** Where a ride ended on the workout clock, as recorded; null when missing or damaged. */
+function recordedEndMs(ride: { end?: RecordedRide["end"] }): number | null {
+  const endMs = ride.end?.workoutMs;
+  return typeof endMs === "number" && Number.isFinite(endMs) && endMs > 0 ? endMs : null;
 }
 
 /**
