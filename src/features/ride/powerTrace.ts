@@ -150,7 +150,8 @@ export class PowerTrace {
     };
     this.seconds.forEach((second, index) => {
       const watts = this.watts[index];
-      if (watts === null || watts === undefined) return;
+      // A second past the plot has no column of its own: it is left out, not piled up.
+      if (watts === null || watts === undefined || second > total) return;
       if (previous && second - previous[0] > gap) endStretch();
       const point: PowerPoint = [second, watts];
       first ??= point;

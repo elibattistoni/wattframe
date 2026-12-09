@@ -138,3 +138,12 @@ test("a day of seconds draws at most four points a column", () => {
   expect(lines).toHaveLength(1);
   expect(lines[0]?.length).toBeLessThanOrEqual(4 * 350);
 });
+
+test("seconds past the plot are left out, not piled up in its last column", () => {
+  const trace = new PowerTrace();
+  for (let second = 0; second < 86_400; second++)
+    trace.add(second, second % 4 < 2 ? 100 + (second % 50) : null);
+  const points = trace.outline(60, 350).flat();
+  expect(points.every(([second]) => second <= 60)).toBe(true);
+  expect(points.length).toBeLessThanOrEqual(4 * 350);
+});

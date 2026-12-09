@@ -50,6 +50,12 @@ interface RideProgressGraphProps {
   trace: PowerTrace;
   /** Goes up whenever the trace changes: the line is drawn again only then. */
   traceRevision: number;
+  /**
+   * The workout's length, in seconds, as the engine rides it (`totalMs`): the time axis, so
+   * the plot stays right even if a step could not be written to the recording. 0 uses the
+   * recorded steps.
+   */
+  totalSeconds: number;
   /** The time ridden, in seconds: where the "now" marker stands. */
   nowSeconds: number;
   /** The step being ridden, for the picture's description. */
@@ -69,12 +75,14 @@ export function RideProgressGraph({
   ftp,
   trace,
   traceRevision,
+  totalSeconds,
   nowSeconds,
   current,
 }: RideProgressGraphProps) {
   // An id that is safe in `url(#…)`: React's ids hold characters a URL reference does not.
   const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
-  const total = steps.reduce((sum, step) => sum + step.durationMs / 1000, 0);
+  const total =
+    totalSeconds > 0 ? totalSeconds : steps.reduce((sum, step) => sum + step.durationMs / 1000, 0);
   const nowX = xAt(nowSeconds, total);
 
   // The steps change only when the ride does: they are drawn once, not every second.

@@ -1055,14 +1055,16 @@ while one exists.
     workout clock, added in order (never copied or sorted again). When the states skip more
     than 2 s (Android paused the view, e.g. a locked phone), the recording is read again to
     fill the seconds it really has; a skip seen while a read is on its way asks for one more
-    read after it. A read is merged second by second: the recorded power first, the live
+    read after it, also before a first read has answered (each read asked for clears it, so
+    a read that keeps failing is not asked for again without a new skip). A read is merged second by second: the recorded power first, the live
     power where the recording has none, so a value seen is never lost. The rows are made
     again only for a new read or FTP.
   - **The graph** (`RideProgressGraph.tsx`): the board's 358 × 100 drawing, FTP dashed at
     y 24.8; the steps in their zones' colours (a ramp is a slope from its start zone's
     colour to its end zone's), the part ridden faded (35 %) with the power ridden over it,
     the rest bright, and a white "now" marker (`--color-now`) with the time ridden above it.
-    A step's shape never reaches past its own time (a 15 s step in a 2 h workout is a thin
+    The time axis is the engine's `totalMs` (the recorded steps only if it has none), so a
+    step the phone could not write does not squeeze the plot. A step's shape never reaches past its own time (a 15 s step in a 2 h workout is a thin
     bar; the gap between shapes shrinks with them). The power line keeps each plot unit's
     lowest and highest power and each stretch's first and last second, so a peak is never
     averaged away and a day-long ride is at most four points a unit, however patchy the
