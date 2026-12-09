@@ -20,6 +20,9 @@ import org.wattframe.engine.bridge.RecordingFailed
  * away). Answers and events go out on Capacitor's own plugin thread, where it keeps its
  * listeners: Capacitor does not lock them.
  *
+ * Only the plugin attached to the engine acts: when the activity is made again, calls and
+ * lifecycle callbacks still queued for the old one are ignored.
+ *
  * The app leaving the front puts a running ride on hold: without a foreground service
  * (R0.3) nothing keeps the engine running in the background. While a ride exists, the
  * screen stays on.
@@ -76,11 +79,12 @@ class WattFrameEnginePlugin : Plugin() {
     fun changeTarget(call: PluginCall) = respond(call, "changeTarget")
 
     override fun handleOnStart() {
-        host.run { controller -> controller.appCameToFront() }
+        host.run { controller -> if (attached(controller)) controller.appCameToFront() }
     }
 
     override fun handleOnStop() {
         host.run { controller ->
+            if (!attached(controller)) return@run
             val after = controller.appLeftFront()
             @Suppress("UNCHECKED_CAST")
             keepScreenOn((after["state"] as Map<String, Any?>)["state"] != "none")
@@ -88,13 +92,18 @@ class WattFrameEnginePlugin : Plugin() {
     }
 
     override fun handleOnDestroy() {
-        host.run { controller -> if (controller.output === output) controller.output = null }
+        host.run { controller -> if (attached(controller)) controller.output = null }
     }
+
+    /** Whether this plugin is the one the engine reports to. Engine's thread only. */
+    private fun attached(controller: Controller): Boolean = controller.output === output
 
     /** Runs [method] on the engine's thread and answers on Capacitor's thread. */
     private fun respond(call: PluginCall, method: String) {
         val data = Json.toMap(call.data)
         host.run { controller ->
+            // A call from an activity that is gone: its page is gone too, nobody waits for it.
+            if (!attached(controller)) return@run
             try {
                 val reply = controller.handle(method, data)
                 keepScreenOn(reply.rideExists)
