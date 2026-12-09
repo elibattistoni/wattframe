@@ -1,23 +1,29 @@
 import { useState } from "react";
 import { useProfile } from "../../app/ProfileContext";
+import { useRideSettings } from "../../app/RideSettingsContext";
+import { MAX_RIDE_METRICS } from "../../domain/rideMetrics";
 import { characters } from "../../domain/characters";
 import { formatRange, zoneRanges } from "../../domain/zones";
 import { SmallButton } from "../../ui/Button";
-import { PencilIcon, ProfileIcon } from "../../ui/icons";
+import { OptionRow } from "../../ui/OptionRow";
+import { PencilIcon, ProfileIcon, SlidersIcon } from "../../ui/icons";
 import { ViewTitle } from "../../ui/ViewTitle";
 import { ZoneBadge } from "../../ui/ZoneBadge";
+import { ShownWhileRidingSheet } from "../ride/ShownWhileRidingSheet";
 import { EditFtpSheet } from "./EditFtpSheet";
 import { EditNameSheet } from "./EditNameSheet";
 import styles from "./ProfileView.module.css";
 
 /**
  * The Profile view: the rider's name, the FTP and the six zones it gives.
- * Devices and ride settings join it when riding arrives.
+ * "While riding" opens the sheet that chooses the values shown on the Ride view. Devices join it later.
  */
 export function ProfileView() {
   const { profile, saveFtp, saveName } = useProfile();
   const [editingFtp, setEditingFtp] = useState(false);
   const [editingName, setEditingName] = useState(false);
+  const [choosingMetrics, setChoosingMetrics] = useState(false);
+  const chosen = useRideSettings().settings.metrics.length;
   const { ftp, name } = profile;
 
   return (
@@ -75,6 +81,19 @@ export function ProfileView() {
         )}
       </section>
 
+      <section aria-labelledby="profile-riding" className={styles.section}>
+        <h2 id="profile-riding" className={styles.label}>
+          While riding
+        </h2>
+        <OptionRow
+          icon={<SlidersIcon size={20} />}
+          title="Shown while riding"
+          detail={`${chosen} of ${MAX_RIDE_METRICS} chosen · power and In zone always shown`}
+          onClick={() => setChoosingMetrics(true)}
+        />
+      </section>
+
+      {choosingMetrics ? <ShownWhileRidingSheet onClose={() => setChoosingMetrics(false)} /> : null}
       {editingFtp ? (
         <EditFtpSheet current={ftp} onSave={saveFtp} onClose={() => setEditingFtp(false)} />
       ) : null}

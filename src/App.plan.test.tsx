@@ -4,7 +4,7 @@ import { App } from "./App";
 import type { EngineState } from "./platform/engine";
 import { leaveApp } from "./platform/systemBack";
 import { memoryFileStore } from "./storage/fileStore";
-import type { RideSettings } from "./storage/rideFile";
+import { defaultRideSettings, type RideSettings } from "./storage/rideFile";
 import type { Workout } from "./storage/workoutFiles";
 
 // The Ride ready view in plan mode and the Planned list in Pick mode, in the whole shell.
@@ -81,7 +81,7 @@ const WORKOUTS = [
 
 function renderApp({
   workouts = WORKOUTS,
-  settings = { mode: "plan" } as RideSettings,
+  settings = { ...defaultRideSettings, mode: "plan" } as RideSettings,
   ftp = 205 as number | null,
 } = {}) {
   // The shell listens to system back itself: a second listener would take each back twice.
@@ -133,7 +133,7 @@ test("with no workout chosen, Start is disabled and the three most recent are of
 });
 
 test("Start workout on a planned workout opens the Ride ready view with it and its graph", () => {
-  const stop = renderApp({ settings: { mode: "free" } });
+  const stop = renderApp({ settings: { ...defaultRideSettings, mode: "free" } });
   fireEvent.click(screen.getByRole("button", { name: /Sweet Spot/ }));
   fireEvent.click(screen.getByRole("button", { name: "Start workout" }));
 

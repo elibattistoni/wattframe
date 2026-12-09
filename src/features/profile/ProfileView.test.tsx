@@ -498,3 +498,30 @@ test("if the name cannot be saved, the sheet says so and the same sheet can try 
   expect(savedName(store)).toBe("Elisa");
   expect(within(screen.getByRole("region", { name: "Name" })).getByText("Elisa")).toBeTruthy();
 });
+
+test("Profile has a While riding section; its row opens the Shown while riding sheet", async () => {
+  const { store } = openProfile(205);
+
+  expect(screen.getByRole("heading", { level: 2, name: "While riding" })).toBeTruthy();
+  const row = screen.getByRole("button", { name: /Shown while riding/ });
+  expect(row.textContent).toContain("3 of 4 chosen");
+
+  fireEvent.click(row);
+  const sheet = screen.getByRole("dialog", { name: "Shown while riding" });
+  expect(within(sheet).getByRole("switch", { name: "Energy" }).ariaChecked).toBe("false");
+
+  fireEvent.click(within(sheet).getByRole("switch", { name: "Energy" }));
+
+  // The row behind the sheet already says it, and the choice is on its way to the phone.
+  expect(row.textContent).toContain("4 of 4 chosen");
+  await waitFor(() =>
+    expect(JSON.parse(store.files.get("ride.json") ?? "{}").metrics).toEqual([
+      "heartRate",
+      "cadence",
+      "elapsed",
+      "energy",
+    ]),
+  );
+  fireEvent.click(within(sheet).getByRole("button", { name: "Close" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});

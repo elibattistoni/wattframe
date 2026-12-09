@@ -7,6 +7,7 @@ import { WorkoutsProvider } from "../../app/WorkoutsContext";
 import { expand, type Block } from "../../domain/workout";
 import type { EngineState, RecordedRide } from "../../platform/engine";
 import { memoryFileStore } from "../../storage/fileStore";
+import { defaultRideSettings } from "../../storage/rideFile";
 import { planRideInfo } from "./planStart";
 import { RideView } from "./RideView";
 
@@ -114,7 +115,7 @@ async function renderRide(state: EngineState) {
   render(
     <ProfileProvider store={store} initial={{ ftp: FTP, name: null }}>
       <WorkoutsProvider store={store} initial={[]}>
-        <RideSettingsProvider store={store} initial={{ mode: "plan" }}>
+        <RideSettingsProvider store={store} initial={{ ...defaultRideSettings, mode: "plan" }}>
           <EngineProvider>
             <RideView
               plan={{

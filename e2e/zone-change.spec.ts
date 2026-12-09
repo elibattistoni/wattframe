@@ -26,7 +26,9 @@ const soFar = (page: Page) => page.getByRole("region", { name: "This ride so far
 
 /** Waits until the ride time reads [time]: a segment is recorded one second at a time. */
 async function rideUntil(page: Page, time: string) {
-  await expect(page.getByText("Ride time").locator("..")).toContainText(time, { timeout: 8_000 });
+  await expect(page.getByText("Elapsed time").locator("..")).toContainText(time, {
+    timeout: 8_000,
+  });
 }
 
 /** Brings [name]'s tile to the centre with the arrow keys, as a rider would by swiping. */

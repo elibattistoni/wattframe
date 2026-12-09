@@ -8,7 +8,7 @@ import { RideSettingsProvider } from "../../app/RideSettingsContext";
 import type { CommandAnswer, EngineState, RideEnded, StartAnswer } from "../../platform/engine";
 import { dispatchBack } from "../../platform/systemBack";
 import { memoryFileStore } from "../../storage/fileStore";
-import type { RideSettings } from "../../storage/rideFile";
+import { defaultRideSettings, type RideSettings } from "../../storage/rideFile";
 import { recordedRide } from "../../test/recordedRide";
 import { RideView } from "./RideView";
 import { useTargetStep, type ChooseResult } from "./useTargetStep";
@@ -135,7 +135,7 @@ const noPlan = {
 
 function renderRide({
   ftp = 205 as number | null,
-  settings = { mode: "free" } as RideSettings,
+  settings = { ...defaultRideSettings, mode: "free" } as RideSettings,
   state = noRide as EngineState | null,
   onSaved = undefined as ((rideId: string) => void) | undefined,
   /** Inside StrictMode, as in development (`main.tsx`). */
@@ -322,11 +322,14 @@ test("the tab chosen last is kept on the phone, and the view opens on it", async
 
   expect(screen.getByRole("heading", { name: "Choose a workout" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Start free ride" })).toBeNull();
-  expect(JSON.parse(store.files.get("ride.json") ?? "")).toEqual({ version: 1, mode: "plan" });
+  expect(JSON.parse(store.files.get("ride.json") ?? "")).toMatchObject({
+    version: 1,
+    mode: "plan",
+  });
 });
 
 test("the view opens on Planned workout when that was the last tab", () => {
-  renderRide({ settings: { mode: "plan" } });
+  renderRide({ settings: { ...defaultRideSettings, mode: "plan" } });
 
   expect(screen.getByRole("tab", { name: "Planned workout" }).getAttribute("aria-selected")).toBe(
     "true",
@@ -416,7 +419,7 @@ test("leaving the Ride tab while a start is on its way and coming back does not 
   render(
     <ProfileProvider store={store} initial={{ ftp: 205, name: null }}>
       <WorkoutsProvider store={store} initial={[]}>
-        <RideSettingsProvider store={store} initial={{ mode: "free" }}>
+        <RideSettingsProvider store={store} initial={{ ...defaultRideSettings, mode: "free" }}>
           <EngineProvider>
             <Away />
           </EngineProvider>
@@ -468,7 +471,7 @@ test("a ride running when the view opens is shown at once: power, target, zone a
   expect(metric("Heart rate")).toBe("139bpm");
   expect(metric("Cadence")).toBe("89rpm");
   expect(metric("In zone")).toBe("1:05");
-  expect(metric("Ride time")).toBe("1:05");
+  expect(metric("Elapsed time")).toBe("1:05");
   expect(pauseButton()).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Start free ride" })).toBeNull();
@@ -564,7 +567,10 @@ test("a Resume refused on the Paused sheet says so, and the sheet stays", async 
 });
 
 test("End and save ends the ride: the Ride ready view says “Ride saved”, on the tab ridden", async () => {
-  const store = renderRide({ settings: { mode: "plan" }, state: riding({ state: "paused" }) });
+  const store = renderRide({
+    settings: { ...defaultRideSettings, mode: "plan" },
+    state: riding({ state: "paused" }),
+  });
   fake.end.mockResolvedValueOnce(done(ended("user_end")));
   fireEvent.click(sheetButton("Paused", "End and save"));
   await flush();
@@ -575,7 +581,10 @@ test("End and save ends the ride: the Ride ready view says “Ride saved”, on 
   await waitFor(() => expect(screen.getByText("Ride saved")).toBeTruthy());
   expect(screen.getByRole("heading", { name: "Free ride" })).toBe(document.activeElement);
   await flush();
-  expect(JSON.parse(store.files.get("ride.json") ?? "")).toEqual({ version: 1, mode: "free" });
+  expect(JSON.parse(store.files.get("ride.json") ?? "")).toMatchObject({
+    version: 1,
+    mode: "free",
+  });
 
   // The next start leaves it behind.
   answer("started");
@@ -674,7 +683,10 @@ test("Discard ride asks first; Keep ride goes back to the Paused sheet", () => {
 });
 
 test("Discard ends the ride and keeps nothing: the Ride ready view comes back, without a message", async () => {
-  renderRide({ settings: { mode: "plan" }, state: riding({ state: "paused" }) });
+  renderRide({
+    settings: { ...defaultRideSettings, mode: "plan" },
+    state: riding({ state: "paused" }),
+  });
   fireEvent.click(sheetButton("Paused", "Discard ride"));
   fake.discard.mockResolvedValueOnce(done(ended("discarded")));
   fireEvent.click(sheetButton("Discard this ride?", "Discard"));
@@ -1479,4 +1491,199 @@ test("“This ride so far” is not shown before a segment has ended, nor for an
   renderRide({ state: riding() });
   await flush();
   expect(screen.queryByRole("region", { name: "This ride so far" })).toBeNull();
+});
+
+// "Shown while riding" (board 4 of "Ride v1"): the sliders icon and its sheet.
+
+const slidersButton = () =>
+  screen.getByRole<HTMLButtonElement>("button", { name: "Shown while riding" });
+const metricSwitch = (name: string) =>
+  within(screen.getByRole("dialog", { name: "Shown while riding" })).getByRole<HTMLButtonElement>(
+    "switch",
+    { name },
+  );
+/** A value of the Ride view, found by its label there and not by the sheet's switch. */
+const shown = (label: string) =>
+  screen.getByText(label, { selector: "dt" }).nextElementSibling?.textContent;
+const counter = () =>
+  within(screen.getByRole("dialog", { name: "Shown while riding" })).getByRole("status")
+    .textContent;
+const savedMetrics = (store: ReturnType<typeof memoryFileStore>) =>
+  (JSON.parse(store.files.get("ride.json") ?? "{}") as { metrics?: string[] }).metrics;
+
+test("the Ride view shows the power, In zone and the values chosen: by default heart rate, cadence and elapsed time", () => {
+  renderRide({ state: riding() });
+
+  expect(metric("Power")).toBe("168W");
+  expect(metric("In zone")).toBe("1:05");
+  expect(metric("Heart rate")).toBe("139bpm");
+  expect(metric("Cadence")).toBe("89rpm");
+  expect(metric("Elapsed time")).toBe("1:05");
+  expect(screen.queryByText("Energy")).toBeNull();
+  expect(screen.queryByText("Average power in zone")).toBeNull();
+});
+
+test("the sliders icon opens the sheet: the chosen ones are on, with a counter and only a close button", () => {
+  renderRide({ state: riding() });
+
+  fireEvent.click(slidersButton());
+
+  const sheet = screen.getByRole("dialog", { name: "Shown while riding" });
+  expect(within(sheet).getByText("Power and In zone are always shown")).toBeTruthy();
+  expect(within(sheet).getByRole("status").textContent).toBe("3 of 4 chosen");
+  expect(
+    within(sheet)
+      .getAllByRole("switch")
+      .map((s) => [s.textContent, s.ariaChecked]),
+  ).toEqual([
+    ["Heart rate", "true"],
+    ["Cadence", "true"],
+    ["Elapsed time", "true"],
+    ["Average power in zone", "false"],
+    ["Energy", "false"],
+  ]);
+  expect(
+    within(sheet)
+      .getAllByRole("button")
+      .map((b) => b.getAttribute("aria-label") ?? b.textContent),
+  ).toEqual(expect.not.arrayContaining(["Cancel", "Save"]));
+  fireEvent.click(within(sheet).getByRole("button", { name: "Close" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("turning a value off removes it from the Ride view at once and writes it to the phone", async () => {
+  const store = renderRide({ state: riding() });
+  fireEvent.click(slidersButton());
+
+  fireEvent.click(metricSwitch("Cadence"));
+
+  expect(metricSwitch("Cadence").ariaChecked).toBe("false");
+  expect(counter()).toBe("2 of 4 chosen");
+  expect(screen.queryByText("Cadence", { selector: "dt" })).toBeNull();
+  expect(shown("Heart rate")).toBe("139bpm");
+  await flush();
+  expect(savedMetrics(store)).toEqual(["heartRate", "elapsed"]);
+});
+
+test("with four on, a fifth switch cannot be turned on until one is turned off", async () => {
+  const store = renderRide({
+    state: riding(),
+    settings: {
+      ...defaultRideSettings,
+      metrics: ["heartRate", "cadence", "elapsed", "avgPowerInZone"],
+    },
+  });
+  fireEvent.click(slidersButton());
+
+  expect(counter()).toBe("4 of 4 chosen · turn one off to choose another");
+  expect(metricSwitch("Energy").disabled).toBe(true);
+  fireEvent.click(metricSwitch("Energy"));
+  expect(metricSwitch("Energy").ariaChecked).toBe("false");
+  // A value that is on can always be turned off.
+  expect(metricSwitch("Heart rate").disabled).toBe(false);
+
+  fireEvent.click(metricSwitch("Heart rate"));
+  expect(metricSwitch("Energy").disabled).toBe(false);
+  fireEvent.click(metricSwitch("Energy"));
+  expect(counter()).toContain("4 of 4 chosen");
+  expect(shown("Energy")).toBe("—");
+  await flush();
+  expect(savedMetrics(store)).toEqual(["cadence", "elapsed", "avgPowerInZone", "energy"]);
+});
+
+test("two switches in a row, before the screen draws again, both count", async () => {
+  const store = renderRide({ state: riding() });
+  fireEvent.click(slidersButton());
+
+  act(() => {
+    metricSwitch("Energy").click();
+    metricSwitch("Cadence").click();
+  });
+
+  await flush();
+  expect(savedMetrics(store)).toEqual(["heartRate", "elapsed", "energy"]);
+});
+
+test("none chosen leaves the power and In zone; Energy and the average count from what the view saw", () => {
+  renderRide({
+    state: riding({ workoutMs: 10_000, powerW: 200 }),
+    settings: { ...defaultRideSettings, metrics: ["avgPowerInZone", "energy"] },
+  });
+  expect(screen.queryByText("Heart rate")).toBeNull();
+  // Nothing has been counted yet: a dash, never 0.
+  expect(metric("Energy")).toBe("—");
+  expect(metric("Average power in zone")).toBe("—");
+
+  engineSays(riding({ workoutMs: 11_000, powerW: 200 }));
+  engineSays(riding({ workoutMs: 12_000, powerW: 300 }));
+
+  expect(metric("Average power in zone")).toBe("250W");
+});
+
+test("a sheet open when the ride goes on hold closes, and the hold's Resume is in reach", () => {
+  renderRide({ state: riding() });
+  fireEvent.click(slidersButton());
+
+  engineSays(riding({ state: "hold", holdReason: "interrupted" }));
+
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByRole("button", { name: "Resume" })).toBeTruthy();
+});
+
+test("a sheet open when the ride is paused closes: the Paused sheet is the one on the screen", () => {
+  renderRide({ state: riding() });
+  fireEvent.click(slidersButton());
+
+  engineSays(riding({ state: "paused" }));
+
+  expect(screen.queryByRole("dialog", { name: "Shown while riding" })).toBeNull();
+  expect(screen.getByRole("dialog", { name: "Paused" })).toBeTruthy();
+  engineSays(riding());
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("a state older than the last one does not break the Ride view", () => {
+  renderRide({
+    state: riding({ workoutMs: 10_000 }),
+    settings: { ...defaultRideSettings, metrics: ["energy"] },
+  });
+  engineSays(riding({ workoutMs: 12_000 }));
+
+  engineSays(riding({ workoutMs: 11_500 }));
+
+  expect(shown("Energy")).toBe("0kJ");
+});
+
+test("a delayed state from an earlier zone does not undo the zone average or In zone", () => {
+  renderRide({
+    state: riding({ workoutMs: 9_000, targetW: 100, stepIndex: 0, stepElapsedMs: 9_000 }),
+    settings: { ...defaultRideSettings, metrics: ["avgPowerInZone"] },
+  });
+  // The target is in Z3 from 10 s (step 1); a ±5 W step at 11 s (step 2) stays in the zone.
+  const z3 = (workoutMs: number, stepIndex: number, stepElapsedMs: number, powerW: number) =>
+    riding({ workoutMs, targetW: 170, stepIndex, stepElapsedMs, powerW });
+  engineSays(z3(10_000, 1, 0, 100));
+  engineSays(z3(11_000, 2, 0, 100));
+
+  // A snapshot read before the change arrives late, then 300 W at 12 s.
+  engineSays(
+    riding({ workoutMs: 9_000, targetW: 100, stepIndex: 0, stepElapsedMs: 9_000, powerW: 90 }),
+  );
+  engineSays(z3(12_000, 2, 1_000, 300));
+
+  expect(shown("Average power in zone")).toBe("200W");
+  // Still counted from 10 s, not from the step at 11 s.
+  expect(shown("In zone")).toBe("0:02");
+});
+
+test("the sliders icon is disabled when the ride is not running, and the focus goes to Resume", () => {
+  renderRide({ state: riding() });
+  slidersButton().focus();
+
+  engineSays(riding({ state: "hold", holdReason: "interrupted" }));
+
+  expect(slidersButton().disabled).toBe(true);
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Resume" }));
+  engineSays(riding());
+  expect(slidersButton().disabled).toBe(false);
 });

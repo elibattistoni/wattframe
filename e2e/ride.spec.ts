@@ -63,7 +63,7 @@ test("Free ride starts a ride in a zone, without the bottom bar", async ({ page 
   await expect
     .poll(async () => Number(await power(page).textContent()), { timeout: 8000 })
     .toBeGreaterThan(180);
-  await expect(page.getByText("Ride time").locator("+ dd")).not.toHaveText("0:00");
+  await expect(page.getByText("Elapsed time").locator("+ dd")).not.toHaveText("0:00");
 
   // System back does nothing to the ride: a note says how to stop it.
   await page.keyboard.press("Escape");
@@ -75,7 +75,9 @@ test("Free ride starts a ride in a zone, without the bottom bar", async ({ page 
 test("Pause, then Resume: the ride time stands still while paused", async ({ page }) => {
   await openRide(page);
   await page.getByRole("button", { name: "Start free ride" }).tap();
-  await expect(page.getByText("Ride time").locator("+ dd")).toHaveText("0:02", { timeout: 5000 });
+  await expect(page.getByText("Elapsed time").locator("+ dd")).toHaveText("0:02", {
+    timeout: 5000,
+  });
 
   await pauseButton(page).tap();
   const ask = page.getByRole("dialog", { name: "Pause or end?" });
@@ -92,7 +94,7 @@ test("Pause, then Resume: the ride time stands still while paused", async ({ pag
   await paused.getByRole("button", { name: "Resume" }).tap();
   await expect(paused).toHaveCount(0);
   await expect(pauseButton(page)).toBeFocused();
-  await expect(page.getByText("Ride time").locator("+ dd")).not.toHaveText(
+  await expect(page.getByText("Elapsed time").locator("+ dd")).not.toHaveText(
     (stoppedAt ?? "").replace(" done", ""),
     { timeout: 3000 },
   );
