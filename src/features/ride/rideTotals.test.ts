@@ -71,3 +71,37 @@ test("another ride starts the totals again", () => {
   expect(totals?.rideId).toBe("r2");
   expect(energyKj(totals)).toBeNull();
 });
+
+test("a state at the boundary counts for the ride, but only the time after it for the zone", () => {
+  // 100 W up to the boundary at 3 s; the first state past it says 300 W.
+  const states = [at(0, 100), at(2000, 100), at(3000, 300), at(4000, 300)];
+  const totals = follow(states, (i) => (i < 2 ? 0 : 3000));
+
+  // The second from 2 s to 3 s belongs to the old zone; the zone has only 3 s to 4 s.
+  expect(zoneAverageW(totals)).toBe(300);
+  expect(totals?.zoneMs).toBe(1000);
+  expect(totals?.rideWms).toBe(100 * 2000 + 300 * 1000 + 300 * 1000);
+});
+
+test("an older state of the same ride changes nothing: the same totals come back", () => {
+  const before = follow([at(0, 200), at(2000, 200)]);
+
+  expect(followTotals(before, at(1500, 400), 0)).toBe(before);
+  expect(followTotals(before, at(2000, 400), 0)).toBe(before);
+});
+
+test("a zone that restarts on an older state restarts the average and keeps the clock", () => {
+  const before = follow([at(0, 200), at(1000, 200), at(2000, 200)]);
+  const after = followTotals(before, at(1500, 400), 1800);
+
+  expect(after?.atMs).toBe(2000);
+  expect(after?.zoneMs).toBe(0);
+  expect(after?.rideWms).toBe(before?.rideWms);
+  expect(followTotals(after, at(1500, 400), 1800)).toBe(after);
+});
+
+test("a measured 0 W is 0 kJ; a missing power is still nothing", () => {
+  expect(energyKj(follow([at(0, 0), at(1000, 0)]))).toBe(0);
+  expect(zoneAverageW(follow([at(0, 0), at(1000, 0)]))).toBe(0);
+  expect(energyKj(follow([at(0, null), at(1000, null)]))).toBeNull();
+});

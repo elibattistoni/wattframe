@@ -11,6 +11,8 @@ export interface RideTotals {
   atMs: number;
   /** Watts times milliseconds with a power value, since the view saw the ride first. */
   rideWms: number;
+  /** Whether any power was counted: a measured 0 W counts, a missing power does not. */
+  measured: boolean;
   /** The same since the target entered its current zone, and how long that was. */
   zoneWms: number;
   zoneMs: number;
@@ -42,6 +44,7 @@ export function followTotals(
       rideId: state.rideId,
       atMs: state.workoutMs,
       rideWms: 0,
+      measured: false,
       zoneWms: 0,
       zoneMs: 0,
       zoneSinceMs: since,
@@ -49,22 +52,29 @@ export function followTotals(
   }
   const zoneChanged = since !== totals.zoneSinceMs;
   const passed = state.workoutMs - totals.atMs;
+  // The same state again, or an older one (a read that raced an event): nothing happened. The
+  // totals must be the same object, or the view that follows them would render again, and
+  // again.
+  if (passed <= 0 && !zoneChanged) return totals;
   const counted = passed > 0 && passed <= MAX_GAP_MS && state.powerW !== null;
-  if (!zoneChanged && passed === 0) return totals;
+  const watts = counted ? (state.powerW ?? 0) : 0;
+  // The ride's energy takes the whole interval; the zone only the part after its count began.
+  const inZoneMs = counted ? Math.max(0, state.workoutMs - Math.max(totals.atMs, since)) : 0;
   const base = zoneChanged ? { zoneWms: 0, zoneMs: 0 } : totals;
   return {
     rideId: totals.rideId,
     atMs: Math.max(totals.atMs, state.workoutMs),
-    rideWms: totals.rideWms + (counted ? (state.powerW ?? 0) * passed : 0),
-    zoneWms: base.zoneWms + (counted ? (state.powerW ?? 0) * passed : 0),
-    zoneMs: base.zoneMs + (counted ? passed : 0),
+    rideWms: totals.rideWms + watts * (counted ? passed : 0),
+    measured: totals.measured || counted,
+    zoneWms: base.zoneWms + watts * inZoneMs,
+    zoneMs: base.zoneMs + inZoneMs,
     zoneSinceMs: since,
   };
 }
 
-/** Whole kilojoules, or null before any power was counted. */
+/** Whole kilojoules, or null before any power was counted (a counted 0 W is 0 kJ). */
 export function energyKj(totals: RideTotals | null): number | null {
-  if (totals === null || totals.rideWms === 0) return null;
+  if (totals === null || !totals.measured) return null;
   return Math.round(totals.rideWms / 1_000_000);
 }
 
