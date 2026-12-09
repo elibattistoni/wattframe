@@ -164,17 +164,21 @@ internal object Format {
         "ftp_w" to (header.ftpW?.toString() ?: ""),
     )
 
-    /** Null if [text] is not the header of a ride this code can read. */
+    /**
+     * Null if [text] is not the whole header of a ride this code can read: cut off, a key
+     * missing, or another version. An empty `ftp_w` is a ride without an FTP.
+     */
     fun parseHeader(text: String): RideHeader? {
-        val map = parseKeyValues(text)
+        val map = parseKeyValues(text) ?: return null
         return try {
             if (int(map["version"] ?: return null) != VERSION) return null
+            val ftp = map["ftp_w"] ?: return null
             RideHeader(
                 id = map["id"]?.takeIf { it.isNotEmpty() } ?: return null,
                 mode = RideMode.valueOf((map["mode"] ?: return null).uppercase()),
                 startedWallMs = long(map["started_wall_ms"] ?: return null),
-                source = map["source"] ?: "",
-                ftpW = map["ftp_w"]?.takeIf { it.isNotEmpty() }?.let { int(it) },
+                source = map["source"] ?: return null,
+                ftpW = if (ftp.isEmpty()) null else int(ftp),
             )
         } catch (e: IllegalArgumentException) {
             null
@@ -192,8 +196,9 @@ internal object Format {
         "log_errors" to result.logErrors.toString(),
     )
 
+    /** Null if [text] is not a whole end file of this version: cut off, or a key missing. */
     fun parseEnd(text: String, mode: RideMode): RideResult? {
-        val map = parseKeyValues(text)
+        val map = parseKeyValues(text) ?: return null
         return try {
             if (int(map["version"] ?: return null) != VERSION) return null
             RideResult(
@@ -214,7 +219,9 @@ internal object Format {
     private fun keyValues(vararg pairs: Pair<String, String>): String =
         pairs.joinToString("") { (key, value) -> "$key,${escape(value)}\n" }
 
-    private fun parseKeyValues(text: String): Map<String, String> {
+    /** Null if the last line has no line feed: the file was cut off. */
+    private fun parseKeyValues(text: String): Map<String, String>? {
+        if (!text.endsWith('\n')) return null
         val map = HashMap<String, String>()
         for (line in text.split('\n')) {
             val comma = line.indexOf(',')

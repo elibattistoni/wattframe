@@ -39,6 +39,12 @@ class Recording(
     val end: RideResult?,
     /** Lines that could not be used: cut off, or damaged. They are left out, not repaired. */
     val droppedLines: Int,
+    /**
+     * Files that should be there and are missing, or are there and could not be read whole
+     * (`rows.csv`, a damaged `end.csv`...). What they held is not in this recording, so a
+     * summary computed from it would be wrong: empty means everything was read.
+     */
+    val unreadableFiles: List<String>,
 ) {
     val finished: Boolean
         get() = end != null

@@ -72,6 +72,21 @@ private class TearingSink(file: File) : FileLineSink(file) {
     }
 }
 
+/** A file whose next syncs can be made to fail, and that counts the syncs that worked. */
+private class SyncingSink(file: File) : FileLineSink(file) {
+    var failSyncs = 0
+    var syncs = 0
+
+    override fun sync() {
+        if (failSyncs > 0) {
+            failSyncs--
+            throw IOException("disk full")
+        }
+        super.sync()
+        syncs++
+    }
+}
+
 class RecordingTest {
     private val folder: File = Files.createTempDirectory("wattframe-recording-test").toFile()
     private val root = File(folder, "sessions")
@@ -233,6 +248,54 @@ class RecordingTest {
         val read = assertNotNull(store.read(ride.id))
         assertFalse(read.finished)
         assertEquals(3, read.rows.size)
+        assertEquals(listOf(Format.END_FILE), read.unreadableFiles)
+    }
+
+    @Test
+    fun `a header or an end file cut short is never read as whole`() {
+        val ride = start(RideMode.PLAN, listOf(steady(3, 100)))
+        ride.bench.time.advance(3_000)
+        val whole = assertNotNull(store.read(ride.id))
+        assertTrue(whole.finished)
+        assertEquals(emptyList(), whole.unreadableFiles)
+
+        val header = file(ride, Format.HEADER_FILE)
+        val headerBytes = header.readBytes()
+        for (kept in 0 until headerBytes.size) {
+            header.writeBytes(headerBytes.copyOf(kept))
+            assertNull(store.read(ride.id), "header cut at $kept")
+        }
+        header.writeBytes(headerBytes)
+
+        val end = file(ride, Format.END_FILE)
+        val endBytes = end.readBytes()
+        for (kept in 0 until endBytes.size) {
+            end.writeBytes(endBytes.copyOf(kept))
+            val read = assertNotNull(store.read(ride.id), "end cut at $kept")
+            assertFalse(read.finished, "end cut at $kept")
+            assertEquals(listOf(Format.END_FILE), read.unreadableFiles, "end cut at $kept")
+        }
+        end.writeBytes(endBytes)
+        assertEquals(whole.end, assertNotNull(store.read(ride.id)).end)
+    }
+
+    @Test
+    fun `a file that is missing or cannot be read is reported, and the rest is read`() {
+        val ride = start(RideMode.PLAN, listOf(steady(6, 100)))
+        ride.bench.time.advance(6_000)
+
+        assertTrue(file(ride, Format.ROWS_FILE).delete())
+        val events = file(ride, Format.EVENTS_FILE)
+        assertTrue(events.delete())
+        assertTrue(events.mkdir())
+
+        val read = assertNotNull(store.read(ride.id))
+        assertEquals(listOf(Format.ROWS_FILE, Format.EVENTS_FILE), read.unreadableFiles)
+        assertEquals(emptyList(), read.rows)
+        assertEquals(1, read.steps.size)
+        // The ride did end properly, and says how many rows it had.
+        assertTrue(read.finished)
+        assertEquals(6L, read.end?.rows)
     }
 
     // --------------------------------------------------------- failed writes
@@ -270,6 +333,75 @@ class RecordingTest {
     }
 
     @Test
+    fun `a final save that fails is counted the same in the end file and in the app`() {
+        val sinks = ArrayList<SyncingSink>()
+        val failing = SessionStore(root) { file, columns ->
+            SyncingSink(file).also {
+                it.line(columns)
+                sinks.add(it)
+            }
+        }
+        val ride = start(RideMode.PLAN, listOf(steady(600, 100)), on = failing)
+        ride.bench.time.advance(3_000)
+        sinks[1].failSyncs = 1
+        assertTrue(ride.bench.engine.end())
+
+        val result = ride.bench.ended.single()
+        assertEquals(1, result.logErrors)
+        val read = assertNotNull(failing.read(ride.id))
+        assertTrue(read.finished)
+        assertEquals(result, read.end)
+    }
+
+    @Test
+    fun `a sync that fails leaves the next row out, counts it, and is tried again`() {
+        val sinks = ArrayList<SyncingSink>()
+        val failing = SessionStore(root) { file, columns ->
+            SyncingSink(file).also {
+                it.line(columns)
+                sinks.add(it)
+            }
+        }
+        val ride = start(RideMode.PLAN, listOf(steady(600, 100)), on = failing)
+        val rows = sinks[1]
+        // Rows 0 to 4 are written; the sync is due before row 5.
+        ride.bench.time.advance(4_500)
+        assertEquals(0, rows.syncs)
+        rows.failSyncs = 1
+        ride.bench.time.advance(1_000)
+        assertEquals(0, rows.syncs)
+        ride.bench.time.advance(1_000)
+        assertEquals(1, rows.syncs)
+        assertTrue(ride.bench.engine.end())
+
+        val result = ride.bench.ended.single()
+        val read = assertNotNull(failing.read(ride.id))
+        assertEquals(listOf(0L, 1L, 2L, 3L, 4L, 6L), read.rows.map { it.slot })
+        // Every row the engine counted is in the file, and no other.
+        assertEquals(result.rows, read.rows.size.toLong())
+        assertEquals(1, result.logErrors)
+        assertEquals(result, read.end)
+    }
+
+    @Test
+    fun `the steps of a plan are not put on the disk one by one`() {
+        val sinks = ArrayList<SyncingSink>()
+        val counting = SessionStore(root) { file, columns ->
+            SyncingSink(file).also {
+                it.line(columns)
+                sinks.add(it)
+            }
+        }
+        val ride = start(RideMode.PLAN, List(40) { steady(60, 100 + it) }, on = counting)
+        assertEquals(0, sinks[0].syncs)
+        assertEquals(40, ride.memory.steps.size)
+        // They go on the disk with the first rows.
+        ride.bench.time.advance(5_500)
+        assertEquals(1, sinks[0].syncs)
+        assertEquals(40, assertNotNull(counting.read(ride.id)).steps.size)
+    }
+
+    @Test
     fun `a ride that cannot be recorded does not get a folder`() {
         root.parentFile.mkdirs()
         root.writeText("a file where the sessions folder should be")
@@ -294,6 +426,70 @@ class RecordingTest {
         assertEquals(0, ride.bench.ended.single().logErrors)
         assertNull(store.read(ride.id))
         assertEquals(emptyList(), root.list()?.toList())
+    }
+
+    @Test
+    fun `a ride being recorded cannot be deleted`() {
+        val ride = start(RideMode.PLAN, listOf(steady(600, 100)))
+        ride.bench.time.advance(2_000)
+        assertFalse(store.delete(ride.id))
+        assertTrue(File(root, ride.id).isDirectory)
+
+        assertTrue(ride.bench.engine.end())
+        assertTrue(store.delete(ride.id))
+        assertNull(store.read(ride.id))
+    }
+
+    @Test
+    fun `a discard that comes too late leaves a new ride with the same name alone`() {
+        val first = store.create(RideMode.PLAN, 1_796_760_000_000, "simulated", 200, null)
+        first.discard()
+        val second = store.create(RideMode.PLAN, 1_796_760_000_000, "simulated", 200, null)
+        assertEquals(first.id, second.id)
+
+        // A second discard of the first ride, and a discard after a ride was closed, do nothing.
+        first.discard()
+        assertNotNull(store.read(second.id))
+        second.close(RideResult(EndReason.USER_END, RideMode.PLAN, 1_796_760_001_000, 1_000, 1_000, 1, 0, 0))
+        second.discard()
+        assertTrue(assertNotNull(store.read(second.id)).finished)
+    }
+
+    @Test
+    fun `links in a ride's folder are never followed`() {
+        val outside = File(folder, "outside").apply { mkdirs() }
+        val secret = File(outside, "secret.txt").apply { writeText("not the app's\n") }
+        val ride = start(RideMode.PLAN, listOf(steady(3, 100)))
+        ride.bench.time.advance(3_000)
+        val dir = File(root, ride.id)
+
+        // A link in place of a file is not read through.
+        val rows = file(ride, Format.ROWS_FILE)
+        assertTrue(rows.delete())
+        Files.createSymbolicLink(rows.toPath(), secret.toPath())
+        val read = assertNotNull(store.read(ride.id))
+        assertEquals(listOf(Format.ROWS_FILE), read.unreadableFiles)
+        assertEquals(emptyList(), read.rows)
+
+        // Deleting the ride removes a link to a folder, not what is in that folder.
+        Files.createSymbolicLink(File(dir, "elsewhere").toPath(), outside.toPath())
+        assertTrue(store.delete(ride.id))
+        assertFalse(dir.exists())
+        assertEquals("not the app's\n", secret.readText())
+    }
+
+    @Test
+    fun `a link where a temporary file goes is not written through`() {
+        val target = File(folder, "target.txt").apply { writeText("keep") }
+        val ride = start(RideMode.PLAN, listOf(steady(600, 100)))
+        ride.bench.time.advance(2_000)
+        Files.createSymbolicLink(File(File(root, ride.id), Format.END_FILE + ".tmp").toPath(), target.toPath())
+
+        assertTrue(ride.bench.engine.end())
+        assertEquals("keep", target.readText())
+        // The end could not be written: the error is counted, and the ride reads as unfinished.
+        assertEquals(1, ride.bench.ended.single().logErrors)
+        assertFalse(assertNotNull(store.read(ride.id)).finished)
     }
 
     @Test

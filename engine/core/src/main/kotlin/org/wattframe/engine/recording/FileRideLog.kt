@@ -1,12 +1,7 @@
 package org.wattframe.engine.recording
 
 import java.io.File
-import java.io.IOException
 import java.nio.ByteBuffer
-import java.nio.channels.FileChannel
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
-import java.nio.file.StandardOpenOption
 import org.wattframe.engine.EndReason
 import org.wattframe.engine.RideEvent
 import org.wattframe.engine.RideLog
@@ -43,9 +38,7 @@ internal val fileSinks = SinkFactory { file, columns ->
 }
 
 internal open class FileLineSink(file: File) : LineSink {
-    private val channel = FileChannel.open(
-        file.toPath(), StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE, StandardOpenOption.APPEND,
-    )
+    private val channel = Disk.openNew(file)
 
     /** The last line may have been written in part. */
     private var damaged = false
@@ -76,13 +69,15 @@ internal open class FileLineSink(file: File) : LineSink {
 /**
  * Records one ride in its folder (see [Format]). Every step, row and event is handed to the
  * operating system as it happens, so the recording is complete up to the moment the app is
- * stopped. Every [SYNC_EVERY_ROWS] rows it is also put on the disk, so a power cut loses a
- * few seconds at most.
+ * stopped. After every [SYNC_EVERY_ROWS] rows it is also put on the disk, so a power cut
+ * loses a few seconds at most.
  *
  * A call that cannot write throws. The engine counts it and the ride goes on; the next call
- * tries again.
+ * tries again. A row is counted by the engine exactly when it is in the file.
  *
- * It is the only writer of these files, and it is used on the engine's thread only.
+ * It acts on its folder only while its ride is open: once the ride is closed or discarded,
+ * the folder is no longer its own (the store may delete it, a new ride may get its name).
+ * It is used on the engine's thread only.
  */
 class FileRideLog internal constructor(
     val header: RideHeader,
@@ -90,25 +85,41 @@ class FileRideLog internal constructor(
     private val steps: LineSink,
     private val rows: LineSink,
     private val events: LineSink,
+    /** Tells the store the ride is no longer open. */
+    private val whenDone: () -> Unit,
 ) : RideLog {
     val id: String
         get() = header.id
 
-    private var unsyncedRows = 0
-    private var closed = false
+    private enum class State { OPEN, CLOSED, DISCARDED }
 
+    private var state = State.OPEN
+    private var unsyncedRows = 0
+
+    /** True until the ride is closed or discarded. */
+    val isOpen: Boolean
+        get() = state == State.OPEN
+
+    /**
+     * A step is handed to the operating system, and put on the disk with the rows. Not one by
+     * one: a long plan is written at the start, and the ride waits for that.
+     */
     override fun step(index: Int, startMs: Long, step: Step) {
         steps.line(Format.stepLine(index, startMs, step))
-        steps.sync()
     }
 
     override fun row(row: Row) {
-        rows.line(Format.rowLine(row))
-        if (++unsyncedRows >= SYNC_EVERY_ROWS) {
-            unsyncedRows = 0
+        // The rows before this one go on the disk first. If that fails, this row is not
+        // written either: the engine counts it as not written, and that is the truth. The
+        // sync stays due and is tried again with the next row.
+        if (unsyncedRows >= SYNC_EVERY_ROWS) {
+            steps.sync()
             rows.sync()
             events.sync()
+            unsyncedRows = 0
         }
+        rows.line(Format.rowLine(row))
+        unsyncedRows++
     }
 
     override fun event(event: RideEvent) {
@@ -124,56 +135,50 @@ class FileRideLog internal constructor(
             discard()
             return
         }
-        if (closed) return
-        closed = true
-        var failure: IOException? = null
+        if (state != State.OPEN) return
+        state = State.CLOSED
+        whenDone()
+        var failure: Exception? = null
         for (sink in listOf(steps, rows, events)) {
             try {
                 sink.sync()
-            } catch (e: IOException) {
+            } catch (e: Exception) {
                 failure = failure ?: e
             }
             try {
                 sink.close()
-            } catch (e: IOException) {
+            } catch (e: Exception) {
                 failure = failure ?: e
             }
         }
-        writeWhole(File(dir, Format.END_FILE), Format.endText(result))
+        // A failure above is one more write error. The end file counts it as the engine
+        // does when this call throws, so the file and the app report the same ride.
+        val recorded = if (failure == null) result else result.copy(logErrors = result.logErrors + 1)
+        Disk.writeWhole(File(dir, Format.END_FILE), Format.endText(recorded))
         if (failure != null) throw failure
     }
 
-    /** Removes the ride and everything recorded of it. Also for a ride that never started. */
+    /**
+     * Removes the ride and everything recorded of it. Also for a ride that never started.
+     * Only an open ride is removed: called again, or after the ride was closed, it does
+     * nothing, so it can never remove a folder that is no longer its own.
+     */
     fun discard() {
-        closed = true
+        if (state != State.OPEN) return
+        state = State.DISCARDED
+        whenDone()
         for (sink in listOf(steps, rows, events)) {
             try {
                 sink.close()
-            } catch (e: IOException) {
+            } catch (e: Exception) {
                 // The file is removed just below.
             }
         }
-        if (!dir.deleteRecursively()) throw IOException("could not remove ${dir.name}")
+        Disk.deleteTree(dir)
+        Disk.syncDirectory(dir.parentFile)
     }
 
     companion object {
         const val SYNC_EVERY_ROWS = 5
-
-        /**
-         * Writes a small file in one piece: the text goes to a temporary file, is put on the
-         * disk, and that file is then renamed. A reader sees the whole file or no file.
-         */
-        internal fun writeWhole(file: File, text: String) {
-            val tmp = File(file.parentFile, file.name + ".tmp")
-            FileChannel.open(
-                tmp.toPath(),
-                StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING,
-            ).use { channel ->
-                val bytes = ByteBuffer.wrap(text.toByteArray(Charsets.UTF_8))
-                while (bytes.hasRemaining()) channel.write(bytes)
-                channel.force(true)
-            }
-            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE)
-        }
     }
 }

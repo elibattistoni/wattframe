@@ -13,10 +13,14 @@ import org.wattframe.engine.RideMode
  * The folder that holds the recorded rides, one folder per ride (see [Format]).
  *
  * [root] is the `sessions` folder in the app's private storage. This class and
- * [FileRideLog] are the only code that writes there.
+ * [FileRideLog] are the only code that writes there, and the app has one store for it. It is
+ * used on the engine's thread only.
  */
 class SessionStore internal constructor(private val root: File, private val sinks: SinkFactory) {
     constructor(root: File) : this(root, fileSinks)
+
+    /** The rides being recorded. They cannot be deleted. */
+    private val open = HashSet<String>()
 
     /**
      * Makes the folder of a new ride and returns where the engine records it. The ride's id
@@ -26,8 +30,8 @@ class SessionStore internal constructor(private val root: File, private val sink
      * built, the zones, a name). It is stored as given and never read here.
      *
      * Throws if the folder or its first files cannot be written: a ride that cannot be
-     * recorded should not start. If the ride then does not start, call
-     * [FileRideLog.discard].
+     * recorded should not start, and nothing is left behind. If the ride then does not
+     * start, call [FileRideLog.discard].
      */
     fun create(mode: RideMode, startedWallMs: Long, source: String, ftpW: Int?, info: String?): FileRideLog {
         Files.createDirectories(root.toPath())
@@ -50,12 +54,15 @@ class SessionStore internal constructor(private val root: File, private val sink
         val header = RideHeader(id, mode, startedWallMs, source, ftpW)
         val opened = ArrayList<LineSink>()
         try {
-            if (info != null) FileRideLog.writeWhole(File(dir, Format.INFO_FILE), info)
+            if (info != null) Disk.writeWhole(File(dir, Format.INFO_FILE), info)
             opened.add(sinks.open(File(dir, Format.STEPS_FILE), Format.STEPS_COLUMNS))
             opened.add(sinks.open(File(dir, Format.ROWS_FILE), Format.ROWS_COLUMNS))
             opened.add(sinks.open(File(dir, Format.EVENTS_FILE), Format.EVENTS_COLUMNS))
             // The header comes last: a folder with a header is a ride that can be recorded.
-            FileRideLog.writeWhole(File(dir, Format.HEADER_FILE), Format.headerText(header))
+            // Writing it syncs the ride's folder, so every start file is listed on the disk;
+            // then the sessions folder is synced, so the ride's folder is too.
+            Disk.writeWhole(File(dir, Format.HEADER_FILE), Format.headerText(header))
+            Disk.syncDirectory(root)
         } catch (e: Exception) {
             for (sink in opened) {
                 try {
@@ -64,16 +71,21 @@ class SessionStore internal constructor(private val root: File, private val sink
                     // The folder is removed just below.
                 }
             }
-            dir.deleteRecursively()
+            try {
+                Disk.deleteTree(dir)
+            } catch (ignored: IOException) {
+                // What is left has no header, so it is not a ride.
+            }
             throw e
         }
-        return FileRideLog(header, dir, opened[0], opened[1], opened[2])
+        open.add(id)
+        return FileRideLog(header, dir, opened[0], opened[1], opened[2]) { open.remove(id) }
     }
 
     /** The ids of the rides that have a header, oldest first. */
     fun ids(): List<String> {
-        val folders = root.listFiles { file -> file.isDirectory && isId(file.name) } ?: return emptyList()
-        return folders.filter { File(it, Format.HEADER_FILE).isFile }
+        val folders = root.listFiles { file -> isId(file.name) && Disk.isDirectory(file) } ?: return emptyList()
+        return folders.filter { Disk.isFile(File(it, Format.HEADER_FILE)) }
             .map { it.name }
             // By start time, then by the number of a ride that started in the same second:
             // "-10" comes after "-9".
@@ -83,40 +95,62 @@ class SessionStore internal constructor(private val root: File, private val sink
     /**
      * Reads a ride back. Null if there is no such ride, or its header cannot be read (a
      * folder left by a start that failed, or a recording from a newer version of the app).
+     *
+     * A file that should be there and is missing, or is there and cannot be read whole, is
+     * listed in [Recording.unreadableFiles]; what the other files hold is still returned.
      */
     fun read(id: String): Recording? {
         if (!isId(id)) return null
         val dir = File(root, id)
-        val header = Format.parseHeader(text(File(dir, Format.HEADER_FILE)) ?: return null) ?: return null
+        if (!Disk.isDirectory(dir)) return null
+        val unreadable = ArrayList<String>()
 
-        val steps = readLines(text(File(dir, Format.STEPS_FILE)) ?: "", Format.STEPS_COLUMNS, Format::parseStep)
-        val rows = readLines(text(File(dir, Format.ROWS_FILE)) ?: "", Format.ROWS_COLUMNS, Format::parseRow)
-        val events = readLines(text(File(dir, Format.EVENTS_FILE)) ?: "", Format.EVENTS_COLUMNS, Format::parseEvent)
-        val end = text(File(dir, Format.END_FILE))?.let { Format.parseEnd(it, header.mode) }
+        // The text of a file. A required file that is missing, and any file that is there
+        // but cannot be read, is listed as unreadable.
+        fun load(name: String, required: Boolean): String? =
+            try {
+                Disk.readText(File(dir, name)).also { if (it == null && required) unreadable.add(name) }
+            } catch (e: IOException) {
+                unreadable.add(name)
+                null
+            }
+
+        val header = Format.parseHeader(load(Format.HEADER_FILE, required = false) ?: return null) ?: return null
+        val info = load(Format.INFO_FILE, required = false)
+        val steps = readLines(load(Format.STEPS_FILE, required = true) ?: "", Format.STEPS_COLUMNS, Format::parseStep)
+        val rows = readLines(load(Format.ROWS_FILE, required = true) ?: "", Format.ROWS_COLUMNS, Format::parseRow)
+        val events = readLines(load(Format.EVENTS_FILE, required = true) ?: "", Format.EVENTS_COLUMNS, Format::parseEvent)
+        // No end file: the ride did not end properly. An end file that cannot be read whole
+        // is unreadable as well.
+        val endText = load(Format.END_FILE, required = false)
+        val end = endText?.let { Format.parseEnd(it, header.mode) }
+        if (endText != null && end == null) unreadable.add(Format.END_FILE)
         return Recording(
             header = header,
-            info = text(File(dir, Format.INFO_FILE)),
+            info = info,
             steps = steps.items,
             rows = rows.items,
             events = events.items,
             end = end,
             droppedLines = steps.dropped + rows.dropped + events.dropped,
+            unreadableFiles = unreadable,
         )
     }
 
-    /** Removes a ride and everything recorded of it. False if it could not be removed. */
+    /**
+     * Removes a ride and everything recorded of it. False if it could not be removed, or is
+     * still being recorded.
+     */
     fun delete(id: String): Boolean {
-        if (!isId(id)) return false
-        val dir = File(root, id)
-        return !dir.exists() || dir.deleteRecursively()
-    }
-
-    private fun text(file: File): String? =
-        try {
-            if (file.isFile) String(Files.readAllBytes(file.toPath()), Charsets.UTF_8) else null
+        if (!isId(id) || id in open) return false
+        return try {
+            Disk.deleteTree(File(root, id))
+            Disk.syncDirectory(root)
+            true
         } catch (e: IOException) {
-            null
+            false
         }
+    }
 
     companion object {
         private const val MAX_SAME_SECOND = 100

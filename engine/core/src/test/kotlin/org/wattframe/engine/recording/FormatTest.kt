@@ -112,9 +112,16 @@ class FormatTest {
         assertNull(Format.parseHeader(header.substringBefore("started_wall_ms")))
         // A key this version does not know is ignored.
         assertNotNull(Format.parseHeader(header + "colour,blue\n"))
+        // Without its last line feed, or without a key the writer always writes, it is not whole.
+        assertNull(Format.parseHeader(header.dropLast(1)))
+        assertNull(Format.parseHeader(header.replace("source,simulated\n", "")))
+        assertNull(Format.parseHeader(header.replace("ftp_w,200\n", "")))
+        assertNotNull(Format.parseHeader(header.replace("ftp_w,200\n", "ftp_w,\n")))
 
         val end = Format.endText(RideResult(EndReason.COMPLETE, RideMode.PLAN, 9, 8, 7, 6, 5, 4))
         assertNull(Format.parseEnd(end.substringBefore("rows"), RideMode.PLAN))
+        assertNull(Format.parseEnd(end.dropLast(1), RideMode.PLAN))
+        assertNotNull(Format.parseEnd(end, RideMode.PLAN))
         assertNull(Format.parseEnd(end.replace("reason,complete", "reason,bored"), RideMode.PLAN))
     }
 
