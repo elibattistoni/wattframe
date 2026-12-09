@@ -252,7 +252,8 @@ class SessionStore internal constructor(private val root: File, private val sink
      * another ride, it is still being recorded, it was discarded, or its end file is there but
      * cannot be read (it is never replaced).
      *
-     * @throws IOException if the end file could not be written. The ride is then as it was.
+     * @throws IOException if a recorded file is there but cannot be read, or the end file
+     *   could not be written. The ride is then as it was, and Save can be tried again.
      */
     fun finishInterrupted(id: String): Boolean {
         if (!isId(id) || id in open || rootIsLink()) return false
@@ -261,6 +262,13 @@ class SessionStore internal constructor(private val root: File, private val sink
         if (known != null) return known.reason != EndReason.DISCARDED
         // An end file that is there but cannot be read: not this call's to replace.
         if (!isInterrupted(id)) return false
+        // A recorded file that is there but cannot be read now (an input/output error) would
+        // end the ride on part of what was recorded, for good: this throws, and Save can be
+        // tried again. A file that is missing, or a line cut off, is saved around, as read.
+        val dir = File(root, id)
+        for (name in listOf(Format.STEPS_FILE, Format.ROWS_FILE, Format.EVENTS_FILE)) {
+            Disk.readText(File(dir, name))
+        }
         val recording = read(id) ?: return false
         Disk.writeWhole(File(File(root, id), Format.END_FILE), Format.endText(interruptedEnd(recording)))
         return true

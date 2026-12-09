@@ -1052,6 +1052,41 @@ class RecordingTest {
     }
 
     @Test
+    fun `a recorded file that cannot be read now is not saved around, and Save can be tried again`() {
+        val ride = start(RideMode.FREE, listOf(steady(0, 120, "Z2")))
+        ride.bench.time.advance(3_000)
+        val rows = file(ride, Format.ROWS_FILE)
+        val store = nextLaunch()
+
+        // Not when the tests run as root: root reads it all the same.
+        assertTrue(rows.setReadable(false))
+        try {
+            if (!rows.canRead()) {
+                assertFailsWith<IOException> { store.finishInterrupted(ride.id) }
+                assertFalse(file(ride, Format.END_FILE).exists())
+            }
+        } finally {
+            rows.setReadable(true)
+        }
+        assertEquals(listOf(ride.id), store.interruptedIds())
+        assertTrue(store.finishInterrupted(ride.id))
+        assertEquals(ride.memory.rows.size.toLong(), assertNotNull(store.read(ride.id)).end?.rows)
+    }
+
+    @Test
+    fun `a recorded file that is missing is saved around`() {
+        val ride = start(RideMode.FREE, listOf(steady(0, 120, "Z2")))
+        ride.bench.time.advance(3_000)
+        assertTrue(file(ride, Format.ROWS_FILE).delete())
+
+        val store = nextLaunch()
+        assertTrue(store.finishInterrupted(ride.id))
+        val read = assertNotNull(store.read(ride.id))
+        assertEquals(0L, read.end?.rows)
+        assertEquals(listOf(Format.ROWS_FILE), read.unreadableFiles)
+    }
+
+    @Test
     fun `an end file that cannot be written leaves the interrupted ride as it was`() {
         val ride = start(RideMode.FREE, listOf(steady(0, 120, "Z2")))
         ride.bench.time.advance(3_000)
