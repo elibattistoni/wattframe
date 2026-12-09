@@ -60,6 +60,16 @@ class RequestsTest {
     }
 
     @Test
+    fun `a ramp target that is a half only on paper is rounded as the interface rounds it`() {
+        // 3 + 204 × 325/600 is 113.5 on paper, 113.49999999999999 as computed: 113 W, as
+        // rampWattsAt in src/domain/workout.ts gives it (src/domain/ramp.test.ts).
+        val request = Requests.start(
+            mapOf("mode" to "plan", "steps" to listOf(step(0, 600, 3, 0) + ("toWatts" to 207))),
+        )
+        assertEquals(113, request.setup.steps[0].targetAt(325_000L))
+    }
+
+    @Test
     fun `a ramp step whose end is not whole watts in range is refused`() {
         for (end in listOf(100.5, -1, 2_001, "154")) {
             val steps = listOf(step(0, 600, 92, 0) + ("toWatts" to end))

@@ -186,8 +186,11 @@ export function zonesOfEnds(block: Block, ftp: number): { start: Zone; end: Zone
 
 /**
  * The target of a ramp after some time, in whole watts: a straight line from `startW` to
- * `endW`, rounded a half up. It is the rule of the engine (`Step.targetAt` in Kotlin, with
- * `roundToInt`), so what the app counts is what the trainer is asked for.
+ * `endW`, rounded a half up. It is the engine's rule (`Step.targetAt` in Kotlin, with
+ * `roundToInt`), in the same order of operations, so what the app counts is what the
+ * trainer is asked for. Like `wattsOf`, the half is the value as the computer holds it:
+ * 3 → 207 W over 600 s is 113.5 W at second 325 on paper, 113.49999999999999 in both
+ * languages, and gives 113 W.
  */
 export function rampWattsAt(startW: number, endW: number, duration: number, at: number): number {
   if (at <= 0) return startW;

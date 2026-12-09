@@ -45,6 +45,9 @@ test("a ramp's target is a straight line between whole watts, rounded a half up"
   // Down too: 101 − 1 × 0.5 = 100.5, up to 101.
   expect(rampWattsAt(101, 100, 60, 30)).toBe(101);
   expect(rampWattsAt(133, 82, 480, 480)).toBe(82);
+  // A half only on paper: 3 + 204 × 325/600 is 113.49999999999999 as computed, so 113 W, as
+  // Kotlin gives it too (RequestsTest).
+  expect(rampWattsAt(3, 207, 600, 325)).toBe(113);
 });
 
 test("a ramp expands to one step with the whole watts of both ends", () => {
