@@ -33,3 +33,12 @@ export function ZoneFill({ zone }: { zone: Zone }) {
     </span>
   );
 }
+
+/** "Z3 Tempo" on the zone's colour: the zone of a ride's target. */
+export function ZoneTag({ zone }: { zone: Zone }) {
+  return (
+    <span className={styles.tag} data-zone={zone.id}>
+      Z{zone.id} {zone.name}
+    </span>
+  );
+}

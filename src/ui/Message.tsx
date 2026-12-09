@@ -11,6 +11,11 @@ interface MessageProps {
   tone?: "done" | "problem";
   /** A way back, such as "Undo". */
   action?: { label: string; onClick: () => void; disabled?: boolean };
+  /**
+   * "view" (the default) pins it to the bottom of the view. "bar" when it sits inside a
+   * bar that is already pinned there, such as the Ride ready view's Start bar.
+   */
+  placement?: "view" | "bar";
 }
 
 /**
@@ -19,7 +24,7 @@ interface MessageProps {
  * text when it appears. A screen reader announces a status line that changes, not one
  * that arrives with its text: a message that comes with the view is shown a frame later.
  */
-export function Message({ text, detail, tone = "done", action }: MessageProps) {
+export function Message({ text, detail, tone = "done", action, placement = "view" }: MessageProps) {
   const [placed, setPlaced] = useState(text === null);
   useEffect(() => {
     if (placed) return;
@@ -28,7 +33,7 @@ export function Message({ text, detail, tone = "done", action }: MessageProps) {
   }, [placed]);
 
   return (
-    <div role="status" className={styles.place}>
+    <div role="status" className={placement === "view" ? styles.place : undefined}>
       {text === null || !placed ? null : (
         <div className={styles.message}>
           {tone === "done" ? (

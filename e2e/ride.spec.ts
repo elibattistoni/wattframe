@@ -22,7 +22,20 @@ async function openRide(page: Page) {
 /** The live power: the first value of the ride view, a number or "—". */
 const power = (page: Page) => page.locator("dd").first().locator("span").first();
 
-test("the Ride tab opens on Free ride, starts a ride in a zone and discards it", async ({
+/** The Ride view's own Pause, not the one on "Pause or end?". */
+const pauseButton = (page: Page) => page.getByRole("main").getByRole("button", { name: "Pause" });
+
+/** Pause, then Pause on "Pause or end?": the Paused sheet opens. */
+async function pauseRide(page: Page) {
+  await pauseButton(page).tap();
+  await page
+    .getByRole("dialog", { name: "Pause or end?" })
+    .getByRole("button", { name: "Pause" })
+    .tap();
+  await expect(page.getByRole("dialog", { name: "Paused" })).toBeVisible();
+}
+
+test("the Ride tab opens on Free ride and starts a ride in a zone, without the bottom bar", async ({
   page,
 }) => {
   await openRide(page);
@@ -39,32 +52,156 @@ test("the Ride tab opens on Free ride, starts a ride in a zone and discards it",
   await expect(page.getByRole("radio", { name: /Threshold/ })).toBeChecked();
 
   await page.getByRole("button", { name: "Start free ride" }).tap();
-  await expect(page.getByText("Riding", { exact: true })).toBeVisible();
-  await expect(page.getByText("200 W")).toBeVisible();
+  await expect(page.getByText("Recording")).toBeVisible();
+  await expect(page.getByText("Target 200 W")).toBeVisible();
+  await expect(page.getByText("Z4 Threshold")).toBeVisible();
+  await expect(mainNav(page)).toHaveCount(0);
   // The simulated rider follows the trainer: the power climbs towards 200 W.
   await expect
     .poll(async () => Number(await power(page).textContent()), { timeout: 8000 })
     .toBeGreaterThan(180);
+  await expect(page.getByText("Ride time").locator("+ dd")).not.toHaveText("0:00");
 
-  // The ride keeps running while the rider is elsewhere, and is shown again on return.
-  await goTo(page, "Workouts");
-  await goTo(page, "Ride");
-  await expect(page.getByText("Riding", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Start free ride" })).toHaveCount(0);
-
-  await page.getByRole("button", { name: "Discard ride" }).tap();
-  await expect(page.getByRole("button", { name: "Start free ride" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Free ride" })).toBeFocused();
+  // System back does nothing to the ride: a note says how to stop it.
+  await page.keyboard.press("Escape");
+  await expect(page.getByText("Use Pause to stop the ride")).toBeVisible();
+  await expect(page.getByText("Recording")).toBeVisible();
+  await expect(page.getByText("Use Pause to stop the ride")).toBeHidden({ timeout: 5000 });
 });
 
-test("the warm-up starts as a ramp from 92 W", async ({ page }) => {
+test("Pause, then Resume: the ride time stands still while paused", async ({ page }) => {
   await openRide(page);
   await page.getByRole("button", { name: "Start free ride" }).tap();
+  await expect(page.getByText("Ride time").locator("+ dd")).toHaveText("0:02", { timeout: 5000 });
 
-  await expect(page.getByText("Riding", { exact: true })).toBeVisible();
-  // The target rises over the 10 minutes, from 92 W; a few seconds in it is still near it.
-  await expect(page.getByText(/^(9\d|10\d) W$/)).toBeVisible();
+  await pauseButton(page).tap();
+  const ask = page.getByRole("dialog", { name: "Pause or end?" });
+  await expect(ask.getByText(/^Free ride · 0:0\d$/)).toBeVisible();
+  await ask.getByRole("button", { name: "Pause" }).tap();
+  const paused = page.getByRole("dialog", { name: "Paused" });
+  await expect(paused).toBeVisible();
+  await expect(ask).toHaveCount(0);
+
+  const stoppedAt = await paused.getByText(/ done$/).textContent();
+  await page.waitForTimeout(2200);
+  await expect(paused.getByText(/ done$/)).toHaveText(stoppedAt ?? "");
+
+  await paused.getByRole("button", { name: "Resume" }).tap();
+  await expect(paused).toHaveCount(0);
+  await expect(pauseButton(page)).toBeFocused();
+  await expect(page.getByText("Ride time").locator("+ dd")).not.toHaveText(
+    (stoppedAt ?? "").replace(" done", ""),
+    { timeout: 3000 },
+  );
+});
+
+test("the Paused sheet cannot be closed with back, a tap outside or a swipe", async ({ page }) => {
+  await openRide(page);
+  await page.getByRole("button", { name: "Start free ride" }).tap();
+  await pauseRide(page);
+  const paused = page.getByRole("dialog", { name: "Paused" });
+
+  await page.keyboard.press("Escape");
+  await expect(paused).toBeVisible();
+  // A tap above the sheet, on the dimmed view.
+  await page.touchscreen.tap(180, 40);
+  await expect(paused).toBeVisible();
+  // A swipe down from its title.
+  const title = await paused.getByRole("heading", { name: "Paused" }).boundingBox();
+  if (title) {
+    await page.mouse.move(title.x + 10, title.y + 5);
+    await page.mouse.down();
+    await page.mouse.move(title.x + 10, title.y + 300, { steps: 8 });
+    await page.mouse.up();
+  }
+  await expect(paused).toBeVisible();
+  await expect(paused.getByRole("button", { name: "Resume" })).toBeInViewport({ ratio: 1 });
+  // The view behind cannot be used.
+  await expect(pauseButton(page)).not.toBeFocused();
+  await paused.getByRole("button", { name: "Resume" }).tap();
+});
+
+test("Discard asks first, then opens the Ride ready view on Free ride", async ({ page }) => {
+  await openRide(page);
+  await page.getByRole("button", { name: "Start free ride" }).tap();
+  // The warm-up: its target rises from 92 W over 10 minutes; a few seconds in it is near it.
+  await expect(page.getByText(/^Target (9\d|10\d) W$/)).toBeVisible();
+  await pauseRide(page);
+
   await page.getByRole("button", { name: "Discard ride" }).tap();
+  const ask = page.getByRole("dialog", { name: "Discard this ride?" });
+  await expect(ask.getByText(/of riding will not be saved/)).toBeVisible();
+  await ask.getByRole("button", { name: "Keep ride" }).tap();
+  await expect(ask).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "Paused" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Discard ride" }).tap();
+  await page
+    .getByRole("dialog", { name: "Discard this ride?" })
+    .getByRole("button", { name: "Discard" })
+    .tap();
+  await expect(page.getByRole("button", { name: "Start free ride" })).toBeVisible();
+  await expect(page.getByRole("tab", { selected: true })).toHaveText("Free ride");
+  await expect(page.getByRole("heading", { name: "Free ride" })).toBeFocused();
+  await expect(page.getByText("Ride saved")).toHaveCount(0);
+  await expect(mainNav(page)).toBeVisible();
+});
+
+test("End and save lands on the Ride ready view with “Ride saved”", async ({ page }) => {
+  await openRide(page);
+  await page.getByRole("button", { name: "Start free ride" }).tap();
+  await pauseButton(page).tap();
+  await page
+    .getByRole("dialog", { name: "Pause or end?" })
+    .getByRole("button", { name: "End and save" })
+    .tap();
+
+  await expect(page.getByRole("button", { name: "Start free ride" })).toBeVisible();
+  await expect(page.getByText("Ride saved")).toBeVisible();
+  await expect(mainNav(page)).toBeVisible();
+});
+
+test("+ raises the target by 5 W; crossing a zone limit changes the zone without asking", async ({
+  page,
+}) => {
+  await openRide(page);
+  // Z4 at 205 W FTP: 186–215 W; the tile starts at 200 W.
+  await page.getByText("Threshold").tap();
+  await page.getByRole("button", { name: "Start free ride" }).tap();
+  await expect(page.getByText("Target 200 W")).toBeVisible();
+
+  const plus = page.getByRole("button", { name: "Increase target by 5 watts" });
+  for (let tap = 0; tap < 4; tap++) await plus.tap();
+  await expect(page.getByText("Target 220 W")).toBeVisible();
+  await expect(page.getByText("Z5 VO2max")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Decrease target by 5 watts" }).tap();
+  await expect(page.getByText("Target 215 W")).toBeVisible();
+  await expect(page.getByText("Z4 Threshold")).toBeVisible();
+});
+
+test("a ride put on hold by leaving the app says so and resumes with Resume", async ({ page }) => {
+  await openRide(page);
+  await page.getByRole("button", { name: "Start free ride" }).tap();
+  await expect(page.getByText("Recording")).toBeVisible();
+
+  // The page goes out of sight, as when the rider switches app, and comes back.
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+
+  await expect(
+    page.getByText("WattFrame was interrupted · Resume when you are ready"),
+  ).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("button", { name: "Resume" }).tap();
+  await expect(pauseButton(page)).toBeVisible();
 });
 
 test("without an FTP, Start asks for it first and starts nothing", async ({ page }) => {
@@ -153,5 +290,32 @@ for (const size of [
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
     expect(overflow).toBe(0);
+  });
+}
+
+for (const size of [
+  { width: 360, height: 728 },
+  { width: 320, height: 568 },
+]) {
+  test(`at ${size.width} × ${size.height} the Ride view has Pause in reach, and nothing runs off the side`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(size);
+    await openRide(page);
+    await page.getByRole("button", { name: "Start free ride" }).tap();
+
+    await expect(pauseButton(page)).toBeInViewport({ ratio: 1 });
+    const plus = page.getByRole("button", { name: "Increase target by 5 watts" });
+    await plus.scrollIntoViewIfNeeded();
+    await expect(plus).toBeInViewport({ ratio: 1 });
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow).toBe(0);
+
+    await pauseRide(page);
+    for (const name of ["Resume", "End and save", "Discard ride"]) {
+      await expect(page.getByRole("button", { name })).toBeInViewport({ ratio: 1 });
+    }
   });
 }
