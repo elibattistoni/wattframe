@@ -1,7 +1,7 @@
 import { expect, test, vi } from "vitest";
 import type { RecordedRide } from "../platform/engine";
 import { memoryFileStore } from "../storage/fileStore";
-import { loadRideSummaries } from "../storage/rideSummaries";
+import { loadRideSummaries, saveRideSummaries } from "../storage/rideSummaries";
 import { entryOf, recordedRide } from "../test/recordedRide";
 import { loadCompleted, type RideSource } from "./CompletedRidesContext";
 
@@ -161,4 +161,22 @@ test("a planned ride's summary keeps its workout's id, also once kept and read b
   const again = await loadCompleted(store, source, 250);
   expect(again).toEqual(first);
   expect(source.readRide).toHaveBeenCalledTimes(3);
+});
+
+test("a kept summary that gives a free ride a workout is worked out again", async () => {
+  const store = memoryFileStore();
+  const free = ride(0, "Spin", { mode: "free" });
+  const source = sourceOf([free]);
+  const first = await loadCompleted(store, source, 250);
+  expect(first.map((item) => item.workoutId)).toEqual([null]);
+  // A damaged or edited file: the free ride's summary names a planned workout.
+  const workoutId = "0b5c1a5e-1f6e-4c1e-9a43-6d2f0e3b7a11";
+  await saveRideSummaries(
+    store,
+    first.map((item) => ({ ...item, workoutId })),
+  );
+
+  const [again] = await loadCompleted(store, source, 250);
+  expect(again?.workoutId).toBeNull();
+  expect(source.readRide).toHaveBeenCalledTimes(2);
 });

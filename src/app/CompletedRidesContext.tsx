@@ -216,11 +216,13 @@ export async function loadCompleted(
   for (const entry of rides) {
     const saved = entry.ftp === null ? undefined : kept.get(entry.id);
     // The same id and the same start to the millisecond and time ridden: the same ride. An id
-    // can come back (a ride deleted, another started in the same second).
+    // can come back (a ride deleted, another started in the same second). Only a planned
+    // ride has a workout: a kept summary that gives one to a free ride is worked out again.
     const known =
       saved &&
       saved.startedWallMs === entry.startedWallMs &&
-      saved.seconds === Math.round(entry.end.workoutMs / 1000)
+      saved.seconds === Math.round(entry.end.workoutMs / 1000) &&
+      (saved.workoutId === null || entry.mode === "plan")
         ? saved
         : undefined;
     const newName = renamed.get(entry.id);
