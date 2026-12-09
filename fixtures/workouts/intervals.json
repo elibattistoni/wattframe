@@ -1,0 +1,55 @@
+{
+  "description": "The canvas's “Sweet Spot 3×12” at an FTP of 205 W (warm-up 10:00 at 92→154 W, 3 rounds of 12:00 at 189 W and 4:00 at 103 W, cool-down 8:00 at 133→82 W), with a second intervals block of 2 rounds of 0:45 at 120 % and 1:15 at 50 % before the cool-down, to show 15 s steps. An intervals block gives two steady steps per round, the work then the recovery, all with the index of the block; the last round ends with its recovery too. At 250 W, 189/205 and 103/205 of the FTP are 230.49 and 125.61 W: 230 and 126 W.",
+  "blocks": [
+    { "type": "warm-up", "from": 0.45, "to": 0.75, "seconds": 600 },
+    {
+      "type": "intervals",
+      "work": { "power": 0.9219512195121952, "seconds": 720 },
+      "recovery": { "power": 0.5024390243902439, "seconds": 240 },
+      "repeats": 3
+    },
+    {
+      "type": "intervals",
+      "work": { "power": 1.2, "seconds": 45 },
+      "recovery": { "power": 0.5, "seconds": 75 },
+      "repeats": 2
+    },
+    { "type": "cool-down", "from": 0.65, "to": 0.4, "seconds": 480 }
+  ],
+  "expanded": [
+    {
+      "ftp": 205,
+      "steps": [
+        { "start": 0, "duration": 600, "watts": 92, "toWatts": 154, "block": 0 },
+        { "start": 600, "duration": 720, "watts": 189, "block": 1 },
+        { "start": 1320, "duration": 240, "watts": 103, "block": 1 },
+        { "start": 1560, "duration": 720, "watts": 189, "block": 1 },
+        { "start": 2280, "duration": 240, "watts": 103, "block": 1 },
+        { "start": 2520, "duration": 720, "watts": 189, "block": 1 },
+        { "start": 3240, "duration": 240, "watts": 103, "block": 1 },
+        { "start": 3480, "duration": 45, "watts": 246, "block": 2 },
+        { "start": 3525, "duration": 75, "watts": 103, "block": 2 },
+        { "start": 3600, "duration": 45, "watts": 246, "block": 2 },
+        { "start": 3645, "duration": 75, "watts": 103, "block": 2 },
+        { "start": 3720, "duration": 480, "watts": 133, "toWatts": 82, "block": 3 }
+      ]
+    },
+    {
+      "ftp": 250,
+      "steps": [
+        { "start": 0, "duration": 600, "watts": 113, "toWatts": 188, "block": 0 },
+        { "start": 600, "duration": 720, "watts": 230, "block": 1 },
+        { "start": 1320, "duration": 240, "watts": 126, "block": 1 },
+        { "start": 1560, "duration": 720, "watts": 230, "block": 1 },
+        { "start": 2280, "duration": 240, "watts": 126, "block": 1 },
+        { "start": 2520, "duration": 720, "watts": 230, "block": 1 },
+        { "start": 3240, "duration": 240, "watts": 126, "block": 1 },
+        { "start": 3480, "duration": 45, "watts": 300, "block": 2 },
+        { "start": 3525, "duration": 75, "watts": 125, "block": 2 },
+        { "start": 3600, "duration": 45, "watts": 300, "block": 2 },
+        { "start": 3645, "duration": 75, "watts": 125, "block": 2 },
+        { "start": 3720, "duration": 480, "watts": 163, "toWatts": 100, "block": 3 }
+      ]
+    }
+  ]
+}

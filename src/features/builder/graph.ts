@@ -1,4 +1,12 @@
-import { endPower, startPower, totalSeconds, type Block } from "../../domain/workout";
+import {
+  blockSeconds,
+  endPower,
+  isIntervals,
+  startPower,
+  totalSeconds,
+  type Block,
+  type IntervalsBlock,
+} from "../../domain/workout";
 import { ZONES, type ZoneId } from "../../domain/zones";
 
 /**
@@ -22,13 +30,20 @@ export interface Box {
   height: number;
 }
 
+/** One work or one recovery of an intervals block, as it is drawn. */
+export interface PartBox extends Box {
+  part: "work" | "recovery";
+}
+
 /**
  * Where a block is drawn. `y` is the top of its higher end; `yStart` and `yEnd` are the
- * tops of its left and right edges, the same for a steady block, apart for a ramp.
+ * tops of its left and right edges, the same for a steady block, apart for a ramp. An
+ * intervals block also has a bar for every work and every recovery, in the order ridden.
  */
 export interface BlockBox extends Box {
   yStart: number;
   yEnd: number;
+  parts?: PartBox[];
 }
 
 /** The y of a power given as a share of the FTP. Anything above the plot stops at its top. */
@@ -77,8 +92,46 @@ export function boxOfBlock(
   const width = Math.max(min, end - x - 1);
   const yStart = Math.min(yOfPower(startPower(block)), base - min);
   const yEnd = Math.min(yOfPower(endPower(block)), base - min);
+  if (isIntervals(block)) {
+    const parts = partBoxes(block, x, end, base, min);
+    const y = Math.min(...parts.map((part) => part.y));
+    return { x, y, width, height: base - y, yStart, yEnd, parts };
+  }
   const y = Math.min(yStart, yEnd);
   return { x, y, width, height: base - y, yStart, yEnd };
+}
+
+/**
+ * Every work and every recovery of an intervals block between two x. Each bar is as wide
+ * as its time, less one unit so that two bars do not run together; when the bars are
+ * thinner than 3 units there is no room for that, and they touch, spread over one unit
+ * less than the block's time: the last bar then ends where the block's box does, as with
+ * the unit-apart bars, and no bar is wider than its time.
+ */
+function partBoxes(
+  block: IntervalsBlock,
+  x: number,
+  end: number,
+  base: number,
+  min: number,
+): PartBox[] {
+  const span = end - x;
+  const narrowest =
+    (Math.min(block.work.seconds, block.recovery.seconds) * span) / blockSeconds(block);
+  const gap = narrowest >= 3 ? 1 : 0;
+  const scale = (gap === 1 ? span : Math.max(span - 1, span / 2)) / blockSeconds(block);
+  const parts: PartBox[] = [];
+  let at = x;
+  for (let round = 0; round < block.repeats; round++) {
+    for (const part of ["work", "recovery"] as const) {
+      const { power, seconds } = block[part];
+      const wide = seconds * scale;
+      const y = Math.min(yOfPower(power), base - min);
+      parts.push({ part, x: at, y, width: wide - gap, height: base - y });
+      at += wide;
+    }
+  }
+  return parts;
 }
 
 /** Where each block is drawn: as wide as its time, as tall as its power. */
@@ -86,7 +139,7 @@ export function blockBoxes(blocks: readonly Block[], axis: number): BlockBox[] {
   let start = 0;
   return blocks.map((block) => {
     const x = xOfSeconds(start, axis);
-    start += block.seconds;
+    start += blockSeconds(block);
     return boxOfBlock(block, x, xOfSeconds(start, axis), GRAPH.base, BLOCK_MIN);
   });
 }

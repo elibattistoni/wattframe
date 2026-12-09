@@ -152,3 +152,35 @@ test("a draft with an FTP out of the limits is refused, and the saved one stays"
   await expect(saveDraft(store, { blocks, ftp: 700 })).rejects.toThrow("cannot read back");
   expect(await loadDraft(store)).toEqual({ blocks, ftp: 220 });
 });
+
+test("a draft with intervals is read back, every round's part and all", async () => {
+  const store = memoryFileStore();
+  const withIntervals: Block[] = [
+    blocks[0] as Block,
+    {
+      type: "intervals",
+      work: { power: 189 / 205, seconds: 705 },
+      recovery: { power: 103 / 205, seconds: 45 },
+      repeats: 3,
+    },
+  ];
+  await saveDraft(store, { blocks: withIntervals });
+  expect(await loadDraft(store)).toEqual({ blocks: withIntervals });
+});
+
+test("a draft with intervals outside the limits is not used", async () => {
+  const store = memoryFileStore({
+    "draft.json": JSON.stringify({
+      version: 1,
+      blocks: [
+        {
+          type: "intervals",
+          work: { power: 0.9, seconds: 20 },
+          recovery: { power: 0.5, seconds: 60 },
+          repeats: 3,
+        },
+      ],
+    }),
+  });
+  expect(await loadDraft(store)).toEqual({ blocks: [] });
+});

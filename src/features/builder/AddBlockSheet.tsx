@@ -1,5 +1,6 @@
 import type { RampType } from "../../domain/workout";
 import { formatRange, zoneRanges, type ZoneId } from "../../domain/zones";
+import { IntervalsIcon } from "../../ui/IntervalsIcon";
 import { RampIcon } from "../../ui/RampIcon";
 import { Sheet } from "../../ui/Sheet";
 import { ZoneFill } from "../../ui/ZoneBadge";
@@ -7,8 +8,8 @@ import styles from "./AddBlockSheet.module.css";
 
 interface AddBlockSheetProps {
   ftp: number;
-  /** A zone or a ramp was picked: the block's details come next. */
-  onPick: (kind: ZoneId | RampType) => void;
+  /** A zone, a ramp or intervals were picked: the block's details come next. */
+  onPick: (kind: ZoneId | RampType | "intervals") => void;
   onClose: () => void;
 }
 
@@ -29,7 +30,7 @@ function RampTile({ type, onPick }: { type: RampType; onPick: (type: RampType) =
 
 /**
  * The sheet that asks what kind of block to add: a warm-up first, a block steady in a zone,
- * a cool-down last, in the order a workout has them. Intervals join later.
+ * intervals, a cool-down last, in the order a workout has them.
  */
 export function AddBlockSheet({ ftp, onPick, onClose }: AddBlockSheetProps) {
   return (
@@ -54,6 +55,13 @@ export function AddBlockSheet({ ftp, onPick, onClose }: AddBlockSheetProps) {
           ))}
         </div>
       </div>
+      <button type="button" className={styles.tile} onClick={() => onPick("intervals")}>
+        <IntervalsIcon />
+        <span>
+          <strong className={styles.name}>Intervals</strong>{" "}
+          <span className={styles.range}>Repeat work + recovery</span>
+        </span>
+      </button>
       <RampTile type="cool-down" onPick={onPick} />
     </Sheet>
   );

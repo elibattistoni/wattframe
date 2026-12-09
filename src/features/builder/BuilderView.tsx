@@ -5,8 +5,13 @@ import { useWorkouts } from "../../app/WorkoutsContext";
 import { workoutFtp } from "../../domain/ftp";
 import {
   DURATION_DEFAULT,
+  blockKind,
+  blockSeconds,
   formatDuration,
+  isIntervals,
   isRamp,
+  isSteady,
+  newIntervals,
   RAMP_DEFAULT,
   rampName,
   samePlan,
@@ -31,6 +36,7 @@ import { BlockActionsSheet } from "./BlockActionsSheet";
 import { BlockSheet } from "./BlockSheet";
 import styles from "./BuilderView.module.css";
 import { ClearSheet } from "./ClearSheet";
+import { IntervalsSheet } from "./IntervalsSheet";
 import { RampSheet } from "./RampSheet";
 import { SaveChangesSheet } from "./SaveChangesSheet";
 import { SaveWorkoutSheet } from "./SaveWorkoutSheet";
@@ -44,6 +50,7 @@ type Open =
   | { sheet: "add"; at: number }
   | { sheet: "new"; at: number; zone: ZoneId }
   | { sheet: "newRamp"; at: number; type: RampType }
+  | { sheet: "newIntervals"; at: number }
   | { sheet: "edit"; index: number }
   | { sheet: "actions"; index: number }
   | { sheet: "clear" }
@@ -383,7 +390,9 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
             setOpen(
               typeof kind === "number"
                 ? { sheet: "new", at: open.at, zone: kind }
-                : { sheet: "newRamp", at: open.at, type: kind },
+                : kind === "intervals"
+                  ? { sheet: "newIntervals", at: open.at }
+                  : { sheet: "newRamp", at: open.at, type: kind },
             )
           }
           onClose={() => setOpen(null)}
@@ -426,6 +435,35 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
         />
       ) : null}
 
+      {open?.sheet === "newIntervals" && ftp !== null ? (
+        <IntervalsSheet
+          mode="add"
+          place={placeOfNew(open.at)}
+          ftp={ftp}
+          block={newIntervals(ftp)}
+          onSave={(block) =>
+            change([...blocks.slice(0, open.at), block, ...blocks.slice(open.at)], {
+              // The first slot is replaced by the small one after the block.
+              focus: blocks.length === 0 ? "slot" : undefined,
+            })
+          }
+          onClose={() => setOpen(null)}
+        />
+      ) : null}
+
+      {open?.sheet === "edit" && ftp !== null && edited && isIntervals(edited) ? (
+        <IntervalsSheet
+          mode="edit"
+          place={`Block ${open.index + 1} of ${blocks.length} · intervals`}
+          ftp={ftp}
+          block={edited}
+          onSave={(block) =>
+            change(blocks.map((item, index) => (index === open.index ? block : item)))
+          }
+          onClose={() => setOpen(null)}
+        />
+      ) : null}
+
       {open?.sheet === "edit" && ftp !== null && edited && isRamp(edited) ? (
         <RampSheet
           mode="edit"
@@ -442,7 +480,7 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
         />
       ) : null}
 
-      {open?.sheet === "edit" && ftp !== null && edited && !isRamp(edited) ? (
+      {open?.sheet === "edit" && ftp !== null && edited && isSteady(edited) ? (
         <BlockSheet
           mode="edit"
           place={`Block ${open.index + 1} of ${blocks.length} · zone block`}
@@ -460,7 +498,7 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
       {open?.sheet === "actions" && edited ? (
         <BlockActionsSheet
           title={`Block ${open.index + 1} of ${blocks.length}`}
-          detail={`${isRamp(edited) ? rampName(edited.type) : "Zone block"} · ${formatDuration(edited.seconds)}`}
+          detail={`${blockKind(edited)} · ${formatDuration(blockSeconds(edited))}`}
           onEdit={() => setOpen({ sheet: "edit", index: open.index })}
           onAddBefore={() => setOpen(adding(open.index))}
           onAddAfter={() => setOpen(adding(open.index + 1))}

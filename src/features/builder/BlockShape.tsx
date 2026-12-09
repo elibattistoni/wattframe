@@ -1,7 +1,7 @@
 import { useId } from "react";
-import { isRamp, type Block } from "../../domain/workout";
+import { isIntervals, isRamp, type Block } from "../../domain/workout";
 import type { ZoneId } from "../../domain/zones";
-import type { BlockBox } from "./graph";
+import { GRAPH, type BlockBox } from "./graph";
 import styles from "./WorkoutGraph.module.css";
 
 interface BlockShapeProps {
@@ -11,16 +11,74 @@ interface BlockShapeProps {
   zones: { start: ZoneId; end: ZoneId };
   /** The y of 0 W. */
   base: number;
+  /**
+   * The Builder groups the rounds of an intervals block: a faint box behind them, with
+   * "Intervals · N rounds" at its top. The planned workout's profile draws the bars alone.
+   */
+  grouped?: boolean;
+}
+
+/** The box behind grouped rounds reaches past them by this much at each side. */
+const GROUP_MARGIN = 2;
+/** "Intervals · 50 rounds" at 10 px is about 100 units wide; "50×" about 18. */
+const LABEL_WIDE = 104;
+const LABEL_SHORT = 20;
+
+/** "Intervals · 3 rounds" where it fits, "3×" in a narrow box, nothing in a thinner one. */
+function groupLabel(repeats: number, width: number): string | null {
+  if (width >= LABEL_WIDE) return `Intervals · ${repeats === 1 ? "1 round" : `${repeats} rounds`}`;
+  return width >= LABEL_SHORT ? `${repeats}×` : null;
 }
 
 /**
  * A block as the graphs draw it. A steady block is a bar in its zone's colour. A ramp is a
  * slope from its start power to its end power, its colour going from the zone it starts in
- * to the zone it ends in, as on the design board.
+ * to the zone it ends in, as on the design board. Intervals are a bar for every work and
+ * every recovery, each in its zone's colour.
  */
-export function BlockShape({ block, box, zones, base }: BlockShapeProps) {
+export function BlockShape({ block, box, zones, base, grouped = false }: BlockShapeProps) {
   // An id that is safe in `url(#…)`: React's ids hold characters a URL reference does not.
   const gradient = `ramp${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
+  if (isIntervals(block)) {
+    const outer = { x: box.x - GROUP_MARGIN, width: box.width + 2 * GROUP_MARGIN };
+    const label = grouped ? groupLabel(block.repeats, outer.width) : null;
+    return (
+      <g data-intervals={block.repeats}>
+        {grouped ? (
+          <rect
+            className={styles.intervalsBox}
+            x={outer.x}
+            y={GRAPH.top + 6}
+            width={outer.width}
+            height={base - GRAPH.top - 6}
+            rx={4}
+          />
+        ) : null}
+        {(box.parts ?? []).map((part, index) => (
+          <rect
+            key={index}
+            className={styles.block}
+            data-zone={part.part === "work" ? zones.start : zones.end}
+            x={part.x}
+            y={part.y}
+            width={part.width}
+            height={part.height}
+            rx={Math.min(2, part.width / 2)}
+          />
+        ))}
+        {label === null ? null : (
+          <text
+            className={styles.intervalsLabel}
+            x={outer.x + outer.width / 2}
+            y={GRAPH.top + 19}
+            textAnchor="middle"
+          >
+            {label}
+          </text>
+        )}
+      </g>
+    );
+  }
   if (!isRamp(block)) {
     return (
       <rect
