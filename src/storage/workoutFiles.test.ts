@@ -90,12 +90,35 @@ test("an index that cannot be used is set aside, and the list starts empty", asy
     JSON.stringify({ version: 2, ids: [] }),
     JSON.stringify({ version: 1, ids: "none" }),
     JSON.stringify({ version: 1 }),
+    JSON.stringify({ version: 1, ids: [42, "../profile"] }),
   ]) {
     const store = memoryFileStore({ "workouts.json": text });
     expect(await loadWorkouts(store)).toEqual([]);
     expect(store.files.has("workouts.json")).toBe(false);
     expect([...store.files.values()]).toEqual([text]);
   }
+});
+
+test("an index whose lines are all bad gives way to a whole index a write left behind", async () => {
+  const first = workout(A, "First");
+  const store = memoryFileStore({
+    "workouts.json": JSON.stringify({ version: 1, ids: [42] }),
+    "workouts.json.tmp": JSON.stringify({ version: 1, ids: [A] }),
+    [fileOf(A)]: JSON.stringify({ version: 1, ...first }),
+  });
+
+  const known = await loadWorkouts(store);
+  expect(known).toEqual([first]);
+
+  await saveNewWorkout(store, workout(B, "Second"), known);
+  expect(JSON.parse(store.files.get("workouts.json") ?? "")).toEqual({ version: 1, ids: [A, B] });
+});
+
+test("an empty index is a list without workouts, not a damaged file", async () => {
+  const text = JSON.stringify({ version: 1, ids: [] });
+  const store = memoryFileStore({ "workouts.json": text });
+  expect(await loadWorkouts(store)).toEqual([]);
+  expect(store.files.get("workouts.json")).toBe(text);
 });
 
 test("a bad or repeated line in the index is skipped; the other workouts stay, also after the next save", async () => {

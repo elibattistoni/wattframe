@@ -39,7 +39,8 @@ function parseJson(text: string): Record<string, unknown> | null {
 /**
  * The ids an index lists, in order. An entry that is not an id, or that repeats one, is
  * skipped and the others are kept: one bad line must not hide every workout. An index of
- * another shape or version cannot be used at all.
+ * another shape or version cannot be used at all, nor one whose entries are all bad: the
+ * app never writes that, and the store may then still hold a whole index to use instead.
  */
 function parseIndex(text: string): string[] | null {
   const data = parseJson(text);
@@ -47,6 +48,7 @@ function parseIndex(text: string): string[] | null {
   const ids = (data.ids as unknown[]).filter(
     (id): id is string => typeof id === "string" && ID.test(id),
   );
+  if (ids.length === 0 && data.ids.length > 0) return null;
   return [...new Set(ids)];
 }
 
