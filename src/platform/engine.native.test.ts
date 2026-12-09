@@ -225,3 +225,33 @@ test("a read's answer made after an update wins, whichever arrives first", async
   expect(seen.at(-1)).toEqual({ ...ride, state: "running", sessionMs: 14_000 });
   follower.stop();
 });
+
+test("a read's answer that says the ride on screen ended wins over an older update", async () => {
+  const answers: ((state: Partial<EngineState>) => void)[] = [];
+  native.getState.mockImplementation(
+    () => new Promise<Partial<EngineState>>((resolve) => answers.push(resolve)),
+  );
+  const seen: Partial<EngineState>[] = [];
+  const follower = engineFollower((state) => seen.push(state));
+  const ended = { rideId: "r1" } as EngineState["lastEnded"];
+  answers[0]?.({ rideId: "r1", state: "running", sessionMs: 10_000 });
+  await flush();
+
+  // The read began first; an update of the ride arrives before its answer, which says the
+  // ride has ended.
+  follower.read();
+  native.updates[0]?.({ rideId: "r1", state: "running", sessionMs: 11_000 });
+  answers[1]?.({ rideId: null, state: "none", sessionMs: 0, lastEnded: ended });
+  await flush();
+  expect(seen.map((state) => state.state)).toEqual(["running", "running", "none"]);
+
+  // The same when the answer already shows the next ride.
+  native.updates[0]?.({ rideId: "r2", state: "running", sessionMs: 5_000, lastEnded: ended });
+  follower.read();
+  native.updates[0]?.({ rideId: "r2", state: "running", sessionMs: 6_000, lastEnded: ended });
+  const ended2 = { rideId: "r2" } as EngineState["lastEnded"];
+  answers[2]?.({ rideId: "r3", state: "running", sessionMs: 100, lastEnded: ended2 });
+  await flush();
+  expect(seen.at(-1)).toMatchObject({ rideId: "r3" });
+  follower.stop();
+});

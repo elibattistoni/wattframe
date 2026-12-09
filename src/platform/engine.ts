@@ -309,10 +309,12 @@ export interface EngineFollower {
  * - `before`: a ride that [last] says has ended. The engine sets `lastEnded` before the update
  *   that says there is no ride, a ride never comes back once ended, and an id is never given
  *   out twice while the app runs.
+ * - `after`: a state that says the ride of [last] has ended, with no ride or with the next.
  * - null: anything else (no ride, another ride, an equal clock). The order they began in
  *   decides.
  */
 function madeWhen(state: EngineState, last: EngineState): "before" | "after" | null {
+  if (typeof last.rideId === "string" && state.lastEnded?.rideId === last.rideId) return "after";
   const ride = state.rideId;
   if (typeof ride !== "string") return null;
   if (ride === last.lastEnded?.rideId) return "before";
