@@ -40,6 +40,11 @@ type Open =
   /** Edit or Duplicate, waiting for "Replace your blocks?". */
   | { sheet: "replace"; next: Draft };
 
+/** "The 4 blocks", "The block": what "Replace your blocks?" would lose. */
+function replacedBlocks(count: number): string {
+  return count === 1 ? "The block" : `The ${count} blocks`;
+}
+
 /**
  * One planned workout: its graph, its time in each zone and its blocks, with "Start workout"
  * at the bottom and Edit, Rename, Duplicate and Delete behind "⋯". It fills the screen;
@@ -193,7 +198,8 @@ export function PlannedWorkoutView({
       {open?.sheet === "replace" ? (
         <ConfirmSheet
           title="Replace your blocks?"
-          text="The blocks in the Builder are not saved. They are replaced by this workout's."
+          subtitle={`${open.next.editing === undefined ? "Duplicating" : "Editing"} “${workout.name}”`}
+          text={`${replacedBlocks(draft.blocks.length)} in the Builder ${draft.blocks.length === 1 ? "is" : "are"} replaced by this workout's. This can't be undone.`}
           cancelLabel="Cancel"
           confirmLabel="Replace"
           failure="The Builder could not be changed. Try again."

@@ -247,13 +247,20 @@ test("blocks in the Builder that are not saved: Edit asks before replacing them"
   fireEvent.click(button("More actions for this workout"));
   fireEvent.click(inSheet(/^Edit/));
 
-  expect(screen.getByRole("dialog", { name: "Replace your blocks?" })).toBeTruthy();
+  const replace = screen.getByRole("dialog", { name: "Replace your blocks?" });
+  expect(replace.textContent).toContain("Editing “Threshold 2×12”");
+  expect(replace.textContent).toContain(
+    "The block in the Builder is replaced by this workout's. This can't be undone.",
+  );
   fireEvent.click(inSheet("Cancel"));
   expect(title().textContent).toBe("Threshold 2×12");
   expect(await loadDraft(store)).toEqual({ blocks: mine });
 
   fireEvent.click(button("More actions for this workout"));
   fireEvent.click(inSheet(/^Duplicate/));
+  expect(screen.getByRole("dialog", { name: "Replace your blocks?" }).textContent).toContain(
+    "Duplicating “Threshold 2×12”",
+  );
   fireEvent.click(inSheet("Replace"));
   await waitFor(() => expect(bottomBar()).toBeTruthy());
   expect(await loadDraft(store)).toEqual({ blocks: threshold.blocks });
