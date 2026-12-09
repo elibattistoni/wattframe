@@ -452,6 +452,48 @@ test("a workout is created when it is first saved, not when the Save sheet was f
   }
 });
 
+test("the same blocks built again after the Builder was emptied are a new workout", async () => {
+  /** One Endurance block, as the add sheet makes it, from the empty Builder. */
+  async function buildOneBlock() {
+    fireEvent.click(await screen.findByRole("button", { name: "Add first block" }));
+    fireEvent.click(button(/Endurance/));
+    fireEvent.click(inSheet("Add block"));
+    await screen.findByRole("button", { name: "Save workout" });
+  }
+
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(new Date("2026-12-08T20:00:00.000Z"));
+    const store = openApp();
+    goTo("Builder");
+    await buildOneBlock();
+    fireEvent.click(button("Save workout"));
+    fireEvent.change(nameField(), { target: { value: "First endurance" } });
+    fireEvent.click(inSheet("Save"));
+    await screen.findByRole("list", { name: "Planned workouts" });
+
+    goTo("Builder");
+    await buildOneBlock();
+    vi.setSystemTime(new Date("2026-12-09T08:00:00.000Z"));
+    fireEvent.click(button("Save workout"));
+    // A new workout: the name is suggested again.
+    expect(nameField().value).not.toBe("First endurance");
+    fireEvent.change(nameField(), { target: { value: "Second endurance" } });
+    fireEvent.click(inSheet("Save"));
+    await screen.findByRole("list", { name: "Planned workouts" });
+
+    const saved = await loadWorkouts(store);
+    expect(saved.map(({ name, created }) => [name, created])).toEqual([
+      ["First endurance", "2026-12-08T20:00:00.000Z"],
+      ["Second endurance", "2026-12-09T08:00:00.000Z"],
+    ]);
+    expect(saved[0]?.blocks).toEqual(saved[1]?.blocks);
+    expect(saved[0]?.id).not.toBe(saved[1]?.id);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test("saving ends an Undo that failed: the Builder then offers only to empty itself", async () => {
   const store = openApp({ blocks: endurance });
   goTo("Builder");

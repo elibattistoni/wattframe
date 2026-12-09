@@ -309,7 +309,9 @@ before the app is shown (`src/app/Startup.tsx`), so no view has a loading state.
   block by block. Saving them again, after an error that hid a save that worked or when the
   Builder could not be emptied, writes that workout again instead of a copy, and the Save
   sheet starts from the name it was saved under. `created` is the time of the first save,
-  not of opening the sheet. A restart forgets it.
+  not of opening the sheet. A write that changes the blocks (emptying after the save,
+  Clear, any edit) forgets it, so the same blocks built again later are a new workout. A
+  restart forgets it too.
 - **Reading** leaves out a workout whose file is missing or cannot be used (the store keeps
   an unusable file aside); the others are still there, and the next save drops its id from
   the index. If the storage cannot be read at all, the app does not open as if there were

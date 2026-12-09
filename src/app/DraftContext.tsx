@@ -108,7 +108,12 @@ export function DraftProvider({ store, initial, children }: DraftProviderProps) 
         written.current = next;
         setDraft(next);
         setUndo(change.deleted ? { deleted: change.deleted, state: "ready" } : null);
-        if (changed) setNotEmptied(false);
+        if (changed) {
+          setNotEmptied(false);
+          // Other blocks: a save of the ones before is over. The same blocks built again
+          // later are a new workout, not the one saved before.
+          setAttempt(null);
+        }
       } finally {
         setPending((count) => count - 1);
       }
