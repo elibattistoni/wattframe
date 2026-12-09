@@ -112,7 +112,10 @@ function present(column: readonly unknown[], indexes: readonly number[]): number
 function stats(values: readonly number[]): { average: number; max: number } | null {
   const mean = average(values);
   if (mean === null) return null;
-  return { average: Math.round(mean), max: Math.round(Math.max(...values)) };
+  // A loop, not Math.max(...values): a long ride has more seconds than a call takes arguments.
+  let max = -Infinity;
+  for (const item of values) if (item > max) max = item;
+  return { average: Math.round(mean), max: Math.round(max) };
 }
 
 /** Time in zones of 3-second power, as the Planned workout view shows a workout's. */

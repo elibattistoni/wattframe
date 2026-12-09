@@ -206,6 +206,12 @@ test("a ramp left early reached only the power of its last second", () => {
   expect(targets[0]).toMatchObject({ from: 0, to: 30, startW: 90, endW: 120 });
 });
 
+test("the highest value of a very long ride is found", () => {
+  // More seconds than a function call takes arguments.
+  const ride = recordedRide([{ seconds: 200_000, watts: 150 }], { ftp: FTP });
+  expect(rideDetail(ride, FTP).power).toEqual({ average: 150, max: 150 });
+});
+
 test("a new name keeps the rest of the ride's info", () => {
   const info = JSON.stringify({ version: 1, name: "Free ride", workout: { blocks: [1] } });
   expect(JSON.parse(infoWithName(info, "Hills") ?? "")).toEqual({
