@@ -333,6 +333,29 @@ test("a read that began before a rename never writes the old name back", async (
   );
 });
 
+test("a new name the kept summary could not take is listed, and kept once the disk works", async () => {
+  const monday = ride(0, "Monday");
+  const engine = engineOf([monday]);
+  const store = renderChanger(engine.source, monday, "Hills");
+  expect(await screen.findByText("Monday")).toBeTruthy();
+  await vi.waitFor(async () => expect((await loadRideSummaries(store)).size).toBe(1));
+  const write = store.disk.write;
+  store.disk.write = () => Promise.reject(new Error("disk full"));
+
+  fireEvent.click(screen.getByRole("button", { name: "Change" }));
+  expect(await screen.findByText("done")).toBeTruthy();
+  // The kept summary still has the old name, but the list does not show it.
+  expect(await screen.findByText("Hills")).toBeTruthy();
+  expect((await loadRideSummaries(store)).get(monday.id)?.name).toBe("Monday");
+
+  store.disk.write = write;
+  act(() => engine.front());
+  await vi.waitFor(async () =>
+    expect((await loadRideSummaries(store)).get(monday.id)?.name).toBe("Hills"),
+  );
+  expect(screen.getByText("Hills")).toBeTruthy();
+});
+
 test("a ride that is gone is not renamed", async () => {
   const monday = ride(0, "Monday");
   const engine = engineOf([]);

@@ -806,7 +806,8 @@ that cannot be read says so, with "Try again".
   column in Segments, rather than a row of zeros or dashes.
 - **"⋯"** opens Rename (the Rename sheet: the interface makes the new `info` with
   `infoWithName`, which keeps its other keys, and the kept summary's name is changed in
-  place, after any read under way) and Delete ride (asks first, then the Completed tab).
+  place, after any read under way; if that write fails, each read puts the new name in until
+  one saves it) and Delete ride (asks first, then the Completed tab).
 - **Plan-mode rides** use the same layout for now; the Blocks view of a plan comes later.
   "Ride again" and "Save as planned workout" come in R0.2 slice 14.
 

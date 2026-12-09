@@ -104,6 +104,8 @@ export function CompletedRidesProvider({
   // Reads run one after another, so an older one never writes the kept summaries over a
   // newer one's.
   const lastRead = useRef<Promise<unknown>>(Promise.resolve());
+  // New names the kept summaries could not be given: each read puts them in, until one saves.
+  const renamed = useRef(new Map<string, string>());
 
   const reload = useCallback(() => {
     const order = ++begun.current;
@@ -112,7 +114,7 @@ export function CompletedRidesProvider({
     };
     const read = lastRead.current.then(() =>
       // A read that a newer one has already replaced is not done at all.
-      order === begun.current ? loadCompleted(store, source, fallbackFtp) : null,
+      order === begun.current ? loadCompleted(store, source, fallbackFtp, renamed.current) : null,
     );
     lastRead.current = read.catch(() => undefined);
     read.then(
@@ -155,8 +157,9 @@ export function CompletedRidesProvider({
         const named = rideName({ info, mode: ride.mode });
         const change = lastRead.current.then(() => renameRideSummary(store, ride.id, named));
         lastRead.current = change.catch(() => undefined);
-        // A summary that keeps the old name is a copy only: the next read without it fixes it.
-        await change.catch(() => undefined);
+        // The kept summary would match its ride with the old name: the reads give it the new
+        // one until it is saved.
+        await change.catch(() => renamed.current.set(ride.id, named));
       }
       reload();
       return done;
@@ -186,11 +189,15 @@ export function CompletedRidesProvider({
  * cannot be read, or whose recording cannot be summed up (a value no ride can have), is left
  * out this time and tried again at the next read: one ride never hides the others. Kept
  * summaries that cannot be read or written cost only time: they are worked out again.
+ *
+ * [renamed] holds new names that the kept summaries could not be given (a write that
+ * failed): they are put in, and the map is emptied once the summaries are saved with them.
  */
 export async function loadCompleted(
   store: FileStore,
   source: RideSource,
   fallbackFtp: number,
+  renamed: Map<string, string> = new Map(),
 ): Promise<RideSummary[]> {
   const { rides } = await source.listRides();
   const kept = await loadRideSummaries(store).catch(() => new Map<string, RideSummary>());
@@ -208,7 +215,12 @@ export async function loadCompleted(
       saved.seconds === Math.round(entry.end.workoutMs / 1000)
         ? saved
         : undefined;
-    let summary = known;
+    const newName = renamed.get(entry.id);
+    let summary =
+      known && newName !== undefined && known.name !== newName
+        ? { ...known, name: newName }
+        : known;
+    if (summary !== known) changed = true;
     if (!summary) {
       const ride = await source.readRide({ id: entry.id }).then(
         (answer) => answer.ride,
@@ -223,9 +235,14 @@ export async function loadCompleted(
     if (entry.ftp !== null) toKeep.push(summary);
   }
   // Summaries of rides that are gone, or that no longer match their ride, are dropped.
-  if (changed || toKeep.length !== kept.size) {
-    await saveRideSummaries(store, toKeep).catch(() => undefined);
-  }
+  const saved =
+    changed || toKeep.length !== kept.size
+      ? await saveRideSummaries(store, toKeep).then(
+          () => true,
+          () => false,
+        )
+      : true;
+  if (saved) renamed.clear();
   return summaries;
 }
 

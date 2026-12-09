@@ -95,8 +95,8 @@ export async function saveRideSummaries(
 
 /**
  * Gives the kept summary of a ride its new name; nothing if none is kept. Rejects if the
- * summaries could not be read or written: the list then shows the old name until the next
- * read works the summary out again.
+ * summaries could not be read or written: the Completed rides provider then puts the new
+ * name in at each read, until one saves it.
  */
 export async function renameRideSummary(store: FileStore, id: string, name: string): Promise<void> {
   const kept = await loadRideSummaries(store);
