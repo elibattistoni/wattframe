@@ -5,7 +5,11 @@ import type {
   EngineState,
   FreeTarget,
   HoldReason,
+  RecordedRide,
+  RecordedRows,
+  RecordedStep,
   RideEnded,
+  RideEntry,
   RideMode,
   RideState,
   StartAnswer,
@@ -20,13 +24,18 @@ import type {
  * It keeps the engine's outward rules in a simple form: a ride runs one second at a time;
  * Pause and a hold stop the workout clock; a plan ends by itself after its last step; a free
  * ramp holds its last power. The trainer confirms every target at once and the rider follows
- * it within a few seconds. It records nothing. The page going out of sight puts a running
+ * it within a few seconds. The page going out of sight puts a running
  * ride on hold, as the app leaving the front does on the phone, and nothing starts or
  * continues a ride while it is out of sight.
  *
  * It answers the same requests as the plugin and refuses the same bad ones with
  * `BAD_REQUEST` (`engine/core`, `bridge/Requests.kt`), so a view that works here sends what
  * the phone accepts. A value that is null counts as not given, as on the phone.
+ *
+ * It records each ride as the engine does, one row a second, and keeps the rides that ended
+ * and were not discarded in the browser's local storage (`STORE_KEY`), so they are still
+ * there after a reload, as on the phone. The browser tests put recorded rides there before
+ * the page loads. That storage is the stand-in's own disk: the app never reads it.
  */
 
 const TICK_MS = 1000;
@@ -37,6 +46,12 @@ const MAX_INFO_BYTES = 64 * 1024;
 const MAX_LABEL_BYTES = 100;
 const MAX_BLOCK = 2_147_483_647;
 const REST_BPM = 62;
+
+/** Where the stand-in keeps its recorded rides: a list of `RecordedRide`, as JSON. */
+export const STORE_KEY = "wattframe.standIn.rides";
+
+/** The form of a ride's id, as `SessionStore.isId` accepts it. */
+const RIDE_ID = /^[0-9]{8}-[0-9]{6}(-[0-9]{1,3})?$/;
 
 interface StandInStep {
   durationMs: number;
@@ -60,6 +75,62 @@ interface Ride {
   workoutMs: number;
   stepIndex: number;
   rows: number;
+  /** What is recorded of it, as the engine's files hold it. */
+  record: RecordedRide;
+}
+
+function emptyRows(): RecordedRows {
+  return {
+    wallMs: [],
+    state: [],
+    holdReason: [],
+    workoutMs: [],
+    stepIndex: [],
+    targetW: [],
+    appliedW: [],
+    powerW: [],
+    cadenceRpm: [],
+    heartRateBpm: [],
+  };
+}
+
+function recordedStep(index: number, startMs: number, step: StandInStep): RecordedStep {
+  return {
+    index,
+    startMs,
+    durationMs: step.durationMs,
+    startW: step.startW,
+    endW: step.endW,
+    label: step.label,
+  };
+}
+
+/** The recorded rides kept in local storage. Anything that is not a list of rides reads as none. */
+function loadRides(): RecordedRide[] {
+  try {
+    const data: unknown = JSON.parse(localStorage.getItem(STORE_KEY) ?? "[]");
+    if (!Array.isArray(data)) return [];
+    return data.filter(
+      (ride): ride is RecordedRide =>
+        typeof ride === "object" &&
+        ride !== null &&
+        typeof (ride as RecordedRide).id === "string" &&
+        RIDE_ID.test((ride as RecordedRide).id) &&
+        typeof (ride as RecordedRide).rows === "object",
+    );
+  } catch {
+    return [];
+  }
+}
+
+/** False if the rides could not be kept: the storage is full, or not allowed. */
+function saveRides(rides: readonly RecordedRide[]): boolean {
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify(rides));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 class BadRequest extends Error {
@@ -155,6 +226,8 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
   private powerW = 0;
   private heartRateBpm = REST_BPM;
   private lastEnded: RideEnded | null = null;
+  /** Rides that could not be kept in local storage: they last until the page is reloaded. */
+  private unsaved: RecordedRide[] = [];
 
   constructor() {
     super();
@@ -199,8 +272,10 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
         at += step.durationMs;
       }
       const now = monoNow();
+      const startedWallMs = Date.now();
+      const id = this.freeId(rideId(startedWallMs));
       this.ride = {
-        id: rideId(Date.now()),
+        id,
         mode,
         ftp: ftp ?? 200,
         steps,
@@ -213,6 +288,20 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
         workoutMs: 0,
         stepIndex: 0,
         rows: 0,
+        record: {
+          id,
+          mode,
+          startedWallMs,
+          source: "simulated",
+          ftp,
+          info: text(req.info, "info", MAX_INFO_BYTES),
+          end: null,
+          steps: steps.map((step, index) => recordedStep(index, starts[index] ?? 0, step)),
+          rows: emptyRows(),
+          events: [],
+          droppedLines: 0,
+          unreadableFiles: [],
+        },
       };
       this.timer = setInterval(() => this.tick(), TICK_MS);
       return this.started("started");
@@ -254,8 +343,39 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
         ride.steps.push(step);
         ride.starts.push(ride.workoutMs);
         ride.stepIndex = ride.steps.length - 1;
+        ride.record.steps.push(recordedStep(ride.stepIndex, Math.round(ride.workoutMs), step));
         return true;
       });
+    } catch (e) {
+      return Promise.reject(e);
+    }
+  }
+
+  listRides(): Promise<{ rides: RideEntry[] }> {
+    this.current();
+    const rides = this.recorded()
+      .filter((ride) => ride.end !== null && ride.end.reason !== "discarded")
+      .sort((a, b) => b.startedWallMs - a.startedWallMs || (a.id < b.id ? 1 : -1))
+      .map(({ id, mode, startedWallMs, source, ftp, end }) => ({
+        id,
+        mode,
+        startedWallMs,
+        source,
+        ftp,
+        end: end as NonNullable<typeof end>,
+      }));
+    return Promise.resolve({ rides });
+  }
+
+  readRide(request: { id: string }): Promise<{ ride: RecordedRide | null }> {
+    try {
+      const id = asObject(request, "request").id;
+      if (!given(id)) throw new BadRequest("id is missing");
+      if (typeof id !== "string") throw new BadRequest("id is not text");
+      if (!RIDE_ID.test(id)) throw new BadRequest("id is not the name of a ride");
+      this.current();
+      const ride = this.recorded().find((item) => item.id === id) ?? null;
+      return Promise.resolve({ ride: ride && structuredClone(ride) });
     } catch (e) {
       return Promise.reject(e);
     }
@@ -315,7 +435,19 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
     const effort = Math.min(this.powerW / ride.ftp, 1.2);
     this.heartRateBpm += (REST_BPM + 108 * effort - this.heartRateBpm) * 0.1;
     ride.rows++;
-    this.notifyListeners("update", this.state());
+    const state = this.state();
+    const rows = ride.record.rows;
+    rows.wallMs.push(Date.now());
+    rows.state.push(ride.state as Exclude<RideState, "none">);
+    rows.holdReason.push(ride.holdReason);
+    rows.workoutMs.push(state.workoutMs);
+    rows.stepIndex.push(ride.stepIndex);
+    rows.targetW.push(state.targetW ?? 0);
+    rows.appliedW.push(state.appliedW);
+    rows.powerW.push(state.powerW);
+    rows.cadenceRpm.push(state.cadenceRpm);
+    rows.heartRateBpm.push(state.heartRateBpm);
+    this.notifyListeners("update", state);
   }
 
   /** Ends the ride, in the plugin's order: the end once, then the update that says there is none. */
@@ -338,9 +470,44 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
       writeErrors: 0,
     };
     this.lastEnded = ended;
+    if (reason !== "discarded") {
+      const {
+        reason: why,
+        endedWallMs,
+        sessionMs,
+        workoutMs,
+        rows,
+        missedSeconds,
+        writeErrors,
+      } = ended;
+      const end = {
+        reason: why,
+        endedWallMs,
+        sessionMs,
+        workoutMs,
+        rows,
+        missedSeconds,
+        writeErrors,
+      };
+      const record = { ...ride.record, end };
+      if (!saveRides([...loadRides(), record])) this.unsaved.push(record);
+    }
     this.notifyListeners("rideEnded", ended, true);
     this.notifyListeners("update", this.state());
     return true;
+  }
+
+  /** The recorded rides, read from the storage every time, as the engine reads its folder. */
+  private recorded(): RecordedRide[] {
+    return [...loadRides(), ...this.unsaved];
+  }
+
+  /** [base], or with `-2`, `-3`... if a kept ride has it: two rides started in one second. */
+  private freeId(base: string): string {
+    const taken = new Set(this.recorded().map((ride) => ride.id));
+    let id = base;
+    for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
+    return id;
   }
 
   private target(ride: Ride): number {
