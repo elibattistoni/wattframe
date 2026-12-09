@@ -323,8 +323,8 @@ before the app is shown (`src/app/Startup.tsx`), so no view has a loading state.
   in the same blocks, so the same blocks built again later are a new workout. A
   restart forgets it too.
 - **Reading** leaves out a workout whose file is missing or cannot be used (the store keeps
-  an unusable file aside); the others are still there, and the next save drops its id from
-  the index. If the storage cannot be read at all, the app does not open as if there were
+  an unusable file aside); the others are still there, and the next write of the index (saving
+  a new workout, or a delete) drops its id from it; an update writes only its own file. If the storage cannot be read at all, the app does not open as if there were
   no workouts (see below).
 - **One file per workout**, so a damaged file costs one workout, not the list. The files
   sit beside the others, not in a `workouts/` folder: the file store renames files within
@@ -523,7 +523,9 @@ lives above the views so it is still there after a change of tab.
   is deleted while it is edited, "Editing" goes away and the blocks save as a new workout.
 - **Edit and Duplicate replace the Builder's blocks.** They ask "Replace your blocks?"
   unless the Builder is empty or a planned workout holds the same blocks (saved already, or
-  an edit that changed nothing); a save that was only tried does not count. While the
+  an edit that changed nothing); a save that was only tried does not count, and after a failed write,
+  until the list is read from the phone again, a listed copy proves nothing
+  (`confirmed` in `WorkoutsContext.tsx`). While the
   Builder is being written they wait (`aria-disabled`), so they judge the blocks it is left
   with. Without a question, the actions sheet stays, locked, until the Builder is written,
   and says so if that fails. Duplicate puts the blocks in without `editing`, so they save as
