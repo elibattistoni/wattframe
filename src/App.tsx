@@ -149,6 +149,8 @@ function Shell() {
             onShowTab={(tab) => dispatch({ type: "showWorkoutsTab", tab })}
             onGo={go}
             onOpenWorkout={(id) => dispatch({ type: "openWorkout", id })}
+            listViews={nav.listViews}
+            onListView={(tab, view) => dispatch({ type: "setListView", tab, view })}
           />
         ) : null}
         {nav.destination === "builder" ? (
