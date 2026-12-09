@@ -1,20 +1,24 @@
 import { expect, test } from "vitest";
 import { formatDay, formatMinutes } from "./dates";
 
-const now = new Date("2026-12-08T12:00:00.000Z");
+/** Noon of a day in the time zone the tests run in, so the day is the same in every zone. */
+const noon = (year: number, month: number, day: number) =>
+  new Date(year, month - 1, day, 12).toISOString();
+
+const now = new Date(noon(2026, 12, 8));
 
 test("a day in the current year is shown without the year", () => {
-  expect(formatDay("2026-12-05T12:00:00.000Z", now)).toBe("5 Dec");
-  expect(formatDay("2026-01-18T12:00:00.000Z", now)).toBe("18 Jan");
+  expect(formatDay(noon(2026, 12, 5), now)).toBe("5 Dec");
+  expect(formatDay(noon(2026, 1, 18), now)).toBe("18 Jan");
 });
 
 test("a day in another year is shown with it", () => {
-  expect(formatDay("2025-12-05T12:00:00.000Z", now)).toBe("5 Dec 2025");
+  expect(formatDay(noon(2025, 12, 5), now)).toBe("5 Dec 2025");
 });
 
 test("every month has three letters, also September", () => {
   const months = Array.from({ length: 12 }, (_, month) =>
-    formatDay(new Date(2026, month, 15, 12).toISOString(), now),
+    formatDay(noon(2026, month + 1, 15), now),
   );
   expect(months).toEqual([
     "15 Jan",
