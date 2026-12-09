@@ -350,6 +350,11 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
   private lastEnded: RideEnded | null = null;
   /** Rides that could not be kept in local storage: they last until the page is reloaded. */
   private unsaved: RecordedRide[] = [];
+  /**
+   * Every id this stand-in has given out, as the engine's store keeps them: a ride that was
+   * discarded or deleted is gone, but its id is never given out again (see `engineFollower`).
+   */
+  private issued = new Set<string>();
 
   constructor() {
     super();
@@ -739,7 +744,8 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
   /**
    * [base], or with `-2`, `-3`... if a kept ride has it: two rides started in one second. A
    * stored record that cannot be read keeps its id too, as a folder keeps its name: Delete
-   * removes by id, and must never take a new ride with a damaged one.
+   * removes by id, and must never take a new ride with a damaged one. An id this stand-in gave
+   * out before is taken too, even if its ride is gone.
    */
   private freeId(base: string): string {
     const taken = new Set<unknown>([
@@ -747,9 +753,11 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
         typeof record === "object" && record !== null && "id" in record ? record.id : null,
       ),
       ...this.unsaved.map((ride) => ride.id),
+      ...this.issued,
     ]);
     let id = base;
     for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
+    this.issued.add(id);
     return id;
   }
 
