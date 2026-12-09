@@ -1,5 +1,13 @@
 import { describe, expect, test } from "vitest";
-import { initialNavState, navReducer, systemBack, type Destination } from "./navigation";
+import {
+  initialNavState,
+  navReducer,
+  systemBack,
+  type Destination,
+  type NavState,
+} from "./navigation";
+
+const at = (state: Partial<NavState>): NavState => ({ ...initialNavState, ...state });
 
 describe("navReducer", () => {
   test("starts on the Planned workouts list", () => {
@@ -7,17 +15,16 @@ describe("navReducer", () => {
       destination: "workouts",
       workoutsTab: "planned",
       savedWorkout: null,
+      openWorkout: null,
+      focusWorkout: null,
+      rideWorkout: null,
     });
   });
 
   test("goes to a destination and keeps the chosen Workouts tab", () => {
     const completed = navReducer(initialNavState, { type: "showWorkoutsTab", tab: "completed" });
     const profile = navReducer(completed, { type: "go", destination: "profile" });
-    expect(profile).toEqual({
-      destination: "profile",
-      workoutsTab: "completed",
-      savedWorkout: null,
-    });
+    expect(profile).toEqual(at({ destination: "profile", workoutsTab: "completed" }));
   });
 
   test("returns the same state when nothing changes", () => {
@@ -30,15 +37,11 @@ describe("navReducer", () => {
   });
 
   test("a saved workout opens the Planned list and is remembered until the view is left", () => {
-    const builder = navReducer(
-      { destination: "builder", workoutsTab: "completed", savedWorkout: null },
-      { type: "workoutSaved", id: "w1" },
-    );
-    expect(builder).toEqual({
-      destination: "workouts",
-      workoutsTab: "planned",
-      savedWorkout: "w1",
+    const builder = navReducer(at({ destination: "builder", workoutsTab: "completed" }), {
+      type: "workoutSaved",
+      id: "w1",
     });
+    expect(builder).toEqual(at({ savedWorkout: "w1" }));
 
     // The other tab and a tap on Workouts itself keep it.
     const completed = navReducer(builder, { type: "showWorkoutsTab", tab: "completed" });
@@ -52,22 +55,60 @@ describe("navReducer", () => {
   });
 });
 
+describe("a planned workout's view", () => {
+  test("opens over the Planned list and ends the moment after saving", () => {
+    const open = navReducer(at({ savedWorkout: "w0", workoutsTab: "completed" }), {
+      type: "openWorkout",
+      id: "w1",
+    });
+    expect(open).toEqual(at({ openWorkout: "w1" }));
+  });
+
+  test("closes to the list with the focus for its row; a delete closes it without", () => {
+    const open = at({ openWorkout: "w1" });
+    expect(navReducer(open, { type: "closeWorkout" })).toEqual(at({ focusWorkout: "w1" }));
+    expect(navReducer(open, { type: "workoutDeleted" })).toEqual(at({}));
+    expect(navReducer(at({}), { type: "closeWorkout" })).toEqual(at({}));
+  });
+
+  test("opens again from the Builder after an edit", () => {
+    expect(navReducer(at({ destination: "builder" }), { type: "openWorkout", id: "w1" })).toEqual(
+      at({ openWorkout: "w1" }),
+    );
+  });
+
+  test("a destination closes it, the Workouts one too", () => {
+    const open = at({ openWorkout: "w1" });
+    expect(navReducer(open, { type: "go", destination: "builder" })).toEqual(
+      at({ destination: "builder" }),
+    );
+    expect(navReducer(open, { type: "go", destination: "workouts" })).toEqual(at({}));
+  });
+
+  test("Start workout goes to the Ride view with the chosen workout", () => {
+    expect(navReducer(at({ openWorkout: "w1" }), { type: "startWorkout", id: "w1" })).toEqual(
+      at({ destination: "ride", rideWorkout: "w1" }),
+    );
+  });
+});
+
 describe("systemBack", () => {
   test.each<Destination>(["builder", "ride", "profile"])(
     "from %s it goes to the Workouts list",
     (destination) => {
-      expect(systemBack({ destination, workoutsTab: "completed", savedWorkout: null })).toEqual({
-        destination: "workouts",
-        workoutsTab: "completed",
-        savedWorkout: null,
-      });
+      expect(systemBack(at({ destination, workoutsTab: "completed" }))).toEqual(
+        at({ workoutsTab: "completed" }),
+      );
     },
   );
 
   test("from the Workouts list it leaves the app, on either tab", () => {
-    const list = { destination: "workouts", savedWorkout: null } as const;
-    expect(systemBack({ ...list, workoutsTab: "planned" })).toBe("leave");
-    expect(systemBack({ ...list, workoutsTab: "completed" })).toBe("leave");
-    expect(systemBack({ ...list, workoutsTab: "planned", savedWorkout: "w1" })).toBe("leave");
+    expect(systemBack(at({ workoutsTab: "planned" }))).toBe("leave");
+    expect(systemBack(at({ workoutsTab: "completed" }))).toBe("leave");
+    expect(systemBack(at({ savedWorkout: "w1" }))).toBe("leave");
+  });
+
+  test("from a planned workout's view it goes back to the list, on its row", () => {
+    expect(systemBack(at({ openWorkout: "w1" }))).toEqual(at({ focusWorkout: "w1" }));
   });
 });
