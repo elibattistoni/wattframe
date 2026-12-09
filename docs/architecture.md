@@ -815,15 +815,18 @@ while one exists.
     way add up, and only the last target asked for is sent next. Each accepted change is a
     new step: once the engine shows that step or a newer one (a change from elsewhere),
     the stepper shows the engine's target again; it never waits for its own watts to come
-    back. A refused change, a ride that stops running and a view that goes (another ride)
-    drop what was asked for, and nothing is sent after that: a change asked for on one ride
-    never reaches the next. The stepper waits while the ride is paused; on hold it is not
+    back. A refused change, a ride that stops running (also in a change's own answer, or
+    while a change is on its way), a newer step from elsewhere and a view that goes
+    (another ride) drop what was asked for, and the stepper sends nothing after that. The
+    engine does not check which ride a change was meant for: a ride that replaces another
+    within one change's round trip could still receive it. The stepper waits while the ride is paused; on hold it is not
     shown.
   - **Commands** (`useRideCommand.ts`): one at a time; after each answer the state is read
     again. A refusal is told to the rider only while the same ride is still there: an
-    answer that arrives after the ride ended says nothing. It stays only while the ride is
-    as the refusal found it (its state, why it is on hold, the trainer's link): a refusal
-    that arrives after the trainer came back, or outlives a change, goes.
+    answer that arrives after the ride ended says nothing. A refusal or a failure is told
+    only while the ride is as it found it (its state, why it is on hold, the trainer's
+    link): one that arrives after the trainer came back goes, and one that outlives a
+    change goes for good.
 - **Pause, and the end of a ride** (`RideSheets.tsx`). There is no End button: Pause opens
   "Pause or end?" (Pause, End and save, Keep riding; back, a tap outside and a swipe are
   Keep riding). The view shows the **Paused sheet whenever the state is `paused`**, also

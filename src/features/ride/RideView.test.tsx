@@ -946,3 +946,32 @@ test("a ride that takes the place of another moves the focus to its title", () =
   engineSays(riding({ rideId: "20261209-073000" }));
   expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Free ride" }));
 });
+
+test("a Resume refusal that went does not come back when the trainer is lost again", async () => {
+  const lost = riding({
+    state: "hold",
+    holdReason: "trainer_disconnected",
+    trainer: "reconnecting",
+  });
+  renderRide({ state: lost });
+  fake.resume.mockResolvedValueOnce({ done: false, state: lost });
+  fireEvent.click(screen.getByRole("button", { name: "Resume" }));
+  await flush();
+  expect(screen.getByText("The trainer is not connected yet.")).toBeTruthy();
+
+  engineSays(riding({ state: "hold", holdReason: "trainer_disconnected" }));
+  engineSays(lost);
+  expect(screen.queryByText("The trainer is not connected yet.")).toBeNull();
+});
+
+test("a Resume that fails after the ride is running again says nothing", async () => {
+  renderRide({ state: riding({ state: "hold", holdReason: "interrupted" }) });
+  let fail: (error: Error) => void = () => {};
+  fake.resume.mockReturnValueOnce(new Promise<CommandAnswer>((_, reject) => (fail = reject)));
+  fireEvent.click(screen.getByRole("button", { name: "Resume" }));
+
+  engineSays(riding());
+  await act(async () => fail(new Error("engine")));
+  await flush();
+  expect(screen.queryByText("The ride could not resume. Try again.")).toBeNull();
+});

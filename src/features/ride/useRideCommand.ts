@@ -18,36 +18,44 @@ interface CommandTexts {
  * again, so the view shows what the command did without waiting for an update.
  *
  * An answer about another ride, or about none (the ride ended meanwhile), says nothing to
- * the rider: the state that follows shows what happened. A refusal is told only while the
- * ride is as the refusal found it: once it is running, paused or on hold again, for another
- * reason, or the trainer's link has changed, the refusal is old news and goes.
+ * the rider: the state that follows shows what happened. What went wrong is told only while
+ * the ride is as the command found it (a refusal: as its answer found it): once the ride is
+ * running, paused or on hold for another reason, or the trainer's link has changed, it is
+ * old news and goes, and it does not come back when the ride returns to how it was.
  */
 export function useRideCommand(state: EngineState) {
   const { refresh } = useEngine();
   const rideId = state.rideId;
   const running = useRef(false);
   const [busy, setBusy] = useState(false);
-  /** What went wrong, and the situation it is about (null: until the next command). */
-  const [said, setSaid] = useState<{ text: string; about: string | null } | null>(null);
-  const setProblem = (text: string | null, about: string | null = null) =>
-    setSaid(text === null ? null : { text, about });
-  const problem =
-    said !== null && (said.about === null || said.about === situation(state)) ? said.text : null;
+  /** What went wrong, and the situation it is about. */
+  const [said, setSaid] = useState<{ text: string; about: string } | null>(null);
+  const now = situation(state);
+  const [seen, setSeen] = useState(now);
+  if (now !== seen) {
+    setSeen(now);
+    // The situation moved on: what was said about another one goes for good.
+    if (said !== null && said.about !== now) setSaid(null);
+  }
+  const problem = said !== null && said.about === now ? said.text : null;
 
   /** Resolves with whether the command changed anything. */
   async function run(command: () => Promise<CommandAnswer>, texts: CommandTexts) {
     if (running.current) return false;
     running.current = true;
     setBusy(true);
-    setProblem(null);
+    setSaid(null);
+    const from = now;
     try {
       const answer = await command();
       if (!answer.done && answer.state.rideId === rideId) {
-        setProblem(texts.refused?.(answer) ?? null, situation(answer.state));
+        const text = texts.refused?.(answer) ?? null;
+        setSaid(text === null ? null : { text, about: situation(answer.state) });
       }
       return answer.done;
     } catch {
-      setProblem(texts.failed);
+      // Told only if the ride is still as the command found it.
+      setSaid({ text: texts.failed, about: from });
       return false;
     } finally {
       running.current = false;
