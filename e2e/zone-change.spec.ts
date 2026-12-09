@@ -28,9 +28,17 @@ async function rideUntil(page: Page, time: string) {
   await expect(page.getByText("Ride time").locator("..")).toContainText(time, { timeout: 8_000 });
 }
 
+/** Brings [name]'s tile to the centre with the arrow keys, as a rider would by swiping. */
+async function bringToCentre(page: Page, name: RegExp) {
+  await tile(page, name).focus();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowLeft");
+  await expect(tile(page, name)).toBeFocused();
+}
+
 /** Taps [name]'s tile, which is brought to the centre first, and confirms the change. */
 async function switchTo(page: Page, name: RegExp, label: string) {
-  await tile(page, name).focus();
+  await bringToCentre(page, name);
   await tile(page, name).tap();
   await zoneSheet(page)
     .getByRole("button", { name: `Switch to ${label}` })
@@ -47,7 +55,7 @@ test("a zone tile asks first, the target moves to the zone, and the segments end
   await expect(soFar(page)).toHaveCount(0);
   await rideUntil(page, "0:03");
 
-  await tile(page, /Threshold/).focus();
+  await bringToCentre(page, /Threshold/);
   await tile(page, /Threshold/).tap();
   const sheet = zoneSheet(page);
   await expect(sheet.getByText("You tapped Z4 Threshold")).toBeVisible();
@@ -72,7 +80,7 @@ test("without a tap the sheet closes after 5 s, and the ride goes on in its zone
   page,
 }) => {
   await rideIn(page, "Tempo");
-  await tile(page, /VO2max/).focus();
+  await bringToCentre(page, /VO2max/);
   await tile(page, /VO2max/).tap();
   await expect(
     zoneSheet(page).getByText(/Closes in \d s · you keep riding Z3 Tempo/),
@@ -141,6 +149,40 @@ test("Tab after a swipe brings the marked tile back to the centre", async ({ pag
       return rect ? Math.round(Math.abs(rect.x + rect.width / 2 - centre)) : -1;
     })
     .toBeLessThan(2);
+});
+
+test("a press held on a tile beside the centre still opens its sheet", async ({ page }) => {
+  await rideIn(page, "Tempo");
+  const box = await tile(page, /Threshold/).boundingBox();
+  if (!box) throw new Error("no Threshold tile");
+  // The visible part of the tile, at the right edge of the row.
+  await page.mouse.move(box.x + 40, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(500);
+  await page.mouse.up();
+  await expect(zoneSheet(page).getByText("You tapped Z4 Threshold")).toBeVisible();
+});
+
+test("after Cancel from the keyboard the focused tile stays in view", async ({ page }) => {
+  await rideIn(page, "Tempo");
+  const box = await tiles(page).boundingBox();
+  if (!box) throw new Error("no tile row");
+  const centre = box.x + box.width / 2;
+  await page.getByRole("button", { name: "Increase target by 5 watts" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(tile(page, /Tempo/)).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  await expect(zoneSheet(page).getByText("You tapped Z5 VO2max")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(zoneSheet(page)).toBeHidden();
+
+  const focused = tile(page, /VO2max/);
+  await expect(focused).toBeFocused();
+  await page.waitForTimeout(600);
+  const rect = await focused.boundingBox();
+  expect(rect && Math.round(Math.abs(rect.x + rect.width / 2 - centre))).toBeLessThan(2);
 });
 
 test("the arrow keys move along the row, and Enter opens the sheet", async ({ page }) => {

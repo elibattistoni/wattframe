@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { RampIcon } from "../../ui/RampIcon";
 import { ZoneFill } from "../../ui/ZoneBadge";
 import {
@@ -60,21 +60,22 @@ export function RideTiles({ current, centre, ftp, disabled, onChoose }: RideTile
   /** A swipe just ended: the click that follows it is not a tap. */
   const swiped = useRef(false);
   const tiles = useRef<(HTMLButtonElement | null)[]>([]);
-  const rowRef = useRef<HTMLDivElement>(null);
-
-  /** Whether the whole tile is in the row's view. */
-  function inView(tile: HTMLElement): boolean {
-    const row = rowRef.current?.getBoundingClientRect();
-    if (!row) return true;
-    const box = tile.getBoundingClientRect();
-    return box.left >= row.left && box.right <= row.right;
-  }
 
   // A new tile to centre: the row moves the short way round to it.
   if (centreIndex !== shownCentre) {
     setShownCentre(centreIndex);
     setPosition((at) => at + around(centreIndex - at));
   }
+  // A tile with the keyboard's focus stays in view when the centre changes: closing a sheet
+  // opened with Enter gives the focus back to its tile before the row moves to the marked
+  // tile, which could take the focused one out of sight. Before paint: the row never jumps.
+  useLayoutEffect(() => {
+    const index = tiles.current.findIndex(
+      (item) => item !== null && item === document.activeElement,
+    );
+    const focused = tiles.current[index];
+    if (focused && keyboardFocus(focused)) setPosition((at) => at + around(index - at));
+  }, [centreIndex]);
   // Tab reaches the marked tile again once the ride's tile changes.
   if (currentIndex !== focusFor) {
     setFocusFor(currentIndex);
@@ -143,7 +144,6 @@ export function RideTiles({ current, centre, ftp, disabled, onChoose }: RideTile
   return (
     <>
       <div
-        ref={rowRef}
         className={styles.row}
         data-swiping={swiping || undefined}
         onPointerDown={onPointerDown}
@@ -171,9 +171,12 @@ export function RideTiles({ current, centre, ftp, disabled, onChoose }: RideTile
                 data-far={Math.abs(offset) > COUNT / 2 - 1.5 || undefined}
                 style={{ transform: `translateX(calc(-50% + ${offset * PITCH}px))` }}
                 onFocus={(event) => {
-                  // Also the tile that holds the Tab stop, when a swipe has moved it out of
-                  // sight: the row clips, so the browser cannot scroll it into view.
-                  if (focusIndex !== index || !inView(event.currentTarget)) moveFocus(index);
+                  // Focus from the keyboard (Tab, or back from a sheet opened with Enter)
+                  // brings its tile to the centre: the row clips, so the browser cannot
+                  // scroll it into view. A press only takes the Tab stop: moving the row
+                  // under the pointer before a tap or a swipe is decided would lose the tap.
+                  if (keyboardFocus(event.currentTarget)) moveFocus(index);
+                  else if (focusIndex !== index) setFocusIndex(index);
                 }}
                 onKeyDown={(event) => onKeyDown(event, index)}
                 onClick={() => {
@@ -211,4 +214,13 @@ export function RideTiles({ current, centre, ftp, disabled, onChoose }: RideTile
 function ChoiceIcon({ choice }: { choice: RideChoice }) {
   if (isRampChoice(choice)) return <RampIcon type={choice} size={30} />;
   return <ZoneFill zone={zoneById(choice)} />;
+}
+
+/** Whether [tile] took the focus from the keyboard, as the browser shows a focus ring for. */
+function keyboardFocus(tile: HTMLElement): boolean {
+  try {
+    return tile.matches(":focus-visible");
+  } catch {
+    return true;
+  }
 }
