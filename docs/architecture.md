@@ -436,9 +436,13 @@ says there is no ride.
   `deleteRide` removes only a ride the Completed list can show (it ended properly and was not
   discarded): the ride being recorded, a ride that did not end properly (it is saved or
   discarded with `finishInterrupted` / `discardInterrupted`) and a folder that is not a readable ride answer `done: false`. An id that has
-  no ride any more answers `done: true`, so a second Delete is not an error. Both check the id as
-  `readRide` does, and `info` is at most 64 KB as at the start. The stand-in does the same in
-  local storage, and keeps the stored records it cannot read when it writes the others back.
+  no ride any more answers `done: true`, so a second Delete is not an error, but only if its
+  folder is certainly not there: a folder that cannot be checked (e.g. the sessions folder
+  cannot be searched) answers `done: false`, so the ride is not taken for deleted while it is
+  still on disk. Both check the id as `readRide` does, and `info` is at most 64 KB as at the
+  start. The stand-in does the same in local storage, and keeps the stored records it cannot
+  read when it writes the others back; local storage that cannot be read, or holds something
+  other than a list, answers `done: false` to `deleteRide` and `discardInterrupted`.
 - **An interrupted ride is saved or discarded through the engine too.** `listInterrupted`
   lists the rides without an end, newest first, never the ride being recorded, with `end`
   null; the interface reads one whole with `readRide`. `finishInterrupted` and
