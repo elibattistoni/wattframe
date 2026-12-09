@@ -489,7 +489,8 @@ so its summary is never kept.
 `ride.json` holds `{ version, mode }`: the tab of the Ride ready view the rider chose last
 (`"plan"` or `"free"`, `src/storage/rideFile.ts`). It is written in the background when the
 tab changes; a write that fails is not reported, and the next start of the app opens on the
-tab saved before. Without the file the view opens on Free ride. It is a preference, not
+tab saved before. Without the file the view opens on Free ride (until a planned workout can
+be ridden, R0.2 slice 12: until then Start workout only says it comes next). It is a preference, not
 the rider's data: if it cannot be read, the view also opens on Free ride, the app opens as
 usual, and the file is left as it is (the one exception to the next rule).
 
@@ -569,6 +570,8 @@ is shown, and which Workouts tab) in a reducer, and the rule for Android's syste
 
 - From a planned workout's view, back goes to the Workouts list, as its "‹ Workouts" does.
   From a completed ride's view, back goes to the Completed tab.
+- From the Planned list in Pick mode, back goes to the Ride ready view with nothing changed,
+  as its "‹ Ride" does.
 - From the Builder, Ride and Profile, back goes to the Workouts list. From the Builder while
   it edits a planned workout too: the edit stays in the Builder.
 - From the Workouts list, back leaves the app. The app goes to the background and keeps its
@@ -593,8 +596,18 @@ keyboard first and the app is not told.
 "Update the original" or "Cancel edit" in the Builder), `closeWorkout` ("‹ Workouts" and back:
 the list, with `focusWorkout` set so the row the view was opened from gets the focus again,
 through its `data-focus` mark), `workoutDeleted` (the list, with no row to return to) and
-`startWorkout` (the Ride destination, with the workout's id as `rideWorkout`). Going to
-another destination closes the view. A view whose workout no longer exists shows the list.
+`startWorkout` (the Ride destination, with the workout's id as `rideWorkout`; the shell
+also switches the Ride ready view to the Planned workout tab). Going to another destination
+closes the view. A view whose workout no longer exists shows the list.
+
+**Pick mode** is not a destination either: it is the Ride destination with `picking` set, so
+the Ride tab of the bottom bar stays active. The shell then shows the Planned list without
+tabs, with the title "Choose a workout" and "‹ Ride" in the top bar (`WorkoutsView` with
+`picking`). Its actions are `pickWorkout` ("Pick another" and "All planned workouts"),
+`workoutPicked` (a tap on a row: `rideWorkout` is set and Pick mode ends), and `cancelPick`
+("‹ Ride" and back). The Ride tab and any other destination end it too, and so does a ride
+that starts elsewhere (the shell then shows the ride). `rideWorkout` stays while the app is
+open; a workout that no longer exists counts as none chosen.
 
 **A completed ride's view** is the same: the Workouts destination with `openRide` set to the
 ride's id. `openRide` (from a Completed row), `closeRide` ("‹ Workouts" and back: the
@@ -615,8 +628,8 @@ navigation bar. Capacitor passes their sizes to CSS (`SystemBars`, `insetsHandli
 the bottom.
 
 Until the release that makes them work, some parts of the design are placeholders or left
-out: the Planned workout tab of the Ride ready view says it comes later, and the device
-status pill is not in the top bar. A destination stays so the bars and flows are final; a control that would do nothing
+out: Start workout on the Ride ready view says that riding a planned workout comes in the
+next version (R0.2 slice 12), and the device status pill is not in the top bar. A destination stays so the bars and flows are final; a control that would do nothing
 is left out.
 
 ## Zones and FTP
@@ -778,7 +791,9 @@ the Workouts view have them, above the rows, as the design draws them.
 - **Kept:** each list has its own chip and order, in the navigation state (`listViews`):
   they last while the app is open, also through a workout's view and the other
   destinations, and start again at All, newest first. Saving a workout in the Builder
-  puts the Planned list back on All, so the new workout is in view; the order stays.
+  puts the Planned list back on All, so the new workout is in view; the order stays. The
+  list in Pick mode has its own chip and order (`pickListView`), apart from the Planned
+  list's.
 - Without items (the Empty state, the welcome, rides still being read) there are no chips
   and no Sort button.
 
@@ -910,6 +925,16 @@ while one exists.
     taps Start again.
   - The hint and Start are pinned to the bottom of the view: on a phone shorter than the
     design the tiles scroll under them, so Start is always in reach.
+- **Planned workout tab** (`PlannedPanel.tsx`, board 1 of "Ride v1" in modes planned and
+  none): the chosen workout (`rideWorkout`) with its name, category, duration and FTP,
+  "Pick another" and the graph of the Planned workout view (`ProfileGraph`). With none
+  chosen (or no FTP, since the watts come from it): "Choose a workout" with the three most
+  recent planned workouts, newest first as the Planned list opens, and "All planned
+  workouts"; Start is disabled and the hint says "Choose a workout to start." The design
+  shows when each was last done; a recorded ride does not say which planned workout it
+  was, so the rows say when it was created, as the Planned list does. Without any planned
+  workout the tab offers "Open the Builder" (not on the design). Until slice 12, Start
+  workout only shows "Riding a planned workout comes in the next version".
 - **Starting:** the start goes through `EngineProvider.startRide`, which holds it while its
   answer is on its way: a second tap, even from a Ride view left and opened again, gets the
   same answer instead of sending a second start. Both tab panels stay mounted (the other one
