@@ -1,20 +1,32 @@
 import { createContext, use, useCallback, useRef, useState } from "react";
 import type { FileStore } from "../storage/fileStore";
-import { loadWorkouts, saveNewWorkout, type Workout } from "../storage/workoutFiles";
+import {
+  deleteWorkout as deleteWorkoutFile,
+  loadWorkouts,
+  saveWorkout as saveWorkoutFile,
+  type Workout,
+} from "../storage/workoutFiles";
 
 interface WorkoutsContextValue {
   /** The planned workouts, in the order they were saved. */
   workouts: Workout[];
   /**
    * Writes a workout to the phone, then lists it. A workout with an id that is listed
-   * already replaces it. Rejects if it could not be written.
+   * already replaces it, in its place. Rejects if it could not be written.
    */
-  addWorkout: (workout: Workout) => Promise<void>;
+  saveWorkout: (workout: Workout) => Promise<void>;
+  /** Takes a workout off the phone, then out of the list. Rejects if it is still listed. */
+  deleteWorkout: (id: string) => Promise<void>;
   /**
    * After a write failed, reads the list from the phone again: the write may have reached
    * it all the same. Does nothing otherwise, and nothing if the phone cannot be read.
    */
   refresh: () => Promise<void>;
+  /**
+   * False after a write failed, until the list is read from the phone again: a workout
+   * listed may be gone from the phone, or one not listed may be there.
+   */
+  confirmed: boolean;
 }
 
 const WorkoutsContext = createContext<WorkoutsContextValue | null>(null);
@@ -39,6 +51,8 @@ export function WorkoutsProvider({ store, initial, children }: WorkoutsProviderP
    * and so does the Workouts view when it opens (`refresh`).
    */
   const unsure = useRef(false);
+  /** `unsure`, for the views: whether the list shown is the one on the phone. */
+  const [confirmed, setConfirmed] = useState(true);
 
   /** Reads the list from the phone if a failed write left it unknown. */
   const settle = useCallback(async () => {
@@ -47,6 +61,7 @@ export function WorkoutsProvider({ store, initial, children }: WorkoutsProviderP
     saved.current = now;
     setWorkouts(now);
     unsure.current = false;
+    setConfirmed(true);
   }, [store]);
 
   const refresh = useCallback((): Promise<void> => {
@@ -55,25 +70,48 @@ export function WorkoutsProvider({ store, initial, children }: WorkoutsProviderP
     return read;
   }, [settle]);
 
-  function addWorkout(workout: Workout): Promise<void> {
-    const write = lastSave.current.then(async () => {
+  /**
+   * Runs a write after the ones before it, on the list as the phone holds it, then shows
+   * the list it leaves.
+   */
+  function change(write: (known: readonly Workout[]) => Promise<Workout[]>): Promise<void> {
+    const run = lastSave.current.then(async () => {
+      let next: Workout[];
       try {
         await settle();
-        await saveNewWorkout(store, workout, saved.current);
+        next = await write(saved.current);
       } catch (error) {
         unsure.current = true;
+        setConfirmed(false);
         throw error;
       }
-      const next = [...saved.current.filter((item) => item.id !== workout.id), workout];
       saved.current = next;
       setWorkouts(next);
     });
-    // A save that failed does not hold up the next one.
-    lastSave.current = write.catch(() => undefined);
-    return write;
+    // A write that failed does not hold up the next one.
+    lastSave.current = run.catch(() => undefined);
+    return run;
   }
 
-  return <WorkoutsContext value={{ workouts, addWorkout, refresh }}>{children}</WorkoutsContext>;
+  const saveWorkout = (workout: Workout) =>
+    change(async (known) => {
+      await saveWorkoutFile(store, workout, known);
+      return known.some((item) => item.id === workout.id)
+        ? known.map((item) => (item.id === workout.id ? workout : item))
+        : [...known, workout];
+    });
+
+  const deleteWorkout = (id: string) =>
+    change(async (known) => {
+      await deleteWorkoutFile(store, id, known);
+      return known.filter((item) => item.id !== id);
+    });
+
+  return (
+    <WorkoutsContext value={{ workouts, saveWorkout, deleteWorkout, refresh, confirmed }}>
+      {children}
+    </WorkoutsContext>
+  );
 }
 
 export function useWorkouts(): WorkoutsContextValue {

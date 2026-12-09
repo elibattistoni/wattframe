@@ -2,11 +2,12 @@ import { useEffect, useEffectEvent, useReducer, useRef } from "react";
 import styles from "./App.module.css";
 import { DraftProvider } from "./app/DraftContext";
 import { initialNavState, navReducer, systemBack, type Destination } from "./app/navigation";
-import { ProfileProvider } from "./app/ProfileContext";
-import { WorkoutsProvider } from "./app/WorkoutsContext";
+import { ProfileProvider, useProfile } from "./app/ProfileContext";
+import { useWorkouts, WorkoutsProvider } from "./app/WorkoutsContext";
 import { BuilderView } from "./features/builder/BuilderView";
 import { ProfileView } from "./features/profile/ProfileView";
 import { RideView } from "./features/ride/RideView";
+import { PlannedWorkoutView } from "./features/workouts/PlannedWorkoutView";
 import { WorkoutsView } from "./features/workouts/WorkoutsView";
 import { addBackHandler, leaveApp, listenToSystemBack } from "./platform/systemBack";
 import { emptyDraft, type Draft } from "./storage/draftFile";
@@ -51,12 +52,24 @@ export function App({
 function Shell() {
   const [nav, dispatch] = useReducer(navReducer, initialNavState);
   const go = (destination: Destination) => dispatch({ type: "go", destination });
+  const { workouts } = useWorkouts();
+  const { ftp } = useProfile().profile;
+  // The planned workout whose view fills the screen. Its watts need an FTP.
+  const open =
+    nav.destination === "workouts" && ftp !== null
+      ? workouts.find((workout) => workout.id === nav.openWorkout)
+      : undefined;
+
+  // A workout that is open but no longer there (deleted, or unreadable after a re-read):
+  // the list shows instead.
+  useEffect(() => {
+    if (nav.openWorkout !== null && open === undefined) dispatch({ type: "workoutDeleted" });
+  }, [nav.openWorkout, open]);
 
   // Android's back, when nothing above the views (a sheet) has handled it.
   const onSystemBack = useEffectEvent(() => {
-    const next = systemBack(nav);
-    if (next === "leave") leaveApp();
-    else go(next.destination);
+    if (systemBack(nav) === "leave") leaveApp();
+    else dispatch({ type: "back" });
   });
 
   useEffect(() => {
@@ -72,35 +85,70 @@ function Shell() {
   }, []);
 
   // When the view changes, the control that had the focus may be gone. The focus moves to
-  // the title of the new view, so a keyboard or a screen reader continues from there.
-  // Not at the start, and not when only the Workouts tab changes.
+  // the title of the new view, so a keyboard or a screen reader continues from there; back
+  // from a workout's view, to that workout's row in the list. Not at the start, and not
+  // when only the Workouts tab changes.
   const viewRef = useRef<HTMLElement>(null);
-  const shownDestination = useRef(nav.destination);
+  const shown = `${nav.destination}/${open?.id ?? ""}`;
+  const shownBefore = useRef(shown);
   useEffect(() => {
-    if (shownDestination.current === nav.destination) return;
-    shownDestination.current = nav.destination;
-    viewRef.current?.querySelector("h1")?.focus({ preventScroll: true });
-  }, [nav.destination]);
+    if (shownBefore.current === shown) return;
+    shownBefore.current = shown;
+    const view = viewRef.current;
+    if (view === null) return;
+    const row = nav.focusWorkout
+      ? view.querySelector<HTMLElement>(`[data-focus="workout-${nav.focusWorkout}"]`)
+      : null;
+    if (row !== null) {
+      // The row may be far down the list: it is scrolled into view.
+      row.focus();
+      return;
+    }
+    // A new view starts at its top, not where the list was scrolled to.
+    view.scrollTop = 0;
+    view.querySelector("h1")?.focus({ preventScroll: true });
+  }, [shown, nav.focusWorkout]);
 
   return (
     <div className={styles.shell}>
-      <TopBar />
+      <TopBar
+        back={
+          open
+            ? { label: "Workouts", onClick: () => dispatch({ type: "closeWorkout" }) }
+            : undefined
+        }
+      />
       <main ref={viewRef} className={styles.view}>
-        {nav.destination === "workouts" ? (
+        {open && ftp !== null ? (
+          <PlannedWorkoutView
+            // Another workout is another view: its sheets do not carry over.
+            key={open.id}
+            workout={open}
+            ftp={ftp}
+            onOpenBuilder={() => go("builder")}
+            onDeleted={() => dispatch({ type: "workoutDeleted" })}
+            onStart={() => dispatch({ type: "startWorkout", id: open.id })}
+          />
+        ) : nav.destination === "workouts" ? (
           <WorkoutsView
             tab={nav.workoutsTab}
             savedWorkout={nav.savedWorkout}
             onShowTab={(tab) => dispatch({ type: "showWorkoutsTab", tab })}
             onGo={go}
+            onOpenWorkout={(id) => dispatch({ type: "openWorkout", id })}
           />
         ) : null}
         {nav.destination === "builder" ? (
-          <BuilderView onSaved={(id) => dispatch({ type: "workoutSaved", id })} />
+          <BuilderView
+            onSaved={(id) => dispatch({ type: "workoutSaved", id })}
+            onOpenWorkout={(id) => dispatch({ type: "openWorkout", id })}
+          />
         ) : null}
         {nav.destination === "ride" ? <RideView /> : null}
         {nav.destination === "profile" ? <ProfileView /> : null}
       </main>
-      <BottomBar current={nav.destination} onGo={go} />
+      {/* A workout's view fills the screen; its own footer holds "Start workout". */}
+      {open ? null : <BottomBar current={nav.destination} onGo={go} />}
     </div>
   );
 }

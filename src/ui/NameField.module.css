@@ -1,0 +1,28 @@
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.label {
+  font: var(--text-field);
+  color: var(--color-text-muted);
+}
+
+.field {
+  height: 52px;
+  padding: 0 14px;
+  border: 1.5px solid var(--color-border-strong);
+  border-radius: var(--radius-button);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+/* The border shows the focus, as on the design; no second outline around it. */
+.field:focus-visible {
+  outline: none;
+  border-color: var(--color-focus);
+}

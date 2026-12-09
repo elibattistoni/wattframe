@@ -5,6 +5,7 @@ import { useWorkouts } from "../../app/WorkoutsContext";
 import {
   DURATION_DEFAULT,
   formatDuration,
+  sameBlocks,
   totalSeconds,
   wattsOf,
   zoneStartWatts,
@@ -12,7 +13,9 @@ import {
 } from "../../domain/workout";
 import { suggestName } from "../../domain/workoutName";
 import { formatRange, zoneRanges, type ZoneId } from "../../domain/zones";
+import { emptyDraft } from "../../storage/draftFile";
 import { PrimaryButton, SmallButton } from "../../ui/Button";
+import { ConfirmSheet } from "../../ui/ConfirmSheet";
 import { Message } from "../../ui/Message";
 import { ZoneBadge } from "../../ui/ZoneBadge";
 import { EditFtpSheet } from "../profile/EditFtpSheet";
@@ -21,6 +24,7 @@ import { BlockActionsSheet } from "./BlockActionsSheet";
 import { BlockSheet } from "./BlockSheet";
 import styles from "./BuilderView.module.css";
 import { ClearSheet } from "./ClearSheet";
+import { SaveChangesSheet } from "./SaveChangesSheet";
 import { SaveWorkoutSheet } from "./SaveWorkoutSheet";
 import { WorkoutGraph } from "./WorkoutGraph";
 
@@ -32,11 +36,14 @@ type Open =
   | { sheet: "edit"; index: number }
   | { sheet: "actions"; index: number }
   | { sheet: "clear" }
-  | { sheet: "save" };
+  | { sheet: "save" }
+  | { sheet: "discard" };
 
 interface BuilderViewProps {
   /** The workout was saved as a planned workout, under this id. */
   onSaved: (id: string) => void;
+  /** Opens a planned workout's view: after its edit is saved or given up. */
+  onOpenWorkout: (id: string) => void;
 }
 
 /**
@@ -44,9 +51,9 @@ interface BuilderViewProps {
  * beside another block, and a tap on a block opens what can be done with it. The workout
  * is kept on the phone after every change, so leaving the Builder or the app loses nothing.
  */
-export function BuilderView({ onSaved }: BuilderViewProps) {
+export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
   const { profile, saveFtp } = useProfile();
-  const { addWorkout } = useWorkouts();
+  const { workouts, saveWorkout } = useWorkouts();
   const {
     draft,
     saveBlocks,
@@ -58,8 +65,11 @@ export function BuilderView({ onSaved }: BuilderViewProps) {
     notEmptied,
     beginSave,
     savedName,
+    replaceDraft,
   } = useDraft();
   const [open, setOpen] = useState<Open | null>(null);
+  /** "Cancel edit" without a sheet could not empty the Builder. */
+  const [cancelFailed, setCancelFailed] = useState(false);
   const viewRef = useRef<HTMLDivElement>(null);
   /** What gets the focus once the sheets are closed, when what had it is gone. */
   const focusNext = useRef<string | null>(null);
@@ -69,6 +79,9 @@ export function BuilderView({ onSaved }: BuilderViewProps) {
   const { ftp } = profile;
   const { blocks } = draft;
   const total = totalSeconds(blocks);
+  // The planned workout these blocks are an edit of, by its name now. If it was deleted
+  // meanwhile, the blocks are a new workout.
+  const original = workouts.find((workout) => workout.id === draft.editing);
 
   // A change can remove the control the focus would return to (the first slot, a block,
   // "Clear", "Undo"). The focus then goes to what took its place, in the same step as the
@@ -111,6 +124,29 @@ export function BuilderView({ onSaved }: BuilderViewProps) {
     if (await putBack()) focusNext.current = `block-${index}`;
   }
 
+  /** Gives up the edit: the Builder empties and the workout's view opens again. */
+  async function cancelEdit() {
+    if (original === undefined) return;
+    await replaceDraft(emptyDraft);
+    onOpenWorkout(original.id);
+  }
+
+  /** "Cancel edit" of an edit that changed nothing: no sheet, so a failure is a message. */
+  function cancelUnchanged() {
+    setCancelFailed(false);
+    cancelEdit().catch(() => setCancelFailed(true));
+  }
+
+  async function saveNew(name: string) {
+    const { id, created } = beginSave(name);
+    await saveWorkout({ id, name, created, blocks, tags: [] });
+    // The workout is in Planned, and the Builder starts again empty. If the empty draft
+    // cannot be written the blocks stay here, and the Builder says so; the workout is
+    // saved all the same.
+    void emptyAfterSave();
+    onSaved(id);
+  }
+
   async function emptyAgain() {
     if (await emptyAfterSave()) focusNext.current = "slot";
   }
@@ -134,20 +170,49 @@ export function BuilderView({ onSaved }: BuilderViewProps) {
             disabled: saving,
           },
         }
-      : {
-          // Not on the design: the Builder could not be emptied after its workout was saved.
-          text: notEmptied ? "Saved, but the Builder could not be emptied" : null,
-          tone: "problem",
-          action: { label: "Try again", onClick: () => void emptyAgain(), disabled: saving },
-        };
+      : // Not on the design: "Cancel edit" could not empty the Builder. Only while the
+        // blocks are still the saved ones: after a change, Cancel edit asks first.
+        cancelFailed && original !== undefined && sameBlocks(original.blocks, blocks)
+        ? {
+            text: "The edit could not be cancelled",
+            tone: "problem",
+            action: { label: "Try again", onClick: cancelUnchanged, disabled: saving },
+          }
+        : {
+            // Not on the design: the Builder could not be emptied after its workout was saved.
+            text: notEmptied ? "Saved, but the Builder could not be emptied" : null,
+            tone: "problem",
+            action: { label: "Try again", onClick: () => void emptyAgain(), disabled: saving },
+          };
 
   return (
     <div ref={viewRef} className={styles.view}>
       <div className={styles.titleRow}>
-        <h1 className={styles.title} tabIndex={-1}>
-          New workout
-        </h1>
-        {blocks.length > 0 ? (
+        {original ? (
+          <div className={styles.titleBlock}>
+            <span className={styles.editing}>Editing</span>
+            <h1 className={styles.title} tabIndex={-1}>
+              {original.name}
+            </h1>
+          </div>
+        ) : (
+          <h1 className={styles.title} tabIndex={-1}>
+            New workout
+          </h1>
+        )}
+        {original ? (
+          <SmallButton
+            onClick={() => {
+              if (saving) return;
+              // An edit that changed nothing has nothing to lose.
+              if (sameBlocks(original.blocks, blocks)) cancelUnchanged();
+              else show({ sheet: "discard" });
+            }}
+            held={saving}
+          >
+            Cancel edit
+          </SmallButton>
+        ) : blocks.length > 0 ? (
           <SmallButton onClick={() => show({ sheet: "clear" })} held={saving}>
             Clear
           </SmallButton>
@@ -220,22 +285,39 @@ export function BuilderView({ onSaved }: BuilderViewProps) {
         ) : null}
       </div>
 
-      {open?.sheet === "save" && ftp !== null ? (
+      {open?.sheet === "save" && ftp !== null && original ? (
+        <SaveChangesSheet
+          original={original.name}
+          onUpdate={async (name) => {
+            await saveWorkout({ ...original, name, blocks });
+            void emptyAfterSave();
+            onOpenWorkout(original.id);
+          }}
+          onSaveNew={saveNew}
+          onClose={() => setOpen(null)}
+        />
+      ) : null}
+
+      {open?.sheet === "discard" && original ? (
+        <ConfirmSheet
+          title="Discard changes?"
+          text={`Your changes to “${original.name}” are lost. The saved workout stays as it is.`}
+          cancelLabel="Keep editing"
+          confirmLabel="Discard"
+          failure="The Builder could not be emptied. Try again."
+          onConfirm={cancelEdit}
+          onClose={() => setOpen(null)}
+        />
+      ) : null}
+
+      {open?.sheet === "save" && ftp !== null && !original ? (
         <SaveWorkoutSheet
           // Blocks that were saved before keep the name they were saved under.
           suggested={savedName ?? suggestName(blocks, ftp)}
           duration={formatDuration(total)}
           blocks={blocks.length}
           ftp={ftp}
-          onSave={async (name) => {
-            const { id, created } = beginSave(name);
-            await addWorkout({ id, name, created, blocks, tags: [] });
-            // The workout is in Planned, and the Builder starts again empty. If the empty
-            // draft cannot be written the blocks stay here, and the Builder says so; the
-            // workout is saved all the same.
-            void emptyAfterSave();
-            onSaved(id);
-          }}
+          onSave={saveNew}
           onClose={() => setOpen(null)}
         />
       ) : null}

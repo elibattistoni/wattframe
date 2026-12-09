@@ -362,8 +362,10 @@ front the phone does not sleep, and riding in the background has to revisit them
 workout. Recorded rides are in `sessions/`, written by the engine (see "Recorded rides"
 above).
 
-`draft.json` holds `{ version, blocks }`: the workout in the Builder. It is written after
-every change, and an emptied Builder is written as an empty list. All the files are read
+`draft.json` holds `{ version, blocks, editing }`: the workout in the Builder and, while it
+edits a planned workout, that workout's id. `editing` was added without raising the version:
+a file without it is a new workout, and an id the app cannot use is dropped, not the blocks.
+It is written after every change, and an emptied Builder is written as an empty list. All the files are read
 before the app is shown (`src/app/Startup.tsx`), so no view has a loading state.
 
 **Planned workouts** (`src/storage/workoutFiles.ts`):
@@ -382,6 +384,13 @@ before the app is shown (`src/app/Startup.tsx`), so no view has a loading state.
   written, the file is on the phone but not listed, so the list is still what the screen
   shows; the Save sheet says so and tries again with the same id, which writes both files
   again and lists the workout once.
+- **Updating** a workout ("Update the original" after an edit, Rename) is a save with its
+  id: only its file is replaced. The index already lists it where it was, so it is not
+  written: a failed write of it would report a failure for a workout that is saved. The
+  workout keeps its place, its `created` and its id.
+- **Deleting** writes the index without the id first, then removes the file. If the index
+  cannot be written, nothing changed and the delete fails. If the file cannot be removed,
+  the workout is deleted all the same: a file the index does not list is never read.
 - **After a failed write** the list on the phone is not known: a write can fail after the
   new index was already in place (the rename worked, the check after it did not). The next
   write first reads the list again (`WorkoutsContext.tsx`), so it never writes an index
@@ -394,11 +403,12 @@ before the app is shown (`src/app/Startup.tsx`), so no view has a loading state.
   Builder could not be emptied, writes that workout again instead of a copy, and the Save
   sheet starts from the name it was saved under. `created` is the time of the first save,
   not of opening the sheet. A write that changes the blocks (emptying after the save,
-  Clear, any edit) forgets it, so the same blocks built again later are a new workout. A
+  Clear, any edit) forgets it, and so do Edit, Duplicate and Cancel edit even when they put
+  in the same blocks, so the same blocks built again later are a new workout. A
   restart forgets it too.
 - **Reading** leaves out a workout whose file is missing or cannot be used (the store keeps
-  an unusable file aside); the others are still there, and the next save drops its id from
-  the index. If the storage cannot be read at all, the app does not open as if there were
+  an unusable file aside); the others are still there, and the next write of the index (saving
+  a new workout, or a delete) drops its id from it; an update writes only its own file. If the storage cannot be read at all, the app does not open as if there were
   no workouts (see below).
 - **One file per workout**, so a damaged file costs one workout, not the list. The files
   sit beside the others, not in a `workouts/` folder: the file store renames files within
@@ -413,7 +423,9 @@ the limit nor the avatar's initial can cut one in half. For the same reason the 
 has no `maxLength` of its own.
 
 - `src/storage/fileStore.ts` is the only code that touches the file system. Everything else
-  uses its two functions, `read` and `write`. They are built on four file operations
+  uses its three functions, `read`, `write` and `remove`. `remove` takes away the file and
+  any temporary copy of it, the copy first (left alone, it would become the file at the next
+  read); a file that is not there is not an error. They are built on four file operations
   (`Disk`: read, write, rename, remove), which are the plugin on the phone and a fake in
   tests, so the tests run the real logic and make each step fail in turn.
 - Each file carries a schema version. The code that owns a file gives the store a check
@@ -476,7 +488,9 @@ Rejected:
 There is no router. `src/app/navigation.ts` holds the state (which of the four destinations
 is shown, and which Workouts tab) in a reducer, and the rule for Android's system back:
 
-- From the Builder, Ride and Profile, back goes to the Workouts list.
+- From a planned workout's view, back goes to the Workouts list, as its "‹ Workouts" does.
+- From the Builder, Ride and Profile, back goes to the Workouts list. From the Builder while
+  it edits a planned workout too: the edit stays in the Builder.
 - From the Workouts list, back leaves the app. The app goes to the background and keeps its
   state, as Android 12 and later do by default.
 - Back follows these rules, not a history of visited views, and it never deletes or discards
@@ -489,6 +503,14 @@ registration, and a press asks each registration at most once, also when a handl
 removes handlers while it runs. In a browser the Escape key stands in for system back, which
 is also how the browser tests exercise it. With the keyboard open, Android closes the
 keyboard first and the app is not told.
+
+**A planned workout's view** is not a destination: it is the Workouts destination with
+`openWorkout` set to the workout's id. Its actions are `openWorkout` (from a row, and after
+"Update the original" or "Cancel edit" in the Builder), `closeWorkout` ("‹ Workouts" and back:
+the list, with `focusWorkout` set so the row the view was opened from gets the focus again,
+through its `data-focus` mark), `workoutDeleted` (the list, with no row to return to) and
+`startWorkout` (the Ride destination, with the workout's id as `rideWorkout`). Going to
+another destination closes the view. A view whose workout no longer exists shows the list.
 
 When the destination changes, the shell moves the focus to the title of the new view (an
 `h1` that only screen readers see, `src/ui/ViewTitle.tsx`), because the control that had the
@@ -573,6 +595,25 @@ lives above the views so it is still there after a change of tab.
   again"; the workout is saved all the same. Any change written after that ends the offer,
   so trying again never empties newer blocks; a write that leaves the same blocks is not a
   change.
+- **Editing a planned workout.** Edit, in the workout's view, puts its blocks in the draft
+  with `editing` set to its id. The Builder then shows "Editing" and the workout's name (read
+  from the list, so a rename shows) and "Cancel edit" in place of "Clear". "Save workout"
+  opens "Save changes" (`SaveChangesSheet.tsx`): "Update the original" (the default) saves
+  the blocks under the workout's id and opens its view; "Save as a new workout" saves a new
+  workout, like Save workout, and opens the list. Both empty the Builder after. "Cancel
+  edit" empties the Builder and opens the workout's view; it asks "Discard changes?" only if
+  the blocks differ from the saved ones, and when it has no sheet to fail in, a failed
+  write shows "The edit could not be cancelled · Try again" in the Builder. If the workout
+  is deleted while it is edited, "Editing" goes away and the blocks save as a new workout.
+- **Edit and Duplicate replace the Builder's blocks.** They ask "Replace your blocks?"
+  unless the Builder is empty or a planned workout holds the same blocks (saved already, or
+  an edit that changed nothing); a save that was only tried does not count, and after a failed write,
+  until the list is read from the phone again, a listed copy proves nothing
+  (`confirmed` in `WorkoutsContext.tsx`). While the
+  Builder is being written they wait (`aria-disabled`), so they judge the blocks it is left
+  with. Without a question, the actions sheet stays, locked, until the Builder is written,
+  and says so if that fails. Duplicate puts the blocks in without `editing`, so they save as
+  a new workout.
 - **A message that comes with the view** (the Builder opened with "Saved, but the Builder
   could not be emptied", Planned with "Saved") shows a frame after its status line
   (`Message.tsx`): a screen reader announces a status line that changes, not one that
@@ -592,8 +633,9 @@ holds them above the views, written first and shown after, like the profile and 
 - **A row** (`WorkoutRow.tsx`) shows the workout's shape, its name, its category with a dot
   in the category's colour, its duration in whole minutes and "Created 5 Dec" (with the
   year when it is not the current one). The row takes plain values and knows nothing about
-  planned workouts, so the Completed list can use it for rides. Rows cannot be opened yet:
-  the Planned workout view comes in slice 6.
+  planned workouts, so the Completed list can use it for rides. Two optional props make it
+  a button: `onOpen` (the row opens something) and `focusId` (a `data-focus` mark, so the
+  focus can come back to the row).
 - **The shape** is a small picture (56 × 30): neighbouring blocks in one zone make one
   part, each part as wide as its share of the time and as tall as its zone is hard (8 px for
   Z1 to 29 px for Z6). However many blocks there are, the parts stay inside the box.
@@ -610,6 +652,27 @@ holds them above the views, written first and shown after, like the profile and 
   spread over four or five zones), the zone with the most time decides, the higher one of
   two equal: the design's rule does not cover that case.
 - Without an FTP the Planned tab still shows the welcome, also when workouts are saved.
+
+## Planned workout view
+
+`src/features/workouts/PlannedWorkoutView.tsx`. A row of the Planned list opens it. It fills
+the screen: the top bar shows "‹ Workouts" and there is no bottom bar.
+
+- **What it shows:** the name with "⋯", the category, the duration and the FTP its watts
+  are at (the Profile FTP until workouts have their own, slice 9), "Created 5 Dec", the
+  graph, the time in each zone, and the blocks. "Start workout" stays at the bottom while
+  the view scrolls under it.
+- **The graph** (`ProfileGraph.tsx`, geometry in `profileGeometry.ts`) is the Builder's
+  drawing and power scale without its buttons, across the width. Its time axis is the
+  workout's own length, with a mark every 5, 10, 15, 20, 30, 60 or 120 minutes: the
+  smallest step that gives at most seven marks.
+- **Time in zones** (`src/domain/timeInZones.ts`): the zones that have time, hardest first,
+  with whole percents that add up to 100 (the largest remainders get the points left).
+- **A block row** says the zone ("Z3 Tempo") on the left and "10:00 · 170 W" on the right.
+- **"⋯"** opens the Workout actions: Edit and Duplicate (see Builder), Rename (the Rename
+  sheet, a save with the same id) and Delete (asks first, then the list).
+- **What it does not say yet:** the design's lines about completed rides of a workout
+  ("Done 2×", "Completed rides of it are kept") wait for recorded rides (R0.2).
 
 ## Sheets
 
@@ -728,5 +791,6 @@ Measured with `npm run size` after `npm run build`.
 | 2026-12-08 | Slice 3: first launch, name      | 259.6 kB (82.7 kB) | 15.5 kB (3.7 kB) | 170.5 kB |
 | 2026-12-08 | Slice 4: Builder, zone blocks    | 279.2 kB (88.9 kB) | 26.1 kB (5.3 kB) | 170.5 kB |
 | 2026-12-08 | Slice 5: save, Planned list      | 288.0 kB (91.9 kB) | 29.5 kB (5.8 kB) | 170.5 kB |
+| 2026-12-09 | Slice 6: workout view, edit      | 302.9 kB (96.1 kB) | 35.4 kB (6.7 kB) | 170.5 kB |
 
 The baseline is React itself plus the four font files. The debug APK is 9.1 MB.
