@@ -212,6 +212,12 @@ function Shell() {
             justSaved={nav.rideJustSaved}
             onGone={() => dispatch({ type: "rideDeleted" })}
             onDeleted={() => dispatch({ type: "rideDeleted" })}
+            onRideAgain={(workout) => {
+              chooseMode("plan");
+              dispatch({ type: "rideAgain", workout });
+            }}
+            onOpenWorkout={(id) => dispatch({ type: "openWorkout", id })}
+            onOpenBuilder={() => go("builder")}
           />
         ) : nav.destination === "workouts" ? (
           <WorkoutsView
@@ -249,6 +255,7 @@ function Shell() {
             onSaved={(id) => dispatch({ type: "rideSaved", id, how: "ended" })}
             plan={{
               workoutId: nav.rideWorkout,
+              rideAgain: nav.rideAgain,
               onPick: () => dispatch({ type: "pickWorkout" }),
               onChoose: (id) => dispatch({ type: "workoutPicked", id }),
               onBuild: () => go("builder"),

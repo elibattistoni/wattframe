@@ -1,5 +1,4 @@
 import { useId, useState } from "react";
-import { useDraft } from "../../app/DraftContext";
 import { useWorkouts } from "../../app/WorkoutsContext";
 import { categoryOfWorkout } from "../../domain/category";
 import { formatDay, formatMinutes } from "../../domain/dates";
@@ -9,7 +8,6 @@ import {
   isIntervals,
   isRamp,
   rampName,
-  samePlan,
   totalSeconds,
   wattsOf,
   withFtp,
@@ -25,6 +23,7 @@ import { ConfirmSheet } from "../../ui/ConfirmSheet";
 import { MoreIcon, PlayIcon } from "../../ui/icons";
 import { RampIcon } from "../../ui/RampIcon";
 import { ZoneBadge, ZoneName } from "../../ui/ZoneBadge";
+import { ReplaceBlocksSheet, useLoadIntoBuilder } from "./loadIntoBuilder";
 import { ProfileGraph } from "./ProfileGraph";
 import { RenameSheet } from "./RenameSheet";
 import { WorkoutActionsSheet } from "./WorkoutActionsSheet";
@@ -48,11 +47,6 @@ type Open =
   /** Edit or Duplicate, waiting for "Replace your blocks?". */
   | { sheet: "replace"; next: Draft };
 
-/** "The 4 blocks", "The block": what "Replace your blocks?" would lose. */
-function replacedBlocks(count: number): string {
-  return count === 1 ? "The block" : `The ${count} blocks`;
-}
-
 /**
  * One planned workout: its graph, its time in each zone and its blocks, with "Start workout"
  * at the bottom and Edit, Rename, Duplicate and Delete behind "⋯". It fills the screen;
@@ -66,50 +60,20 @@ export function PlannedWorkoutView({
   onStart,
 }: PlannedWorkoutViewProps) {
   const id = useId();
-  const { workouts, saveWorkout, deleteWorkout, confirmed } = useWorkouts();
-  const { draft, replaceDraft, saving } = useDraft();
+  const { saveWorkout, deleteWorkout } = useWorkouts();
+  const builder = useLoadIntoBuilder(onOpenBuilder);
   const [open, setOpen] = useState<Open | null>(null);
-  /** Edit or Duplicate is writing the Builder, from the actions sheet. */
-  const [loading, setLoading] = useState(false);
-  const [loadFailed, setLoadFailed] = useState(false);
   const close = () => {
     setOpen(null);
-    setLoadFailed(false);
+    builder.clearFailed();
   };
 
   const { blocks } = workout;
   const category = ZONES.find((zone) => zone.id === categoryOfWorkout(blocks, ftp));
   const zones = timeInZones(blocks, ftp);
 
-  // The Builder's blocks would be lost unless a planned workout holds the same ones at the
-  // same FTP: saved already (also when the Builder could not be emptied after), or an edit
-  // that changed nothing. A save that was only tried does not count, and while a failed
-  // write leaves the list unconfirmed, a workout listed may be gone: then any blocks count
-  // as at risk.
-  const loses =
-    draft.blocks.length > 0 && !(confirmed && workouts.some((each) => samePlan(each, draft)));
-
-  async function load(next: Draft) {
-    await replaceDraft(next);
-    onOpenBuilder();
-  }
-
-  function startLoading(next: Draft) {
-    // While the Builder is being written (an Undo, say), what it holds is about to change:
-    // whether blocks would be lost is known only after.
-    if (saving || loading) return;
-    if (loses) {
-      setOpen({ sheet: "replace", next });
-      return;
-    }
-    // Nothing to lose: the actions sheet stays, locked, until the Builder is written. A
-    // failed write leaves the Builder as it was, and the sheet says so.
-    setLoading(true);
-    setLoadFailed(false);
-    load(next)
-      .catch(() => setLoadFailed(true))
-      .finally(() => setLoading(false));
-  }
+  const startLoading = (next: Draft) =>
+    builder.start(next, (asked) => setOpen({ sheet: "replace", next: asked }));
 
   return (
     <article className={styles.view} aria-labelledby={`${id}-name`}>
@@ -235,9 +199,9 @@ export function PlannedWorkoutView({
           onDuplicate={() => startLoading(withFtp({ blocks }, workout.ftp))}
           onDelete={() => setOpen({ sheet: "delete" })}
           onClose={close}
-          busy={loading}
-          held={saving || loading}
-          failed={loadFailed}
+          busy={builder.loading}
+          held={builder.held}
+          failed={builder.failed}
         />
       ) : null}
       {open?.sheet === "rename" ? (
@@ -263,14 +227,11 @@ export function PlannedWorkoutView({
         />
       ) : null}
       {open?.sheet === "replace" ? (
-        <ConfirmSheet
-          title="Replace your blocks?"
+        <ReplaceBlocksSheet
           subtitle={`${open.next.editing === undefined ? "Duplicating" : "Editing"} “${workout.name}”`}
-          text={`${replacedBlocks(draft.blocks.length)} in the Builder ${draft.blocks.length === 1 ? "is" : "are"} replaced by this workout's. This can't be undone.`}
-          cancelLabel="Cancel"
-          confirmLabel="Replace"
-          failure="The Builder could not be changed. Try again."
-          onConfirm={() => load(open.next)}
+          whose="this workout's"
+          blocksInBuilder={builder.blocksInBuilder}
+          onConfirm={() => builder.load(open.next)}
           onClose={close}
         />
       ) : null}

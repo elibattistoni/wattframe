@@ -1,22 +1,34 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { LAST_RESORT_FTP, useCompletedRides } from "../../app/CompletedRidesContext";
 import { useProfile } from "../../app/ProfileContext";
+import { useWorkouts } from "../../app/WorkoutsContext";
 import type { SavedHow } from "../../app/navigation";
 import { formatRideDay, formatTimeOfDay } from "../../domain/dates";
-import { infoWithName, rideDetail, type RideDetail, type Segment } from "../../domain/rideDetail";
+import {
+  infoWithName,
+  rideBlocks,
+  rideDetail,
+  type BlockRow,
+  type RideDetail,
+  type Segment,
+} from "../../domain/rideDetail";
 import { rideName } from "../../domain/rideSummary";
 import { formatDuration } from "../../domain/workout";
 import { ZONES } from "../../domain/zones";
 import type { RecordedRide } from "../../platform/engine";
-import { SecondaryButton } from "../../ui/Button";
+import type { Draft } from "../../storage/draftFile";
+import { PrimaryButton, SecondaryButton } from "../../ui/Button";
 import { ConfirmSheet } from "../../ui/ConfirmSheet";
 import { EmptyState } from "../../ui/EmptyState";
-import { EmptyRideArt, MoreIcon } from "../../ui/icons";
+import { EmptyRideArt, MoreIcon, PlayIcon } from "../../ui/icons";
 import { Message } from "../../ui/Message";
 import { ZoneBadge } from "../../ui/ZoneBadge";
+import { plannedBlocks, plannedWorkoutId, type RideWorkout } from "../ride/planStart";
+import { ReplaceBlocksSheet, useLoadIntoBuilder } from "./loadIntoBuilder";
 import { RenameSheet } from "./RenameSheet";
-import { RideActionsSheet } from "./RideActionsSheet";
+import { RideActionsSheet, type RideWorkoutAction } from "./RideActionsSheet";
 import { RideCharts } from "./RideCharts";
+import { workoutOfRide } from "./rideWorkout";
 import styles from "./CompletedWorkoutView.module.css";
 
 interface CompletedWorkoutViewProps {
@@ -31,12 +43,21 @@ interface CompletedWorkoutViewProps {
   onGone: () => void;
   /** After Delete ride: the Completed list shows. */
   onDeleted: () => void;
+  /** "Ride again": the Ride ready view in plan mode, with this workout. */
+  onRideAgain: (workout: RideWorkout) => void;
+  /** "Open planned workout": the planned workout the ride came from, by id. */
+  onOpenWorkout: (id: string) => void;
+  /** After "Save as planned workout" has put the ride's blocks in the Builder. */
+  onOpenBuilder: () => void;
 }
 
 type Loaded =
   { status: "loading" } | { status: "failed" } | { status: "ready"; ride: RecordedRide };
 
-type Open = "actions" | "rename" | "delete";
+type Open =
+  | { sheet: "actions" | "rename" | "delete" }
+  /** "Save as planned workout", waiting for "Replace your blocks?". */
+  | { sheet: "replace"; next: Draft };
 
 /** What a lost file of a recording held, as the rider knows it. */
 const LOST: Record<string, string> = {
@@ -65,10 +86,11 @@ export function damageNote(
 }
 
 /**
- * One completed ride in free mode (Workouts board 10): its name, summary, charts, segments
- * and time in zones, with Rename and Delete ride behind "⋯". It fills the screen; the top
- * bar's "‹ Workouts" and system back return to the Completed list. "Ride again" and "Save as
- * planned workout" come in R0.2 slice 14.
+ * One completed ride (Workouts boards 9, 10 and 14): its name, summary, charts, then Blocks
+ * for a planned ride (every block it reached against its target) or Segments for a free
+ * ride, and time in zones. "Ride again" is the footer's button; "Open planned workout" or
+ * "Save as planned workout", Rename and Delete ride are behind "⋯". It fills the screen; the
+ * top bar's "‹ Workouts" and system back return to the Completed list.
  *
  * It reads the ride whole when it opens; an answer that arrives after it closed is dropped.
  */
@@ -77,10 +99,15 @@ export function CompletedWorkoutView({
   justSaved,
   onGone,
   onDeleted,
+  onRideAgain,
+  onOpenWorkout,
+  onOpenBuilder,
 }: CompletedWorkoutViewProps) {
   const headingId = useId();
   const { readRide, renameRide, deleteRide } = useCompletedRides();
   const { profile } = useProfile();
+  const { workouts } = useWorkouts();
+  const builder = useLoadIntoBuilder(onOpenBuilder);
   const fallbackFtp = profile.ftp ?? LAST_RESORT_FTP;
   const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
@@ -127,6 +154,23 @@ export function CompletedWorkoutView({
       return null;
     }
   }, [ride, fallbackFtp]);
+  // A planned ride's Blocks, at the FTP its zones are worked out at.
+  const blocks = useMemo(
+    () =>
+      ride && detail && ride.mode === "plan"
+        ? rideBlocks(ride, plannedBlocks(ride.info), detail.ftp)
+        : null,
+    [ride, detail],
+  );
+  // What "Ride again" rides and "Save as planned workout" opens: null when nothing was ridden.
+  const again = useMemo(() => {
+    if (!ride) return null;
+    try {
+      return workoutOfRide(ride, fallbackFtp);
+    } catch {
+      return null;
+    }
+  }, [ride, fallbackFtp]);
 
   if (loaded.status === "loading") return null;
   if (loaded.status === "failed" || !ride || !detail) {
@@ -153,10 +197,51 @@ export function CompletedWorkoutView({
   const day = formatRideDay(ride.startedWallMs);
   const category = ZONES.find((zone) => zone.id === detail.category);
   const note = damageNote(ride);
-  const close = () => setOpen(null);
+  const close = () => {
+    setOpen(null);
+    builder.clearFailed();
+  };
+
+  // The planned workout the ride came from, while it is still there.
+  const originId = ride.mode === "plan" ? plannedWorkoutId(ride.info) : null;
+  const origin = originId === null ? undefined : workouts.find((each) => each.id === originId);
+  const saveAsPlanned = (workout: RideWorkout) => {
+    // A new workout, named after the ride. It keeps a planned workout's own FTP; a free
+    // ride's blocks follow the Profile FTP (Elisa, 2026-12-09).
+    const next: Draft = { blocks: workout.blocks, name: workout.name };
+    if (workout.ftp !== undefined) next.ftp = workout.ftp;
+    builder.start(next, (asked) => setOpen({ sheet: "replace", next: asked }));
+  };
+  const workoutAction: RideWorkoutAction | null = origin
+    ? { kind: "open", onClick: () => onOpenWorkout(origin.id) }
+    : again
+      ? {
+          kind: "save",
+          // A planned ride whose workout is gone, one that never had one (Ride again of a
+          // free ride), or a free ride.
+          from: originId !== null ? "deleted" : ride.mode,
+          onClick: () => saveAsPlanned(again),
+        }
+      : null;
+  const message = (
+    <Message
+      text={
+        justSaved === "ended"
+          ? "Workout complete"
+          : justSaved === "interrupted"
+            ? "Ride saved"
+            : null
+      }
+      detail={justSaved === "interrupted" ? "in Completed" : "saved in Completed"}
+      placement={again ? "bar" : "view"}
+    />
+  );
 
   return (
-    <article className={styles.view} aria-labelledby={`${headingId}-name`}>
+    <article
+      className={again ? `${styles.view} ${styles.withFooter}` : styles.view}
+      aria-labelledby={`${headingId}-name`}
+    >
       <div className={styles.titleRow}>
         <h1 id={`${headingId}-name`} ref={titleRef} className={styles.title} tabIndex={-1}>
           {name}
@@ -166,7 +251,7 @@ export function CompletedWorkoutView({
           className={styles.more}
           aria-label="More actions for this ride"
           aria-haspopup="dialog"
-          onClick={() => setOpen("actions")}
+          onClick={() => setOpen({ sheet: "actions" })}
         >
           <span className={styles.moreBox}>
             <MoreIcon size={18} />
@@ -202,9 +287,20 @@ export function CompletedWorkoutView({
           cadence={detail.cadence}
           idPrefix={headingId}
         />
-        {detail.segments.length > 0 ? (
-          <Segments
-            segments={detail.segments}
+        {blocks !== null ? (
+          blocks.length > 0 ? (
+            <RideTable
+              kind="blocks"
+              rows={blocks}
+              heartRate={detail.heartRate !== null}
+              cadence={detail.cadence !== null}
+              headingId={`${headingId}-blocks`}
+            />
+          ) : null
+        ) : detail.segments.length > 0 ? (
+          <RideTable
+            kind="segments"
+            rows={detail.segments}
             heartRate={detail.heartRate !== null}
             cadence={detail.cadence !== null}
             headingId={`${headingId}-segments`}
@@ -235,27 +331,45 @@ export function CompletedWorkoutView({
         ) : null}
       </div>
 
-      <Message
-        text={
-          justSaved === "ended"
-            ? "Workout complete"
-            : justSaved === "interrupted"
-              ? "Ride saved"
-              : null
-        }
-        detail={justSaved === "interrupted" ? "in Completed" : "saved in Completed"}
-      />
+      {again ? (
+        <>
+          {/* Board 14: the message floats above the footer over the view, and takes its own
+              place at the end so that it never covers the last section. */}
+          <div className={styles.footerMessage}>{message}</div>
+          <div className={styles.footer}>
+            <PrimaryButton onClick={() => onRideAgain(again)}>
+              <PlayIcon size={18} />
+              Ride again
+            </PrimaryButton>
+          </div>
+        </>
+      ) : (
+        message
+      )}
 
-      {open === "actions" ? (
+      {open?.sheet === "actions" ? (
         <RideActionsSheet
           name={name}
           subtitle={`Completed · ${day}`}
-          onRename={() => setOpen("rename")}
-          onDelete={() => setOpen("delete")}
+          workoutAction={workoutAction}
+          onRename={() => setOpen({ sheet: "rename" })}
+          onDelete={() => setOpen({ sheet: "delete" })}
+          onClose={close}
+          busy={builder.loading}
+          held={builder.held}
+          failed={builder.failed}
+        />
+      ) : null}
+      {open?.sheet === "replace" ? (
+        <ReplaceBlocksSheet
+          subtitle={`Saving “${name}” as a planned workout`}
+          whose="this ride's"
+          blocksInBuilder={builder.blocksInBuilder}
+          onConfirm={() => builder.load(open.next)}
           onClose={close}
         />
       ) : null}
-      {open === "rename" ? (
+      {open?.sheet === "rename" ? (
         <RenameSheet
           current={name}
           subtitle={`Completed · ${day}`}
@@ -271,7 +385,7 @@ export function CompletedWorkoutView({
           onClose={close}
         />
       ) : null}
-      {open === "delete" ? (
+      {open?.sheet === "delete" ? (
         <ConfirmSheet
           title="Delete this ride?"
           text={`“${name}” from ${day} is removed from Completed. This can't be undone.`}
@@ -336,7 +450,7 @@ function targetText({ kind, target }: Segment): string {
   return target.from === target.to ? `target ${target.from}` : `target ${target.from}–${target.to}`;
 }
 
-/** The board's line under the table, naming only the columns shown. */
+/** The board's line under the Segments table, naming only the columns shown. */
 export function segmentsHint(heartRate: boolean, cadence: boolean): string {
   const others = [heartRate ? "heart rate in bpm" : null, cadence ? "cadence in rpm" : null].filter(
     (part): part is string => part !== null,
@@ -350,26 +464,46 @@ export function segmentsHint(heartRate: boolean, cadence: boolean): string {
   return `Each zone you rode in, in order: average power against the target you chose${tail}.`;
 }
 
-interface SegmentsProps {
-  segments: Segment[];
+/** The board's line under the Blocks table (board 9), naming only the columns shown. */
+export function blocksHint(heartRate: boolean, cadence: boolean): string {
+  const parts = [
+    "Average power against the target",
+    heartRate ? "heart rate in bpm" : null,
+    cadence ? "cadence in rpm" : null,
+  ].filter((part): part is string => part !== null);
+  const last = parts.pop() ?? "";
+  const listed = parts.length === 0 ? last : `${parts.join(", ")} and ${last}`;
+  return `${listed}, for each block of the workout.`;
+}
+
+/** "1 of 3 · 12:00" for a part of intervals, "10:00" otherwise. */
+function rowFacts(row: Segment | BlockRow): string {
+  const time = formatDuration(row.seconds);
+  return "round" in row && row.round ? `${row.round.number} of ${row.round.of} · ${time}` : time;
+}
+
+interface RideTableProps {
+  /** Segments of a free ride (board 10), or Blocks of a planned one (board 9). */
+  kind: "segments" | "blocks";
+  rows: readonly (Segment | BlockRow)[];
   /** Whether heart rate and cadence were recorded: a column only for what was. */
   heartRate: boolean;
   cadence: boolean;
   headingId: string;
 }
 
-function Segments({ segments, heartRate, cadence, headingId }: SegmentsProps) {
+function RideTable({ kind, rows, heartRate, cadence, headingId }: RideTableProps) {
   const columns = 1 + (heartRate ? 1 : 0) + (cadence ? 1 : 0);
   const missing = (value: number | null) => (value === null ? "—" : value);
   return (
     <section aria-labelledby={headingId}>
       <h2 id={headingId} className={styles.heading}>
-        Segments
+        {kind === "blocks" ? "Blocks" : "Segments"}
       </h2>
       <div role="table" aria-labelledby={headingId} className={styles.table} data-columns={columns}>
         <div role="row" className={`${styles.row} ${styles.headRow}`}>
           <span role="columnheader" className={styles.segmentHead}>
-            Segment
+            {kind === "blocks" ? "Block" : "Segment"}
           </span>
           <span role="columnheader" className={styles.number}>
             Avg power
@@ -385,45 +519,47 @@ function Segments({ segments, heartRate, cadence, headingId }: SegmentsProps) {
             </span>
           ) : null}
         </div>
-        {segments.map((segment, index) => (
-          // Segments have no identity of their own: the place in the ride tells them apart.
+        {rows.map((row, index) => (
+          // Rows have no identity of their own: the place in the ride tells them apart.
           <div role="row" key={index} className={styles.row}>
-            {/* One header cell for the badge and the name, under the "Segment" header. */}
+            {/* One header cell for the badge and the name, under the first column's header. */}
             <span role="rowheader" className={styles.segment}>
               <span className={styles.segmentMark}>
-                {segment.kind === "ramp" ? (
-                  <span aria-label={segment.rising ? "Ramp up" : "Ramp down"} role="img">
-                    <SegmentRampIcon rising={segment.rising} />
+                {row.kind === "ramp" ? (
+                  <span aria-label={row.rising ? "Ramp up" : "Ramp down"} role="img">
+                    <SegmentRampIcon rising={row.rising} />
                   </span>
                 ) : (
-                  <ZoneBadge zone={segment.zone} />
+                  <ZoneBadge zone={row.zone} />
                 )}
               </span>
               <span className={styles.segmentName}>
-                <span className={styles.segmentTitle}>{segment.name}</span>
-                <span className={styles.small}>{formatDuration(segment.seconds)}</span>
+                <span className={styles.segmentTitle}>{row.name}</span>
+                <span className={styles.small}>{rowFacts(row)}</span>
               </span>
             </span>
             <span role="cell" className={styles.number}>
               <strong className={styles.segmentPower}>
-                {segment.averagePower === null ? "—" : `${segment.averagePower} W`}
+                {row.averagePower === null ? "—" : `${row.averagePower} W`}
               </strong>
-              <span className={styles.small}>{targetText(segment)}</span>
+              <span className={styles.small}>{targetText(row)}</span>
             </span>
             {heartRate ? (
               <span role="cell" className={`${styles.number} ${styles.quiet}`}>
-                {missing(segment.averageHeartRate)}
+                {missing(row.averageHeartRate)}
               </span>
             ) : null}
             {cadence ? (
               <span role="cell" className={`${styles.number} ${styles.quiet}`}>
-                {missing(segment.averageCadence)}
+                {missing(row.averageCadence)}
               </span>
             ) : null}
           </div>
         ))}
       </div>
-      <p className={styles.hint}>{segmentsHint(heartRate, cadence)}</p>
+      <p className={styles.hint}>
+        {kind === "blocks" ? blocksHint(heartRate, cadence) : segmentsHint(heartRate, cadence)}
+      </p>
     </section>
   );
 }

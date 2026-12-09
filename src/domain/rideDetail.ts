@@ -281,6 +281,181 @@ export function rideSegments(ride: Pick<RecordedRide, "rows" | "steps">, ftp: nu
 }
 
 /**
+ * One row of "Blocks", the table of a planned ride (board 9 of "Workouts v1"): a step of the
+ * workout as the engine rode it. A steady block or a ramp is one row; intervals are a work
+ * and a recovery for each round ("Work 1 of 3", "Recovery 1 of 3").
+ */
+export interface BlockRow extends Segment {
+  /** For intervals: the round the row is part of, of how many. */
+  round: { number: number; of: number } | null;
+}
+
+/**
+ * The block a planned step comes from: the interface labels a step with its block's index in
+ * whole digits (as `planRows` reads it). Any other label is a block of its own, with a key
+ * no block index can have.
+ */
+function blockOfStep(step: RecordedStep): number {
+  return /^\d{1,9}$/.test(step.label) ? Number(step.label) : -1 - step.index;
+}
+
+/**
+ * The rows of "Blocks" for a planned ride: every step it reached, in order, with the time
+ * ridden in it and its averages. The time is the step's own on the workout clock, cut where
+ * the ride ended: a row on the line between two steps belongs to one of them, and counting
+ * rows would give a block of 10:00 as 9:59. The averages are of the rows the engine wrote
+ * for the step. The target is the step's, as planned (a ramp's start and end). Steps the
+ * ride never reached (it was ended before them) are left out: their numbers would all be
+ * missing. [blocks] are the workout kept with the ride, when it was: they name a ramp;
+ * without them a ramp is "Ramp".
+ */
+export function rideBlocks(
+  ride: Pick<RecordedRide, "rows" | "steps" | "end">,
+  blocks: readonly { type: string }[] | null,
+  ftp: number,
+): BlockRow[] {
+  const { rows } = ride;
+  const ordered = [...ride.steps].sort((a, b) => a.index - b.index);
+  const perBlock = new Map<number, number>();
+  for (const step of ordered) {
+    const block = blockOfStep(step);
+    perBlock.set(block, (perBlock.get(block) ?? 0) + 1);
+  }
+
+  // What was ridden in each step: time on the workout clock, and the values recorded.
+  const ridden = new Map<number, { ms: number; power: number[]; hr: number[]; cad: number[] }>();
+  let previousMs = 0;
+  for (const index of riddenRows(rows)) {
+    const workoutMs = value(rows.workoutMs[index]) ?? previousMs;
+    const stepIndex = value(rows.stepIndex[index]) ?? -1;
+    const into = ridden.get(stepIndex) ?? { ms: 0, power: [], hr: [], cad: [] };
+    into.ms += Math.max(0, workoutMs - previousMs);
+    previousMs = Math.max(previousMs, workoutMs);
+    const power = value(rows.powerW[index]);
+    const heartRate = value(rows.heartRateBpm[index]);
+    const cadence = value(rows.cadenceRpm[index]);
+    if (power !== null) into.power.push(power);
+    if (heartRate !== null) into.hr.push(heartRate);
+    if (cadence !== null) into.cad.push(cadence);
+    ridden.set(stepIndex, into);
+  }
+
+  // Where the ride stopped on the workout clock: its recorded end, or its last row when
+  // the end is missing or damaged.
+  const endMs = recordedEndMs(ride) ?? previousMs;
+  const seen = new Map<number, number>();
+  const out: BlockRow[] = [];
+  for (const step of ordered) {
+    const block = blockOfStep(step);
+    const place = seen.get(block) ?? 0;
+    seen.set(block, place + 1);
+    const done = ridden.get(step.index) ?? { ms: 0, power: [], hr: [], cad: [] };
+    // A plan's steps all have their length; the clock's end is where the ride stopped.
+    const ms =
+      step.durationMs > 0 ? Math.min(step.durationMs, Math.max(0, endMs - step.startMs)) : done.ms;
+    if (ms <= 0) continue;
+    const intervals = (perBlock.get(block) ?? 1) > 1;
+    const kept = blocks?.[block]?.type;
+    const keptRamp = kept === "warm-up" || kept === "cool-down";
+    const ramp = !intervals && (keptRamp || step.startW !== step.endW);
+    const zone = zoneOfWatts(ramp ? step.endW : step.startW, ftp);
+    const round = intervals
+      ? { number: Math.floor(place / 2) + 1, of: Math.ceil((perBlock.get(block) ?? 2) / 2) }
+      : null;
+    const name = intervals
+      ? place % 2 === 0
+        ? "Work"
+        : "Recovery"
+      : ramp
+        ? keptRamp
+          ? rampName(kept)
+          : "Ramp"
+        : zone.name;
+    const round1 = (item: number | null) => (item === null ? null : Math.round(item));
+    out.push({
+      kind: ramp ? "ramp" : "steady",
+      zone,
+      name,
+      seconds: Math.round(ms / 1000),
+      target: { from: step.startW, to: step.endW },
+      rising: step.endW >= step.startW,
+      averagePower: round1(average(done.power)),
+      averageHeartRate: round1(average(done.hr)),
+      averageCadence: round1(average(done.cad)),
+      round,
+    });
+  }
+  return out;
+}
+
+/**
+ * A stretch of the seconds ridden at one target the rider chose: steady at some watts, or a
+ * ramp from one power to another. A zone change's 3 s ramp counts as the zone it goes to
+ * (`segmentTarget`), as in the segments.
+ */
+export type TargetStretch =
+  | { kind: "steady"; watts: number; seconds: number }
+  | { kind: "ramp"; label: string; fromW: number; toW: number; seconds: number };
+
+/**
+ * The targets of a ride, in order, with the time ridden at each on the workout clock:
+ * steady rows join while their watts stay the same, a ramp's rows while they stay on its
+ * step. A ramp left early ends at the power it had reached; one held past its end is steady
+ * from there on. What "Save as planned workout" and "Ride again" build a free ride's blocks
+ * from.
+ */
+export function rideTargets(
+  ride: Pick<RecordedRide, "rows" | "steps"> & { end?: RecordedRide["end"] },
+): TargetStretch[] {
+  const { rows } = ride;
+  const steps = new Map<number, RecordedStep>();
+  for (const step of ride.steps) steps.set(step.index, step);
+  const out: TargetStretch[] = [];
+  let lastKey: string | null = null;
+  let previousMs = 0;
+  for (const index of riddenRows(rows)) {
+    const stepIndex = value(rows.stepIndex[index]) ?? -1;
+    const workoutMs = value(rows.workoutMs[index]) ?? previousMs;
+    const step = steps.get(stepIndex);
+    const target = segmentTarget(step, value(rows.targetW[index]) ?? 0, workoutMs);
+    const startMs = previousMs;
+    const seconds = Math.max(0, workoutMs - startMs) / 1000;
+    previousMs = Math.max(previousMs, workoutMs);
+    const key = target.ramp ? `ramp ${stepIndex}` : `steady ${target.endW}`;
+    const last = out[out.length - 1];
+    if (last && key === lastKey) {
+      last.seconds += seconds;
+      if (last.kind === "ramp") last.toW = target.endW;
+      continue;
+    }
+    lastKey = key;
+    out.push(
+      target.ramp && step
+        ? {
+            kind: "ramp",
+            label: step.label,
+            // Where the ramp was when its first row began, as the power chart draws it.
+            fromW: rampAt(step, startMs - step.startMs),
+            toW: target.endW,
+            seconds,
+          }
+        : { kind: "steady", watts: target.endW, seconds },
+    );
+  }
+  // The seconds between the last row and the recorded end belong to the last target.
+  const endMs = recordedEndMs(ride);
+  const last = out[out.length - 1];
+  if (last && endMs !== null && endMs > previousMs) last.seconds += (endMs - previousMs) / 1000;
+  return out;
+}
+
+/** Where a ride ended on the workout clock, as recorded; null when missing or damaged. */
+function recordedEndMs(ride: { end?: RecordedRide["end"] }): number | null {
+  const endMs = ride.end?.workoutMs;
+  return typeof endMs === "number" && Number.isFinite(endMs) && endMs > 0 ? endMs : null;
+}
+
+/**
  * The points of one chart line: the seconds ridden in [count] buckets of equal length, each
  * the average of the values it holds, or null (a gap in the line) when it holds none.
  */

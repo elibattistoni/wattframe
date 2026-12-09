@@ -167,6 +167,7 @@ test("Start workout starts the chosen workout in plan mode, at its FTP", async (
     info: JSON.stringify({
       version: 1,
       name: "Sweet Spot 3×12",
+      workoutId: "w2",
       workout: { blocks: [{ type: "steady", power: 0.9, seconds: 1800 }] },
     }),
   });

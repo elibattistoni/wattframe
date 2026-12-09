@@ -18,6 +18,7 @@ describe("navReducer", () => {
       openWorkout: null,
       focusWorkout: null,
       rideWorkout: null,
+      rideAgain: null,
       openRide: null,
       focusRide: null,
       rideJustSaved: null,
@@ -131,6 +132,38 @@ describe("a planned workout's view", () => {
     expect(navReducer(at({ openWorkout: "w1" }), { type: "startWorkout", id: "w1" })).toEqual(
       at({ destination: "ride", rideWorkout: "w1" }),
     );
+  });
+});
+
+describe("Ride again", () => {
+  const again = {
+    name: "Free ride",
+    blocks: [{ type: "steady" as const, power: 0.7, seconds: 600 }],
+  };
+
+  test("goes to the Ride view with the ride's workout in place of a chosen one", () => {
+    const open = at({ openRide: "20261204-173000", workoutsTab: "completed", rideWorkout: "w1" });
+    expect(navReducer(open, { type: "rideAgain", workout: again })).toEqual(
+      at({ destination: "ride", workoutsTab: "completed", rideAgain: again }),
+    );
+  });
+
+  test("another workout chosen takes its place", () => {
+    const ride = at({ destination: "ride", rideAgain: again });
+    expect(navReducer(ride, { type: "workoutPicked", id: "w2" })).toEqual(
+      at({ destination: "ride", rideWorkout: "w2" }),
+    );
+    expect(navReducer(ride, { type: "startWorkout", id: "w3" })).toEqual(
+      at({ destination: "ride", rideWorkout: "w3" }),
+    );
+  });
+
+  test("stays while the rider looks elsewhere, and after Pick mode left with nothing chosen", () => {
+    const ride = at({ destination: "ride", rideAgain: again });
+    const away = navReducer(ride, { type: "go", destination: "profile" });
+    expect(navReducer(away, { type: "go", destination: "ride" })).toEqual(ride);
+    const picking = navReducer(ride, { type: "pickWorkout" });
+    expect(navReducer(picking, { type: "cancelPick" })).toEqual(ride);
   });
 });
 
