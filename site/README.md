@@ -92,7 +92,9 @@ Placeholders in the pages: `{{url.<name>}}` for an address, `{{download.label}}`
 - **Keep the privacy policy true.** It describes what the app and the website do with data and
   makes promises (the testers group is deleted after the test, messages within 12 months). Update
   the page, and its "last updated" date, before the app or the website handles data differently,
-  for example when the app reads sensors or saves rides.
+  for example when the app reads a real trainer or heart-rate monitor over Bluetooth instead of
+  the simulated ones, or sends anything off the phone. Check it against `docs/architecture.md`
+  ("Storage", "Recorded rides", "Security and privacy") and the Android manifest.
 
 ## Layout between 390 and 1440 px
 
