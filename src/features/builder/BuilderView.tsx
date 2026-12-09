@@ -49,7 +49,8 @@ interface BuilderViewProps {
 export function BuilderView({ onSaved }: BuilderViewProps) {
   const { profile, saveFtp } = useProfile();
   const { addWorkout } = useWorkouts();
-  const { draft, saveBlocks, saving, undo, putBack, forgetUndo } = useDraft();
+  const { draft, saveBlocks, saving, undo, putBack, forgetUndo, emptyAfterSave, notEmptied } =
+    useDraft();
   const [open, setOpen] = useState<Open | null>(null);
   const viewRef = useRef<HTMLDivElement>(null);
   /** What gets the focus once the sheets are closed, when what had it is gone. */
@@ -102,6 +103,10 @@ export function BuilderView({ onSaved }: BuilderViewProps) {
     if (await putBack()) focusNext.current = `block-${index}`;
   }
 
+  async function emptyAgain() {
+    if (await emptyAfterSave()) focusNext.current = "slot";
+  }
+
   function placeOfNew(at: number): string {
     if (blocks.length === 0) return "New block · first block";
     return at === 0 ? "New block · before block 1" : `New block · after block ${at}`;
@@ -109,6 +114,24 @@ export function BuilderView({ onSaved }: BuilderViewProps) {
 
   const edited =
     open?.sheet === "edit" || open?.sheet === "actions" ? blocks[open.index] : undefined;
+
+  const message: React.ComponentProps<typeof Message> =
+    undo !== null
+      ? {
+          text: undo.state === "failed" ? "The block could not be put back" : "Block deleted",
+          tone: undo.state === "failed" ? "problem" : "done",
+          action: {
+            label: undo.state === "failed" ? "Try again" : "Undo",
+            onClick: () => void restore(),
+            disabled: saving,
+          },
+        }
+      : {
+          // Not on the design: the Builder could not be emptied after its workout was saved.
+          text: notEmptied ? "Saved, but the Builder could not be emptied" : null,
+          tone: "problem",
+          action: { label: "Try again", onClick: () => void emptyAgain(), disabled: saving },
+        };
 
   return (
     <div ref={viewRef} className={styles.view}>
@@ -177,24 +200,8 @@ export function BuilderView({ onSaved }: BuilderViewProps) {
       <div className={styles.rest} />
 
       <div className={styles.footer}>
-        {/* The message floats over the view, above the button: it takes no room of its own. */}
-        <div className={styles.floating}>
-          <Message
-            text={
-              undo === null
-                ? null
-                : undo.state === "failed"
-                  ? "The block could not be put back"
-                  : "Block deleted"
-            }
-            tone={undo?.state === "failed" ? "problem" : "done"}
-            action={{
-              label: undo?.state === "failed" ? "Try again" : "Undo",
-              onClick: () => void restore(),
-              disabled: saving,
-            }}
-          />
-        </div>
+        {/* One status line for both messages, so a screen reader hears each one appear. */}
+        <Message {...message} />
 
         {blocks.length > 0 && ftp !== null ? (
           <div className={styles.save}>
@@ -218,8 +225,9 @@ export function BuilderView({ onSaved }: BuilderViewProps) {
             const { id } = open;
             await addWorkout({ id, name, created: new Date().toISOString(), blocks, tags: [] });
             // The workout is in Planned, and the Builder starts again empty. If the empty
-            // draft cannot be written the blocks stay here; the workout is saved all the same.
-            void saveBlocks([]).catch(() => undefined);
+            // draft cannot be written the blocks stay here, and the Builder says so; the
+            // workout is saved all the same.
+            void emptyAfterSave();
             onSaved(id);
           }}
           onClose={() => setOpen(null)}

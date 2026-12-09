@@ -36,6 +36,17 @@ interface DraftContextValue {
   putBack: () => Promise<boolean>;
   /** Ends an offer the rider did not take. One that is running or has failed stays. */
   forgetUndo: () => void;
+  /**
+   * Empties the Builder once its workout is saved. Resolves to whether it is empty; if
+   * not, `notEmptied` says so.
+   */
+  emptyAfterSave: () => Promise<boolean>;
+  /**
+   * True when the Builder's workout was saved but the Builder could not be emptied: the
+   * blocks still shown are saved already. Any change that is written ends it, so trying
+   * again never empties blocks the rider changed since.
+   */
+  notEmptied: boolean;
 }
 
 const DraftContext = createContext<DraftContextValue | null>(null);
@@ -60,6 +71,7 @@ export function DraftProvider({ store, initial, children }: DraftProviderProps) 
   const lastSave = useRef<Promise<unknown>>(Promise.resolve());
   const [pending, setPending] = useState(0);
   const [undo, setUndo] = useState<Undo | null>(null);
+  const [notEmptied, setNotEmptied] = useState(false);
 
   function saveBlocks(blocks: Block[], change: { deleted?: Deleted } = {}): Promise<void> {
     setPending((count) => count + 1);
@@ -69,6 +81,7 @@ export function DraftProvider({ store, initial, children }: DraftProviderProps) 
         await saveDraft(store, next);
         setDraft(next);
         setUndo(change.deleted ? { deleted: change.deleted, state: "ready" } : null);
+        setNotEmptied(false);
       } finally {
         setPending((count) => count - 1);
       }
@@ -93,8 +106,29 @@ export function DraftProvider({ store, initial, children }: DraftProviderProps) 
 
   const forgetUndo = useCallback(() => setUndo((now) => (now?.state === "ready" ? null : now)), []);
 
+  async function emptyAfterSave(): Promise<boolean> {
+    try {
+      await saveBlocks([]);
+      return true;
+    } catch {
+      setNotEmptied(true);
+      return false;
+    }
+  }
+
   return (
-    <DraftContext value={{ draft, saveBlocks, saving: pending > 0, undo, putBack, forgetUndo }}>
+    <DraftContext
+      value={{
+        draft,
+        saveBlocks,
+        saving: pending > 0,
+        undo,
+        putBack,
+        forgetUndo,
+        emptyAfterSave,
+        notEmptied,
+      }}
+    >
       {children}
     </DraftContext>
   );

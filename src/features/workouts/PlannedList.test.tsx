@@ -6,7 +6,7 @@ import { formatDay } from "../../domain/dates";
 import type { Block } from "../../domain/workout";
 import { loadDraft } from "../../storage/draftFile";
 import { memoryFileStore } from "../../storage/fileStore";
-import { loadWorkouts, type Workout } from "../../storage/workoutFiles";
+import { loadWorkouts, saveNewWorkout, type Workout } from "../../storage/workoutFiles";
 
 const steady = (watts: number, seconds: number): Block => ({
   type: "steady",
@@ -22,8 +22,13 @@ function openApp({
   blocks = [],
   ftp = 205,
   workouts = [],
-}: { blocks?: Block[]; ftp?: number | null; workouts?: Workout[] } = {}) {
-  const store = memoryFileStore();
+  store = memoryFileStore(),
+}: {
+  blocks?: Block[];
+  ftp?: number | null;
+  workouts?: Workout[];
+  store?: ReturnType<typeof memoryFileStore>;
+} = {}) {
   render(
     <App
       store={store}
@@ -49,6 +54,60 @@ const rows = () =>
     .getAllByRole("listitem")
     .map((row) => row.textContent);
 const plannedTab = () => screen.getByRole("tab", { name: /^Planned/ });
+const listedNames = () =>
+  within(screen.getByRole("list", { name: "Planned workouts" }))
+    .getAllByRole("listitem")
+    .map((row) => row.querySelector("strong")?.textContent);
+
+/**
+ * Makes the next write of the index reach the phone and fail all the same: the rename puts
+ * the new index in place and reports an error, and the check after it cannot read the file.
+ * Returns the function that makes the disk work again.
+ */
+function failIndexAfterWriting(store: ReturnType<typeof memoryFileStore>) {
+  const { rename, read } = store.disk;
+  let checking = false;
+  store.disk.rename = async (from, to) => {
+    await rename(from, to);
+    if (to !== "workouts.json") return;
+    checking = true;
+    throw new Error("the rename reported a failure");
+  };
+  store.disk.read = (name) => {
+    if (!checking || name !== "workouts.json") return read(name);
+    checking = false;
+    return Promise.reject(new Error("storage is not ready"));
+  };
+  return () => {
+    store.disk.rename = rename;
+    store.disk.read = read;
+  };
+}
+
+async function openWithOneSaved() {
+  const store = memoryFileStore();
+  const first: Workout = {
+    id: A,
+    name: "First",
+    created: "2026-12-01T10:00:00.000Z",
+    blocks: [steady(100, 600)],
+    tags: [],
+  };
+  await saveNewWorkout(store, first, []);
+  openApp({ store, blocks: endurance, workouts: [first] });
+  goTo("Builder");
+  fireEvent.click(button("Save workout"));
+  fireEvent.change(nameField(), { target: { value: "Second" } });
+  const restore = failIndexAfterWriting(store);
+  fireEvent.click(inSheet("Save"));
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "The workout could not be saved. Try again.",
+  );
+  restore();
+  // The index on the phone lists "Second", though the save was reported as failed.
+  expect((await loadWorkouts(store)).map((workout) => workout.name)).toEqual(["First", "Second"]);
+  return store;
+}
 const today = () => formatDay(new Date().toISOString());
 
 test("Save workout shows once the Builder has a block", () => {
@@ -185,6 +244,37 @@ test("if the workout cannot be saved the sheet says so, and trying again saves i
   expect([...store.files.keys()].filter((name) => name.startsWith("workout-"))).toHaveLength(1);
 });
 
+test("a save that failed but reached the phone is not dropped by the next save", async () => {
+  const store = await openWithOneSaved();
+
+  // The rider gives up on it, and saves the Builder's workout again under another name.
+  fireEvent.click(inSheet("Cancel"));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  fireEvent.click(button("Save workout"));
+  fireEvent.change(nameField(), { target: { value: "Third" } });
+  fireEvent.click(inSheet("Save"));
+
+  await screen.findByRole("list", { name: "Planned workouts" });
+  // The list was read again before the save: what is listed is what the phone holds.
+  expect(listedNames()).toEqual(["Third", "Second", "First"]);
+  expect((await loadWorkouts(store)).map((workout) => workout.name)).toEqual([
+    "First",
+    "Second",
+    "Third",
+  ]);
+});
+
+test("trying again after a save that failed but reached the phone lists the workout once", async () => {
+  const store = await openWithOneSaved();
+
+  fireEvent.click(inSheet("Save"));
+
+  await screen.findByRole("list", { name: "Planned workouts" });
+  expect(listedNames()).toEqual(["Second", "First"]);
+  expect((await loadWorkouts(store)).map((workout) => workout.name)).toEqual(["First", "Second"]);
+  expect([...store.files.keys()].filter((name) => name.startsWith("workout-"))).toHaveLength(2);
+});
+
 test("while the workout is being saved the sheet is locked", async () => {
   const store = openApp({ blocks: endurance });
   goTo("Builder");
@@ -209,7 +299,8 @@ test("while the workout is being saved the sheet is locked", async () => {
   expect(await loadWorkouts(store)).toHaveLength(1);
 });
 
-test("if the Builder cannot be emptied after the save, the workout is saved and the blocks stay", async () => {
+/** Saves the Builder's workout while the Builder cannot be emptied, and goes back to it. */
+async function saveWithoutEmptying() {
   const store = openApp({ blocks: endurance });
   goTo("Builder");
   fireEvent.click(button("Save workout"));
@@ -223,7 +314,40 @@ test("if the Builder cannot be emptied after the save, the workout is saved and 
   expect(rows()).toHaveLength(1);
   goTo("Builder");
   await waitFor(() => expect(button("Save workout").getAttribute("aria-disabled")).toBeNull());
+  // The workout is saved; the blocks stay, and the Builder says why they are still here.
   expect(screen.getAllByRole("button", { name: /^Block \d of 3/ })).toHaveLength(3);
+  expect(screen.getByRole("status").textContent).toBe(
+    "Saved, but the Builder could not be emptiedTry again",
+  );
+  store.write = write;
+  return store;
+}
+
+test("if the Builder cannot be emptied after the save, it says so, and Try again empties it", async () => {
+  const store = await saveWithoutEmptying();
+
+  fireEvent.click(button("Try again"));
+
+  expect(await screen.findByRole("button", { name: "Add first block" })).toBeTruthy();
+  expect(screen.getByRole("status").textContent).toBe("");
+  // Its button is gone: the focus goes to what took its place.
+  await waitFor(() => expect(document.activeElement).toBe(button("Add first block")));
+  expect(await loadDraft(store)).toEqual({ blocks: [] });
+  expect(await loadWorkouts(store)).toHaveLength(1);
+});
+
+test("a change made after that ends the offer: Try again never empties newer blocks", async () => {
+  await saveWithoutEmptying();
+
+  fireEvent.click(button(/^Block 3 of 3/));
+  fireEvent.click(inSheet(/^Delete block/));
+  await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Block deletedUndo"));
+
+  // Leaving ends the offer to undo; the other message does not come back.
+  goTo("Profile");
+  goTo("Builder");
+  expect(screen.getByRole("status").textContent).toBe("");
+  expect(screen.getAllByRole("button", { name: /^Block \d of 2/ })).toHaveLength(2);
 });
 
 test("New and Saved last until the Workouts view is left", async () => {
@@ -245,6 +369,7 @@ test("New and Saved last until the Workouts view is left", async () => {
 });
 
 test("the list shows the newest workout first, each with its category and duration", () => {
+  const C = "33333333-3333-4333-8333-333333333333";
   const workout = (id: string, name: string, created: string, blocks: Block[]): Workout => ({
     id,
     name,
@@ -252,22 +377,26 @@ test("the list shows the newest workout first, each with its category and durati
     blocks,
     tags: [],
   });
+  // Saved in this order: the save order is not the order of the dates, and two share an instant.
   openApp({
     workouts: [
-      workout(A, "Easy spin", "2026-11-01T10:00:00.000Z", [steady(100, 2400)]),
-      workout(B, "Threshold 2×20", "2026-12-05T10:00:00.000Z", [
+      workout(A, "Threshold 2×20", "2026-12-05T10:00:00.000Z", [
         steady(100, 600),
         steady(200, 1200),
         steady(100, 300),
         steady(200, 1200),
         steady(100, 330),
       ]),
+      workout(B, "Easy spin", "2026-11-01T10:00:00.000Z", [steady(100, 2400)]),
+      workout(C, "Same instant", "2026-12-05T10:00:00.000Z", [steady(135, 1800)]),
     ],
   });
 
   const now = new Date();
-  expect(plannedTab().textContent).toBe("Planned 2");
+  expect(plannedTab().textContent).toBe("Planned 3");
+  // Newest first; of two saved in the same instant, the one saved later comes first.
   expect(rows()).toEqual([
+    `Same instantEndurance · 30 minCreated ${formatDay("2026-12-05T10:00:00.000Z", now)}`,
     `Threshold 2×20Threshold · 61 minCreated ${formatDay("2026-12-05T10:00:00.000Z", now)}`,
     `Easy spinRecovery · 40 minCreated ${formatDay("2026-11-01T10:00:00.000Z", now)}`,
   ]);
@@ -276,28 +405,67 @@ test("the list shows the newest workout first, each with its category and durati
   expect(screen.queryByRole("heading", { name: "No planned workouts yet" })).toBeNull();
 });
 
-test("a row draws the workout's shape: one part per block, as wide as it is long", () => {
+/** The parts a row's thumbnail draws: zone, left edge and width, in the thumbnail's 56 units. */
+function thumbParts(row: HTMLElement) {
+  return [...row.querySelectorAll("rect[data-zone]")].map((part) => ({
+    zone: part.getAttribute("data-zone"),
+    x: Number(part.getAttribute("x")),
+    width: Number(part.getAttribute("width")),
+  }));
+}
+
+test("a row draws the workout's shape: one part per stretch in one zone, as wide as it is long", () => {
   openApp({
     workouts: [
       {
         id: A,
         name: "Shape",
         created: "2026-12-05T10:00:00.000Z",
-        blocks: [steady(100, 600), steady(230, 180), steady(135, 3600)],
+        // Two blocks in Z2 next to each other make one part.
+        blocks: [steady(100, 600), steady(230, 180), steady(135, 1800), steady(140, 1800)],
         tags: [],
       },
     ],
   });
 
   const row = within(screen.getByRole("list", { name: "Planned workouts" })).getByRole("listitem");
-  const parts = [...row.querySelectorAll<HTMLElement>("[aria-hidden] > [data-zone]")];
-  expect(parts.map((part) => [part.dataset.zone, part.style.flexGrow])).toEqual([
-    ["1", "600"],
-    ["5", "180"],
-    ["2", "3600"],
-  ]);
+  const parts = thumbParts(row);
+  expect(parts.map((part) => part.zone)).toEqual(["1", "5", "2"]);
+  // 4380 s across 56 units, with a 1 unit gap after each part but the last.
+  const unit = 56 / 4380;
+  [
+    [0, 600 * unit - 1],
+    [600 * unit, 180 * unit - 1],
+    [780 * unit, 3600 * unit],
+  ].forEach(([x, width], index) => {
+    expect(parts[index]?.x).toBeCloseTo(x ?? NaN, 6);
+    expect(parts[index]?.width).toBeCloseTo(width ?? NaN, 6);
+  });
   // The dot beside the category has the category's zone.
   expect(row.querySelector("[aria-hidden][data-zone]")?.getAttribute("data-zone")).toBe("2");
+});
+
+test("a shape of many short blocks stays inside its thumbnail", () => {
+  openApp({
+    workouts: [
+      {
+        id: A,
+        name: "Many",
+        created: "2026-12-05T10:00:00.000Z",
+        blocks: Array.from({ length: 40 }, (_, index) => steady(index % 2 ? 230 : 100, 30)),
+        tags: [],
+      },
+    ],
+  });
+
+  const row = within(screen.getByRole("list", { name: "Planned workouts" })).getByRole("listitem");
+  const parts = thumbParts(row);
+  expect(parts).toHaveLength(40);
+  parts.forEach((part, index) => {
+    expect(part.width).toBeGreaterThan(0);
+    expect(part.x + part.width).toBeLessThanOrEqual((parts[index + 1]?.x ?? 56) + 1e-9);
+  });
+  expect((parts[39]?.x ?? 0) + (parts[39]?.width ?? 0)).toBeCloseTo(56, 9);
 });
 
 test("the saved workouts are read from the phone before the app is shown", async () => {
