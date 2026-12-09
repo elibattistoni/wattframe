@@ -1,0 +1,368 @@
+import { WebPlugin } from "@capacitor/core";
+import type {
+  CommandAnswer,
+  EndReason,
+  EngineState,
+  FreeTarget,
+  HoldReason,
+  RideMode,
+  RideState,
+  StartAnswer,
+  StartRequest,
+  WattFrameEnginePlugin,
+} from "./engine";
+
+/**
+ * The engine in a browser, where there is none: `npm run dev` and the browser tests. It is
+ * loaded only there (see `engine.ts`) and never runs on the phone.
+ *
+ * It keeps the engine's outward rules in a simple form: a ride runs one second at a time;
+ * Pause and a hold stop the workout clock; a plan ends by itself after its last step; a free
+ * ramp holds its last power. The trainer confirms every target at once and the rider follows
+ * it within a few seconds. It records nothing. The page going out of sight puts a running
+ * ride on hold, as the app leaving the front does on the phone.
+ *
+ * It answers the same requests as the plugin and refuses the same bad ones with
+ * `BAD_REQUEST`, so a view that works here sends what the phone accepts.
+ */
+
+const TICK_MS = 1000;
+const MAX_TARGET_W = 2000;
+const MAX_SECONDS = 24 * 60 * 60;
+const REST_BPM = 62;
+
+interface StandInStep {
+  durationMs: number;
+  startW: number;
+  endW: number;
+  label: string;
+}
+
+interface Ride {
+  id: string;
+  mode: RideMode;
+  ftp: number;
+  steps: StandInStep[];
+  starts: number[];
+  totalMs: number;
+  state: RideState;
+  holdReason: HoldReason | null;
+  startedAt: number;
+  lastTick: number;
+  workoutMs: number;
+  stepIndex: number;
+  rows: number;
+}
+
+class BadRequest extends Error {
+  readonly code = "BAD_REQUEST";
+}
+
+function whole(value: unknown, name: string, min: number, max: number): number {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max) {
+    throw new BadRequest(`${name} is not a whole number from ${min} to ${max}: ${String(value)}`);
+  }
+  return value;
+}
+
+/** The same checks as the plugin's (`engine/core`, `bridge/Requests.kt`). */
+export function freeStep(target: FreeTarget): StandInStep {
+  const startW = whole(target.watts, "watts", 0, MAX_TARGET_W);
+  const label = target.label ?? "";
+  if (typeof label !== "string") throw new BadRequest("label is not text");
+  if (target.toWatts === undefined) {
+    if (target.seconds !== undefined) throw new BadRequest("a steady target has no seconds");
+    return { durationMs: 0, startW, endW: startW, label };
+  }
+  const seconds = whole(target.seconds, "seconds", 1, MAX_SECONDS);
+  return {
+    durationMs: seconds * 1000,
+    startW,
+    endW: whole(target.toWatts, "toWatts", 0, MAX_TARGET_W),
+    label,
+  };
+}
+
+export function planSteps(request: Extract<StartRequest, { mode: "plan" }>): StandInStep[] {
+  if (!Array.isArray(request.steps) || request.steps.length === 0) throw new BadRequest("no steps");
+  let expectedStart = 0;
+  return request.steps.map((step, i) => {
+    const start = whole(step.start, `step ${i} start`, 0, Number.MAX_SAFE_INTEGER);
+    if (start !== expectedStart)
+      throw new BadRequest(`step ${i} starts at ${start} s, after ${expectedStart} s`);
+    const duration = whole(step.duration, `step ${i} duration`, 1, MAX_SECONDS);
+    const watts = whole(step.watts, `step ${i} watts`, 0, MAX_TARGET_W);
+    const block = whole(step.block, `step ${i} block`, 0, Number.MAX_SAFE_INTEGER);
+    expectedStart = start + duration;
+    return { durationMs: duration * 1000, startW: watts, endW: watts, label: String(block) };
+  });
+}
+
+/** The ride's id, as the engine names a ride's folder: its start time in UTC. */
+function rideId(wallMs: number): string {
+  const iso = new Date(wallMs).toISOString();
+  return `${iso.slice(0, 10).replace(/-/g, "")}-${iso.slice(11, 19).replace(/:/g, "")}`;
+}
+
+function targetAt(step: StandInStep, offsetMs: number): number {
+  if (step.startW === step.endW || step.durationMs <= 0 || offsetMs >= step.durationMs)
+    return step.endW;
+  if (offsetMs <= 0) return step.startW;
+  return Math.round(step.startW + (step.endW - step.startW) * (offsetMs / step.durationMs));
+}
+
+export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
+  private ride: Ride | null = null;
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private powerW = 0;
+  private heartRateBpm = REST_BPM;
+
+  constructor() {
+    super();
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "hidden") this.hold();
+      });
+    }
+  }
+
+  getState(): Promise<EngineState> {
+    return Promise.resolve(this.state());
+  }
+
+  startRide(request: StartRequest): Promise<StartAnswer> {
+    try {
+      if (request.ftp !== undefined) whole(request.ftp, "ftp", 1, MAX_TARGET_W);
+      if (request.info !== undefined && typeof request.info !== "string")
+        throw new BadRequest("info is not text");
+      const steps =
+        request.mode === "plan"
+          ? planSteps(request)
+          : request.mode === "free"
+            ? [freeStep(request.target)]
+            : (() => {
+                throw new BadRequest(
+                  `unknown mode: ${String((request as { mode: unknown }).mode)}`,
+                );
+              })();
+      if (this.ride) return Promise.resolve({ result: "already_riding", state: this.state() });
+
+      const now = Date.now();
+      const starts: number[] = [];
+      let at = 0;
+      for (const step of steps) {
+        starts.push(at);
+        at += step.durationMs;
+      }
+      this.ride = {
+        id: rideId(now),
+        mode: request.mode,
+        ftp: request.ftp ?? 200,
+        steps,
+        starts,
+        totalMs: at,
+        state: "running",
+        holdReason: null,
+        startedAt: now,
+        lastTick: now,
+        workoutMs: 0,
+        stepIndex: 0,
+        rows: 0,
+      };
+      this.timer = setInterval(() => this.tick(), TICK_MS);
+      return Promise.resolve({ result: "started", state: this.state() });
+    } catch (e) {
+      return Promise.reject(e);
+    }
+  }
+
+  pause(): Promise<CommandAnswer> {
+    return this.command(() => this.setState("running", "paused", null));
+  }
+
+  resume(): Promise<CommandAnswer> {
+    return this.command(() => {
+      const ride = this.ride;
+      if (!ride || (ride.state !== "paused" && ride.state !== "hold")) return false;
+      this.advance(Date.now());
+      ride.state = "running";
+      ride.holdReason = null;
+      return true;
+    });
+  }
+
+  end(): Promise<CommandAnswer> {
+    return this.command(() => this.finish("user_end"));
+  }
+
+  discard(): Promise<CommandAnswer> {
+    return this.command(() => this.finish("discarded"));
+  }
+
+  changeTarget(target: FreeTarget): Promise<CommandAnswer> {
+    try {
+      const step = freeStep(target);
+      return this.command(() => {
+        const ride = this.ride;
+        if (!ride || ride.mode !== "free" || ride.state !== "running") return false;
+        this.advance(Date.now());
+        ride.steps.push(step);
+        ride.starts.push(ride.workoutMs);
+        ride.stepIndex = ride.steps.length - 1;
+        return true;
+      });
+    } catch (e) {
+      return Promise.reject(e);
+    }
+  }
+
+  /** The page went out of sight: a running ride goes on hold. */
+  hold(): boolean {
+    if (!this.ride || this.ride.state !== "running") return false;
+    this.advance(Date.now());
+    this.ride.state = "hold";
+    this.ride.holdReason = "interrupted";
+    this.notifyListeners("update", this.state());
+    return true;
+  }
+
+  private command(action: () => boolean): Promise<CommandAnswer> {
+    const done = action();
+    if (done) this.notifyListeners("update", this.state());
+    return Promise.resolve({ done, state: this.state() });
+  }
+
+  private setState(from: RideState, to: RideState, reason: HoldReason | null): boolean {
+    if (!this.ride || this.ride.state !== from) return false;
+    this.advance(Date.now());
+    this.ride.state = to;
+    this.ride.holdReason = reason;
+    return true;
+  }
+
+  private tick(): void {
+    const ride = this.ride;
+    if (!ride) return;
+    this.advance(Date.now());
+    if (this.ride !== ride) return;
+    const target = ride.state === "running" ? this.target(ride) : 0;
+    // The rider follows the trainer: most of the way there each second.
+    this.powerW += (target - this.powerW) * 0.6;
+    const effort = Math.min(this.powerW / ride.ftp, 1.2);
+    this.heartRateBpm += (REST_BPM + 108 * effort - this.heartRateBpm) * 0.1;
+    ride.rows++;
+    this.notifyListeners("update", this.state());
+  }
+
+  /** Moves the workout clock to [now]; a plan whose last step is over ends. */
+  private advance(now: number): void {
+    const ride = this.ride;
+    if (!ride) return;
+    if (ride.state === "running") ride.workoutMs += now - ride.lastTick;
+    ride.lastTick = now;
+    if (ride.mode === "plan") {
+      if (ride.workoutMs >= ride.totalMs) {
+        ride.workoutMs = ride.totalMs;
+        this.finish("complete");
+        return;
+      }
+      while (
+        ride.stepIndex < ride.steps.length - 1 &&
+        ride.workoutMs >= (ride.starts[ride.stepIndex + 1] ?? 0)
+      ) {
+        ride.stepIndex++;
+      }
+    }
+  }
+
+  private finish(reason: EndReason): boolean {
+    const ride = this.ride;
+    if (!ride) return false;
+    if (reason !== "complete") this.advance(Date.now());
+    if (this.ride !== ride) return reason === "complete";
+    this.ride = null;
+    if (this.timer !== null) clearInterval(this.timer);
+    this.timer = null;
+    this.powerW = 0;
+    const now = Date.now();
+    this.notifyListeners(
+      "rideEnded",
+      {
+        rideId: ride.id,
+        reason,
+        mode: ride.mode,
+        endedWallMs: now,
+        sessionMs: now - ride.startedAt,
+        workoutMs: ride.workoutMs,
+        rows: ride.rows,
+        missedSeconds: 0,
+        writeErrors: 0,
+      },
+      true,
+    );
+    return true;
+  }
+
+  private target(ride: Ride): number {
+    const step = ride.steps[ride.stepIndex];
+    return step ? targetAt(step, ride.workoutMs - (ride.starts[ride.stepIndex] ?? 0)) : 0;
+  }
+
+  private state(): EngineState {
+    const ride = this.ride;
+    const measured = ride !== null && ride.state !== "hold";
+    const base = {
+      trainer: "ready" as const,
+      heartRate: "ready" as const,
+      powerW: measured ? Math.round(this.powerW) : null,
+      cadenceRpm: measured ? (this.powerW > 5 ? 88 : 0) : null,
+      heartRateBpm: ride ? Math.round(this.heartRateBpm) : null,
+      missedSeconds: 0,
+      writeErrors: 0,
+    };
+    if (!ride) {
+      return {
+        ...base,
+        rideId: null,
+        state: "none",
+        holdReason: null,
+        mode: null,
+        sessionMs: 0,
+        workoutMs: 0,
+        totalMs: null,
+        stepIndex: 0,
+        stepCount: 0,
+        stepLabel: "",
+        stepElapsedMs: 0,
+        stepRemainingMs: null,
+        targetW: null,
+        appliedW: null,
+        rows: 0,
+      };
+    }
+    const step = ride.steps[ride.stepIndex];
+    const elapsed = ride.workoutMs - (ride.starts[ride.stepIndex] ?? 0);
+    const hasEnd =
+      step !== undefined &&
+      (ride.mode === "plan" || (step.startW !== step.endW && elapsed < step.durationMs));
+    const targetW = this.target(ride);
+    return {
+      ...base,
+      rideId: ride.id,
+      state: ride.state,
+      holdReason: ride.holdReason,
+      mode: ride.mode,
+      sessionMs: Date.now() - ride.startedAt,
+      workoutMs: ride.workoutMs,
+      totalMs: ride.mode === "plan" ? ride.totalMs : null,
+      stepIndex: ride.stepIndex,
+      stepCount: ride.steps.length,
+      stepLabel: step?.label ?? "",
+      stepElapsedMs: elapsed,
+      stepRemainingMs: hasEnd && step ? Math.max(0, step.durationMs - elapsed) : null,
+      targetW,
+      appliedW: ride.state === "running" ? targetW : null,
+      rows: ride.rows,
+    };
+  }
+}
