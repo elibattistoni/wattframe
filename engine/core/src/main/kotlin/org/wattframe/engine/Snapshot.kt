@@ -38,6 +38,8 @@ data class Snapshot(
 data class RideResult(
     val reason: EndReason,
     val mode: RideMode,
+    /** The time of day the ride ended, in milliseconds since 1970. */
+    val endedWallMs: Long,
     val sessionMs: Long,
     val workoutMs: Long,
     val rows: Long,

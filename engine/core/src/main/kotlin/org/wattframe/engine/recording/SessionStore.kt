@@ -1,0 +1,203 @@
+package org.wattframe.engine.recording
+
+import java.io.File
+import java.io.IOException
+import java.nio.file.FileAlreadyExistsException
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import org.wattframe.engine.RideMode
+
+/**
+ * The folder that holds the recorded rides, one folder per ride (see [Format]).
+ *
+ * [root] is the `sessions` folder in the app's private storage. This class and
+ * [FileRideLog] are the only code that writes there, and the app has one store for it. It is
+ * used on the engine's thread only.
+ */
+class SessionStore internal constructor(private val root: File, private val sinks: SinkFactory) {
+    constructor(root: File) : this(root, fileSinks)
+
+    /** The rides being recorded. They cannot be deleted. */
+    private val open = HashSet<String>()
+
+    /**
+     * Makes the folder of a new ride and returns where the engine records it. The ride's id
+     * is its start time in UTC, as `20261208-204512`.
+     *
+     * [info] is whatever the interface wants to keep with the ride (the workout as it was
+     * built, the zones, a name). It is stored as given and never read here.
+     *
+     * Throws if the folder or its first files cannot be written: a ride that cannot be
+     * recorded should not start, and nothing is left behind. If the ride then does not
+     * start, call [FileRideLog.discard].
+     */
+    fun create(mode: RideMode, startedWallMs: Long, source: String, ftpW: Int?, info: String?): FileRideLog {
+        if (rootIsLink()) throw IOException("the sessions folder is a link")
+        if (!Files.exists(root.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+            Files.createDirectories(root.toPath())
+            // The new folder's name is in its parent: put it on the disk too.
+            Disk.syncDirectory(root.absoluteFile.parentFile)
+        }
+        Disk.removeLeftovers(root)
+        val base = ID_FORMAT.format(Instant.ofEpochMilli(startedWallMs))
+        var id = base
+        var dir = File(root, id)
+        var attempt = 1
+        while (true) {
+            try {
+                Files.createDirectory(dir.toPath())
+                break
+            } catch (e: FileAlreadyExistsException) {
+                // Two rides started in the same second.
+                if (++attempt > MAX_SAME_SECOND) throw IOException("no free folder for $base")
+                id = "$base-$attempt"
+                dir = File(root, id)
+            }
+        }
+
+        val header = RideHeader(id, mode, startedWallMs, source, ftpW)
+        val opened = ArrayList<LineSink>()
+        try {
+            if (info != null) Disk.writeWhole(File(dir, Format.INFO_FILE), info)
+            opened.add(sinks.open(File(dir, Format.STEPS_FILE), Format.STEPS_COLUMNS))
+            opened.add(sinks.open(File(dir, Format.ROWS_FILE), Format.ROWS_COLUMNS))
+            opened.add(sinks.open(File(dir, Format.EVENTS_FILE), Format.EVENTS_COLUMNS))
+            // The header comes last: a folder with a header is a ride that can be recorded.
+            // Writing it syncs the ride's folder, so every start file is listed on the disk;
+            // then the sessions folder is synced, so the ride's folder is too.
+            Disk.writeWhole(File(dir, Format.HEADER_FILE), Format.headerText(header))
+            Disk.syncDirectory(root)
+        } catch (e: Exception) {
+            for (sink in opened) {
+                try {
+                    sink.close()
+                } catch (ignored: Exception) {
+                    // The folder is removed just below.
+                }
+            }
+            try {
+                Disk.deleteTree(dir)
+            } catch (ignored: IOException) {
+                // What is left has no header, so it is not a ride.
+            }
+            throw e
+        }
+        open.add(id)
+        return FileRideLog(header, dir, opened[0], opened[1], opened[2]) { open.remove(id) }
+    }
+
+    /** The ids of the rides that have a header, oldest first. */
+    fun ids(): List<String> {
+        if (rootIsLink()) return emptyList()
+        val folders = root.listFiles { file -> isId(file.name) && Disk.isDirectory(file) } ?: return emptyList()
+        return folders.filter { Disk.isFile(File(it, Format.HEADER_FILE)) }
+            .map { it.name }
+            // By start time, then by the number of a ride that started in the same second:
+            // "-10" comes after "-9".
+            .sortedWith(compareBy({ it.substring(0, BASE_LENGTH) }, { sameSecondNumber(it) }))
+    }
+
+    /**
+     * Reads a ride back. Null if there is no such ride, or its header cannot be read (a
+     * folder left by a start that failed, or a recording from a newer version of the app).
+     *
+     * A file that should be there and is missing, or is there and cannot be read whole, is
+     * listed in [Recording.unreadableFiles]; what the other files hold is still returned.
+     */
+    fun read(id: String): Recording? {
+        if (!isId(id) || rootIsLink()) return null
+        val dir = File(root, id)
+        if (!Disk.isDirectory(dir)) return null
+        val unreadable = ArrayList<String>()
+
+        // The text of a file. A required file that is missing, and any file that is there
+        // but cannot be read, is listed as unreadable.
+        fun load(name: String, required: Boolean): String? =
+            try {
+                Disk.readText(File(dir, name)).also { if (it == null && required) unreadable.add(name) }
+            } catch (e: IOException) {
+                unreadable.add(name)
+                null
+            }
+
+        val header = Format.parseHeader(load(Format.HEADER_FILE, required = false) ?: return null) ?: return null
+        val info = load(Format.INFO_FILE, required = false)
+        // A file the writer made always starts with its line of column names. Without it
+        // (a file emptied or cut at its start) what it held is lost, whatever is left.
+        fun <T : Any> csv(name: String, columns: String, parse: (String) -> T?): Lines<T> {
+            val text = load(name, required = true) ?: return Lines(emptyList(), 0)
+            if (!text.startsWith(columns + "\n")) unreadable.add(name)
+            return readLines(text, columns, parse)
+        }
+
+        val steps = csv(Format.STEPS_FILE, Format.STEPS_COLUMNS, Format::parseStep)
+        val rows = csv(Format.ROWS_FILE, Format.ROWS_COLUMNS, Format::parseRow)
+        val events = csv(Format.EVENTS_FILE, Format.EVENTS_COLUMNS, Format::parseEvent)
+        // No end file: the ride did not end properly. An end file that cannot be read whole
+        // is unreadable as well.
+        val endText = load(Format.END_FILE, required = false)
+        val end = endText?.let { Format.parseEnd(it, header.mode) }
+        if (endText != null && end == null) unreadable.add(Format.END_FILE)
+        // A row the engine counts is a row in the file. Fewer rows than the end file counts:
+        // some were lost after they were written (a final save that failed, then a power cut).
+        if (end != null && rows.items.size < end.rows && Format.ROWS_FILE !in unreadable) {
+            unreadable.add(Format.ROWS_FILE)
+        }
+        return Recording(
+            header = header,
+            info = info,
+            steps = steps.items,
+            rows = rows.items,
+            events = events.items,
+            end = end,
+            droppedLines = steps.dropped + rows.dropped + events.dropped,
+            unreadableFiles = unreadable,
+        )
+    }
+
+    /**
+     * Removes a ride and everything recorded of it. False if it could not be removed, or is
+     * still being recorded.
+     */
+    fun delete(id: String): Boolean {
+        if (!isId(id) || id in open || rootIsLink()) return false
+        val dir = File(root, id)
+        if (!Files.exists(dir.toPath(), LinkOption.NOFOLLOW_LINKS)) return true
+        return try {
+            Disk.removeRide(dir)
+            true
+        } catch (e: IOException) {
+            false
+        }
+    }
+
+    /**
+     * Only this code writes here, so a link in place of the sessions folder was put by
+     * something else and could lead anywhere: it is never used.
+     */
+    private fun rootIsLink(): Boolean = Files.isSymbolicLink(root.toPath())
+
+    companion object {
+        private const val MAX_SAME_SECOND = 100
+
+        /** The length of an id without its number: `20261208-204512`. */
+        private const val BASE_LENGTH = 15
+
+        private val ID_FORMAT = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(ZoneOffset.UTC)
+
+        /**
+         * An id is a folder name this class made. Anything else is refused, so that an id
+         * that came from outside can never point out of the sessions folder.
+         */
+        fun isId(text: String): Boolean = ID.matches(text)
+
+        /** 1 for the first ride of a second, 2 for `20261208-204512-2`, and so on. */
+        private fun sameSecondNumber(id: String): Int =
+            if (id.length > BASE_LENGTH) id.substring(BASE_LENGTH + 1).toInt() else 1
+
+        private val ID = Regex("[0-9]{8}-[0-9]{6}(-[0-9]{1,3})?")
+    }
+}

@@ -67,12 +67,18 @@ data class RideEvent(
  * keeps nothing back, so a recording is complete up to the moment the process stops.
  */
 interface RideLog {
+    /**
+     * A step of the ride and where it begins on the workout clock. A planned workout hands
+     * over all its steps at the start; a free ride hands over each one as the rider chooses it.
+     */
+    fun step(index: Int, startMs: Long, step: Step)
+
     fun row(row: Row)
 
     fun event(event: RideEvent)
 
-    /** The ride is over. No call follows. */
-    fun close(reason: EndReason)
+    /** The ride is over. No call follows. A discarded ride leaves nothing behind. */
+    fun close(result: RideResult)
 }
 
 /** Event types, as they appear in a recording. */

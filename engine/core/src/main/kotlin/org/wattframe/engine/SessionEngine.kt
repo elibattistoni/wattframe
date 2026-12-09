@@ -64,8 +64,14 @@ class SessionEngine(
         var abandoned = false
     }
 
-    private class Ride(val mode: RideMode, val log: RideLog, val t0Mono: Long) {
+    private class Ride(val mode: RideMode, val log: RideLog, var t0Mono: Long) {
         val steps = ArrayList<Step>()
+
+        /**
+         * False while the start records are written. They describe the ride as it starts, so
+         * they are stamped at session time 0, like the first row and the first target.
+         */
+        var clockStarted = false
 
         /** Where each step begins on the workout clock. */
         val starts = ArrayList<Long>()
@@ -180,7 +186,15 @@ class SessionEngine(
         r.totalMs = at
         ride = r
         event(r, Events.SESSION_START, "mode=${r.mode} steps=${r.steps.size} total_ms=${r.totalMs}")
+        for (index in r.steps.indices) logStep(r, index)
         event(r, Events.STEP, "index=0 tag=${r.steps[0].tag}")
+        // The clocks start once the start records are written: the time that took (a long
+        // plan on a slow disk) is neither ridden nor a gap.
+        val now = clock.monoMs()
+        r.t0Mono = now
+        r.lastPumpMono = now
+        r.dataGraceFromMono = now
+        r.clockStarted = true
         pump()
         StartResult.STARTED
     }
@@ -239,6 +253,7 @@ class SessionEngine(
         r.starts.add(r.workoutMs)
         r.stepIndex = r.steps.lastIndex
         r.rampEndLogged = false
+        logStep(r, r.stepIndex)
         event(r, Events.STEP, "index=${r.stepIndex} tag=${step.tag}")
         pump()
         true
@@ -705,18 +720,31 @@ class SessionEngine(
             r, Events.SESSION_END,
             "reason=$reason workout_ms=${r.workoutMs} rows=${r.rows} missed_seconds=${r.missedSeconds}",
         )
+        var result = RideResult(
+            reason, r.mode, clock.wallMs(), sessionMs, r.workoutMs, r.rows, r.missedSeconds, r.logErrors,
+        )
         try {
-            r.log.close(reason)
+            r.log.close(result)
+        } catch (e: Exception) {
+            result = result.copy(logErrors = result.logErrors + 1)
+        }
+        ended.addLast(result)
+        updateDue = true
+    }
+
+    private fun logStep(r: Ride, index: Int) {
+        try {
+            r.log.step(index, r.starts[index], r.steps[index])
         } catch (e: Exception) {
             r.logErrors++
+            event(r, Events.LOG_ERROR, "step=$index")
         }
-        ended.addLast(RideResult(reason, r.mode, sessionMs, r.workoutMs, r.rows, r.missedSeconds, r.logErrors))
-        updateDue = true
     }
 
     private fun event(r: Ride, type: String, detail: String) {
         try {
-            r.log.event(RideEvent(clock.wallMs(), clock.monoMs() - r.t0Mono, r.workoutMs, type, detail))
+            val sessionMs = if (r.clockStarted) clock.monoMs() - r.t0Mono else 0L
+            r.log.event(RideEvent(clock.wallMs(), sessionMs, r.workoutMs, type, detail))
         } catch (e: Exception) {
             r.logErrors++
         }

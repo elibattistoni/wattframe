@@ -115,6 +115,7 @@ start.
 | `Links.kt`         | What the engine needs from a trainer and a heart rate monitor            |
 | `Clock.kt`         | The time and "run this later", passed in from outside                    |
 | `sim/`             | A simulated trainer and heart rate monitor that implement the same links |
+| `recording/`       | The files of a recorded ride: writing them, and reading them back        |
 
 Rules the engine keeps. Each one has a test named after it:
 
@@ -185,13 +186,96 @@ Decisions:
 - **JUnit 4 through `kotlin-test-junit`**, the JUnit the Android project already uses. It is
   the only dependency of the engine, and only of its tests.
 
-Not built yet: the files of a recording on the phone, the Capacitor plugin that connects the
-engine to the interface (both R0.2), Bluetooth and the foreground service (R0.3).
+### Recorded rides: `engine/core/recording`
+
+One folder per ride, in `sessions/` in the app's private folder. The folder's name is the
+ride's id: its start time in UTC, as `20261208-204512`; a second ride started in the same
+second gets `-2`, and so on. Only `SessionStore` and `FileRideLog` write there. An id that
+comes from outside is used only if it has that form, so it can never point out of the folder.
+
+| File         | What it holds                                                                                   | Written                                                    |
+| ------------ | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `header.csv` | `key,value` lines: version (1), id, mode, start time, data source, the ride's FTP               | Once, last of the start files: no header, no ride          |
+| `info.json`  | What the interface keeps with the ride (the workout as built, a name), as given                 | Once, at the start; absent if the interface gave nothing   |
+| `steps.csv`  | `index,start_ms,duration_ms,start_w,end_w,tag`                                                  | At the start for a plan; one line per new target when free |
+| `rows.csv`   | `slot,wall_ms,state,hold,workout_ms,step,target_w,applied_w,power_w,cadence_rpm,heart_rate_bpm` | One line per second of the session clock                   |
+| `events.csv` | `wall_ms,session_ms,workout_ms,type,detail`: pause, hold, target, link error…                   | As they happen                                             |
+| `end.csv`    | `key,value` lines: version, how it ended, end time, times, rows, missed seconds, write errors   | Once, at the end: without it the ride did not end properly |
+
+Rules, each with a test:
+
+- **A line counts only when it ends with a line feed.** A reader keeps every complete line
+  and leaves out a last line without one. A ride that was cut short is read up to its last
+  whole second, and nothing is made up.
+- **A missing value is an empty field, never 0.** A second without a row stays missing: it
+  is counted (`missed_seconds`), not filled in.
+- **Free text is the last field and is escaped** (`\\`, `\n`, `\r`, `\0`), so a step's tag or
+  an event's detail can hold commas and line feeds.
+- **Every line goes to the operating system as it is written**, so it survives the app being
+  stopped. After every 5 rows, before the next one, and at the end, the files are also put on
+  the disk (`force`), so a power cut loses a few seconds at most. The steps of a plan are not
+  put on the disk one by one at the start, and the ride's clocks start once they are written:
+  the start events are stamped at session time 0, so the timeline of a ride never runs back.
+- **A row the engine counts is a row in the file.** A write that fails is counted and the
+  ride goes on: a rider on the bike is not stopped by a full disk. A sync that fails leaves
+  the next row out, counted as a failed write, and is tried again with the row after. The
+  line after a failed write starts with a NUL character and a line feed, so a half-written
+  line is never read as a shorter, valid one. A final sync that fails is counted in
+  `end.csv` as in the result the app gets; if rows are then lost all the same, a reader finds
+  fewer rows than `end.csv` counts and reports `rows.csv` (see "Nothing is made up").
+- **The small files are written whole**: `header.csv`, `info.json` and `end.csv` go to a
+  new temporary file (anything left under its name is removed first, never written into),
+  are put on the disk and renamed. A reader sees all of the file or none, and
+  a header or end file without its last line feed or one of its keys is not read.
+- **Names are put on the disk too, as best effort.** After a ride's folder and its files are
+  created, after a small file is renamed into place, after a ride is removed and when
+  `sessions/` itself is made, the folder that lists them is synced as well: on Linux, and so
+  on Android, syncing a file does not put its name on the disk. A folder sync that fails is
+  not reported, so after a power cut a name may still be lost: an `end.csv` (the ride then
+  reads as unfinished) or a removal (the ride is listed again). This cannot be checked on a
+  computer; it is done as the documentation says.
+- **A ride that cannot be recorded does not start**: `SessionStore.create` throws if the
+  folder or its first files cannot be written, and leaves nothing behind.
+- **A ride is never seen half removed.** Deleting or discarding a ride first renames its
+  folder to a hidden name of its own (`.removing-<id>`, then `-2`… if a leftover has it) in one
+  step, then empties it. If the rename
+  fails, the ride is left whole; if emptying fails, what is left is removed at the next start
+  of a ride. A ride being recorded cannot be deleted, and a recording acts on its
+  folder only while its ride is open, so it never touches a new ride that got the same name.
+- **Nothing is made up when a file is lost.** A required file (`steps.csv`, `rows.csv`,
+  `events.csv`) that is missing, cannot be read or does not start with its line of column
+  names (emptied, or cut at its start), an `end.csv` that cannot be read whole, and a
+  `rows.csv` with fewer rows than `end.csv` counts, are listed in `Recording.unreadableFiles`;
+  the rest is read as it is.
+- **Symbolic links are never followed**: one in a ride's folder is read as an unreadable
+  file, never written through, and removed itself when the ride is deleted. A link in place
+  of `sessions/` itself is never used: no ride is listed, read, deleted or created through it.
+  These checks assume that only the app writes in its private storage, as Android ensures: a
+  ride being recorded writes by path, so another writer that swapped its folder during the
+  ride is not detected.
+- **A recording from a newer version is not read**, but it stays listed, so nothing removes
+  it by mistake.
+
+Decisions:
+
+- **Plain CSV files, one per kind of line, only ever appended to.** Reason: a line is written
+  in one call and never rewritten, so a ride stopped at any moment is readable up to its last
+  whole line, and the files open in a spreadsheet as they are. One JSON file would have to be
+  rewritten every second.
+- **The engine stores `info.json` without reading it.** Reason: what the interface shows of a
+  ride later (its blocks, its name, the zones) changes with the interface; the engine needs
+  only the steps.
+- **A ride that did not end properly is read, not repaired.** It has no `end.csv`; what the app
+  does with it (finish it, offer to keep it) is slice 10.
+
+Not built yet: the Capacitor plugin that connects the engine to the interface (R0.2),
+Bluetooth and the foreground service (R0.3).
 
 ## Storage
 
 **JSON files in the app's private folder**, written through `@capacitor/filesystem`:
-`profile.json` and `draft.json` today; later one `workouts/<id>.json` per workout, `sessions/`.
+`profile.json` and `draft.json` today; later one `workouts/<id>.json` per workout. Recorded
+rides are in `sessions/`, written by the engine (see "Recorded rides" above).
 
 `draft.json` holds `{ version, blocks }`: the workout in the Builder. It is written after
 every change, and an emptied Builder is written as an empty list. Both files are read before

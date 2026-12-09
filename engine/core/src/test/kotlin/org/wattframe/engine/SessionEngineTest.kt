@@ -802,6 +802,61 @@ class SessionEngineTest {
         assertEquals(1, b.ended[0].logErrors)
     }
 
+    @Test
+    fun `the steps are handed to the recording, and one that cannot be written is counted`() {
+        val b = Bench()
+        b.startFree(steady(0, 100, "Z2"))
+        b.time.advance(2_000)
+        b.log.failSteps = true
+        assertTrue(b.engine.changeTarget(steady(0, 150, "Z3")))
+        b.time.advance(2_000)
+
+        assertEquals(listOf(0L to steady(0, 100, "Z2")), b.log.steps)
+        assertEquals(1, b.snap.logErrors)
+        assertEquals(listOf("step=1"), b.log.eventsOf(Events.LOG_ERROR).map { it.detail })
+        // The ride goes on with the step that could not be written.
+        assertEquals(150, b.snap.targetW)
+        assertEquals(RideState.RUNNING, b.snap.state)
+    }
+
+    @Test
+    fun `the time the start records take is not ridden`() {
+        val b = Bench()
+        // Each step takes 400 ms to write: ten of them take longer than a stall.
+        val slow = object : RideLog by b.log {
+            override fun step(index: Int, startMs: Long, step: Step) {
+                b.time.freeze(400)
+                b.log.step(index, startMs, step)
+            }
+        }
+        val steps = listOf(steady(1, 111)) + List(9) { steady(60, 200) }
+        assertEquals(StartResult.STARTED, b.engine.start(RideSetup(RideMode.PLAN, steps), slow))
+
+        assertEquals(RideState.RUNNING, b.snap.state)
+        assertEquals(0L, b.snap.workoutMs)
+        assertEquals(0, b.snap.stepIndex)
+        assertEquals(listOf(111), b.trainer.targetsReceived.take(1))
+    }
+
+    @Test
+    fun `the start records are stamped at the start of the session, so its timeline never runs back`() {
+        val b = Bench()
+        val slow = object : RideLog by b.log {
+            override fun step(index: Int, startMs: Long, step: Step) {
+                b.time.freeze(400)
+                b.log.step(index, startMs, step)
+            }
+        }
+        val steps = listOf(steady(1, 111)) + List(9) { steady(60, 200) }
+        assertEquals(StartResult.STARTED, b.engine.start(RideSetup(RideMode.PLAN, steps), slow))
+        b.time.advance(5_000)
+
+        val times = b.log.events.map { it.sessionMs }
+        assertEquals(times.sorted(), times)
+        assertEquals(listOf(0L, 0L), b.log.events.take(2).map { it.sessionMs })
+        assertEquals(listOf(Events.SESSION_START, Events.STEP), b.log.events.take(2).map { it.type })
+    }
+
     // ---------------------------------------------------- review round 2
 
     @Test
