@@ -1,16 +1,19 @@
 import { useEffect, useRef, useState } from "react";
+import { useDoneByWorkout } from "../../app/CompletedRidesContext";
 import { useEngine } from "../../app/EngineContext";
 import { useProfile } from "../../app/ProfileContext";
 import { useWorkouts } from "../../app/WorkoutsContext";
 import { categoryOfWorkout } from "../../domain/category";
 import { formatDay, formatMinutes } from "../../domain/dates";
 import { workoutFtp } from "../../domain/ftp";
+import { byLatestActivity, doneDay } from "../../domain/plannedDone";
 import { totalSeconds } from "../../domain/workout";
 import { ZONES } from "../../domain/zones";
 import { SecondaryButton } from "../../ui/Button";
 import { ChevronRightIcon } from "../../ui/icons";
 import { Message } from "../../ui/Message";
 import { EditFtpSheet } from "../profile/EditFtpSheet";
+import type { Workout } from "../../storage/workoutFiles";
 import { ProfileGraph } from "../workouts/ProfileGraph";
 import { planRequest, START_REFUSED, startFailed, type RideWorkout } from "./planStart";
 import { PlayIcon } from "./rideIcons";
@@ -233,12 +236,15 @@ interface NoneChosenProps {
 
 function NoneChosen({ ftp, onChoose, onPick, onBuild, onSetFtp, titleRef }: NoneChosenProps) {
   const { workouts } = useWorkouts();
-  // Newest first, as the Planned list opens. Of two saved in the same instant the later
-  // one comes first.
-  const recent = [...workouts]
-    .reverse()
-    .sort((a, b) => b.created.localeCompare(a.created))
-    .slice(0, RECENT);
+  // Null until the completed rides are read: the rows then say when each was created.
+  const done = useDoneByWorkout();
+  // Newest first, as the Planned list opens: by latest activity (last done, else created).
+  const recent = byLatestActivity(workouts, done ?? new Map()).slice(0, RECENT);
+  const dateOf = (workout: Workout) => {
+    if (done === null) return `Created ${formatDay(workout.created)}`;
+    const ridden = done.get(workout.id);
+    return ridden === undefined ? "Never done" : doneDay(ridden);
+  };
 
   return (
     <section className={styles.none} aria-labelledby="ride-choose-title">
@@ -281,12 +287,7 @@ function NoneChosen({ ftp, onChoose, onPick, onBuild, onSetFtp, titleRef }: None
                         {category?.name} · {formatMinutes(totalSeconds(workout.blocks))}
                       </span>
                     </span>
-                    {/*
-                     * The design says when each was last done. A recorded ride does not say
-                     * which planned workout it was, so, as in the Planned list, the day it
-                     * was created.
-                     */}
-                    <span className={styles.rowDate}>Created {formatDay(workout.created)}</span>
+                    <span className={styles.rowDate}>{dateOf(workout)}</span>
                     <ChevronRightIcon size={18} />
                   </button>
                 </li>

@@ -1,6 +1,7 @@
 import { App as CapacitorApp } from "@capacitor/app";
 import { Capacitor, type PluginListenerHandle } from "@capacitor/core";
-import { createContext, use, useCallback, useRef, useState } from "react";
+import { createContext, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { doneByWorkout, type Done } from "../domain/plannedDone";
 import { infoWithName } from "../domain/rideDetail";
 import { rideName, summarizeRide, type RideSummary } from "../domain/rideSummary";
 import { plannedWorkoutId } from "../features/ride/planStart";
@@ -290,4 +291,18 @@ export function useCompletedRides(): CompletedRidesValue {
   const value = use(CompletedRidesContext);
   if (!value) throw new Error("useCompletedRides needs a CompletedRidesProvider above it");
   return value;
+}
+
+/**
+ * How often each planned workout was ridden, and when last, from the completed rides; null
+ * until they are read, or when they cannot be. With [follow] the view reads them as it opens
+ * and whenever a ride ends; the Workouts view leaves it out, as it follows them already.
+ */
+export function useDoneByWorkout({ follow: following = true } = {}): Map<string, Done> | null {
+  const { completed, follow } = useCompletedRides();
+  useEffect(() => (following ? follow() : undefined), [following, follow]);
+  return useMemo(
+    () => (completed.status === "ready" ? doneByWorkout(completed.rides) : null),
+    [completed],
+  );
 }

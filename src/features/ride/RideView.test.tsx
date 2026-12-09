@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { StrictMode, useState } from "react";
+import { CompletedRidesProvider } from "../../app/CompletedRidesContext";
 import { EngineProvider } from "../../app/EngineContext";
 import { ProfileProvider } from "../../app/ProfileContext";
 import { WorkoutsProvider } from "../../app/WorkoutsContext";
@@ -8,6 +9,7 @@ import { RideSettingsProvider } from "../../app/RideSettingsContext";
 import type { CommandAnswer, EngineState, RideEnded, StartAnswer } from "../../platform/engine";
 import { dispatchBack } from "../../platform/systemBack";
 import { memoryFileStore } from "../../storage/fileStore";
+import { noRides } from "../../test/noRides";
 import { defaultRideSettings, type RideSettings } from "../../storage/rideFile";
 import { recordedRide } from "../../test/recordedRide";
 import { RideView } from "./RideView";
@@ -146,9 +148,11 @@ function renderRide({
     <ProfileProvider store={store} initial={{ ftp, name: null }}>
       <WorkoutsProvider store={store} initial={[]}>
         <RideSettingsProvider store={store} initial={settings}>
-          <EngineProvider>
-            <RideView onSaved={onSaved} plan={noPlan} />
-          </EngineProvider>
+          <CompletedRidesProvider store={store} source={noRides}>
+            <EngineProvider>
+              <RideView onSaved={onSaved} plan={noPlan} />
+            </EngineProvider>
+          </CompletedRidesProvider>
         </RideSettingsProvider>
       </WorkoutsProvider>
     </ProfileProvider>
@@ -420,9 +424,11 @@ test("leaving the Ride tab while a start is on its way and coming back does not 
     <ProfileProvider store={store} initial={{ ftp: 205, name: null }}>
       <WorkoutsProvider store={store} initial={[]}>
         <RideSettingsProvider store={store} initial={{ ...defaultRideSettings, mode: "free" }}>
-          <EngineProvider>
-            <Away />
-          </EngineProvider>
+          <CompletedRidesProvider store={store} source={noRides}>
+            <EngineProvider>
+              <Away />
+            </EngineProvider>
+          </CompletedRidesProvider>
         </RideSettingsProvider>
       </WorkoutsProvider>
     </ProfileProvider>,

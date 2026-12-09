@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { doneByWorkout } from "./plannedDone";
+import { byLatestActivity, doneByWorkout, doneCount, doneDay } from "./plannedDone";
 import type { RideSummary } from "./rideSummary";
 
 const A = "0b5c1a5e-1f6e-4c1e-9a43-6d2f0e3b7a11";
@@ -34,4 +34,29 @@ test("the latest start wins whatever the order of the list", () => {
 test("rides without a workout id count for no workout", () => {
   expect(doneByWorkout([ride("1", 1_000, null), ride("2", 2_000, null)]).size).toBe(0);
   expect(doneByWorkout([]).size).toBe(0);
+});
+
+test("the labels: the day of the latest ride, and the count", () => {
+  const now = new Date(2026, 11, 9);
+  const done = { count: 2, lastWallMs: new Date(2026, 11, 4, 18, 30).getTime() };
+  expect(doneDay(done, now)).toBe("Done 4 Dec");
+  expect(doneCount(done, now)).toBe("Done 2× · last 4 Dec");
+  const lastYear = { count: 1, lastWallMs: new Date(2025, 10, 28, 7).getTime() };
+  expect(doneDay(lastYear, now)).toBe("Done 28 Nov 2025");
+});
+
+test("workouts are ordered by their latest activity: last done, else created", () => {
+  const workout = (id: string, created: string) => ({ id, created });
+  const old = workout(A, "2026-11-01T08:00:00.000Z");
+  const recent = workout(B, "2026-12-05T08:00:00.000Z");
+  const never = workout("c", "2026-12-01T08:00:00.000Z");
+  const saved = [old, never, recent];
+  // Nothing ridden: by creation, newest first.
+  expect(byLatestActivity(saved, new Map())).toEqual([recent, never, old]);
+  // The oldest workout was ridden yesterday: it comes first.
+  const done = new Map([[A, { count: 1, lastWallMs: Date.parse("2026-12-08T08:00:00.000Z") }]]);
+  expect(byLatestActivity(saved, done)).toEqual([old, recent, never]);
+  // Of two saved in the same instant, the later saved first.
+  const twin = workout("d", recent.created);
+  expect(byLatestActivity([recent, twin], new Map())).toEqual([twin, recent]);
 });

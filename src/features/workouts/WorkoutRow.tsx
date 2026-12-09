@@ -1,5 +1,6 @@
 import type { Category } from "../../domain/category";
 import { ZONES, type ZoneId } from "../../domain/zones";
+import { CheckIcon } from "../../ui/icons";
 import styles from "./WorkoutRow.module.css";
 
 /** A stretch of a workout or a ride as the thumbnail draws it. */
@@ -48,6 +49,11 @@ interface WorkoutRowProps {
   shape: readonly ThumbPart[];
   /** The dates on the right, newest first: "Created 5 Dec". */
   dates: readonly string[];
+  /**
+   * A planned workout that was ridden: "Done 4 Dec", first and in green with a check; the
+   * dates then go under it, smaller.
+   */
+  done?: string;
   /** Marks a workout that was just saved. */
   isNew?: boolean;
   /** Opens the workout's own view. Without it the row is not a button. */
@@ -66,6 +72,7 @@ export function WorkoutRow({
   duration,
   shape,
   dates,
+  done,
   isNew,
   onOpen,
   focusId,
@@ -111,8 +118,16 @@ export function WorkoutRow({
         </span>
       </span>
       <span className={styles.dates}>
+        {done === undefined ? null : (
+          <span className={styles.done}>
+            <CheckIcon size={13} weight={2.6} />
+            {done}
+          </span>
+        )}
         {dates.map((date) => (
-          <span key={date}>{date}</span>
+          <span key={date} className={done === undefined ? undefined : styles.under}>
+            {date}
+          </span>
         ))}
       </span>
     </Row>

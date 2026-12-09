@@ -1,7 +1,9 @@
 import { useId, useState } from "react";
+import { useDoneByWorkout } from "../../app/CompletedRidesContext";
 import { useWorkouts } from "../../app/WorkoutsContext";
 import { categoryOfWorkout } from "../../domain/category";
 import { formatDay, formatMinutes } from "../../domain/dates";
+import { doneCount } from "../../domain/plannedDone";
 import { timeInZones } from "../../domain/timeInZones";
 import {
   formatDuration,
@@ -20,7 +22,7 @@ import type { Draft } from "../../storage/draftFile";
 import type { Workout } from "../../storage/workoutFiles";
 import { PrimaryButton } from "../../ui/Button";
 import { ConfirmSheet } from "../../ui/ConfirmSheet";
-import { MoreIcon, PlayIcon } from "../../ui/icons";
+import { CheckIcon, MoreIcon, PlayIcon } from "../../ui/icons";
 import { RampIcon } from "../../ui/RampIcon";
 import { ZoneBadge, ZoneName } from "../../ui/ZoneBadge";
 import { ReplaceBlocksSheet, useLoadIntoBuilder } from "./loadIntoBuilder";
@@ -68,6 +70,8 @@ export function PlannedWorkoutView({
     builder.clearFailed();
   };
 
+  // The rides of it: also counted while the view is open, as a ride can end meanwhile.
+  const done = useDoneByWorkout()?.get(workout.id);
   const { blocks } = workout;
   const category = ZONES.find((zone) => zone.id === categoryOfWorkout(blocks, ftp));
   const zones = timeInZones(blocks, ftp);
@@ -96,7 +100,19 @@ export function PlannedWorkoutView({
         <span className={styles.dot} data-zone={category?.id} aria-hidden="true" />
         {category?.name} · {formatMinutes(totalSeconds(blocks))} · FTP {ftp} W
       </p>
-      <p className={styles.created}>Created {formatDay(workout.created)}</p>
+      <p className={styles.created}>
+        {/* One flex item, as on the board: "Created 18 Nov ·", then the rides of it. */}
+        <span>
+          Created {formatDay(workout.created)}
+          {done === undefined ? null : " ·"}
+        </span>
+        {done === undefined ? null : (
+          <span className={styles.done}>
+            <CheckIcon size={13} weight={2.6} />
+            {doneCount(done)}
+          </span>
+        )}
+      </p>
 
       <div className={styles.graph}>
         <ProfileGraph blocks={blocks} ftp={ftp} />
@@ -214,8 +230,7 @@ export function PlannedWorkoutView({
       {open?.sheet === "delete" ? (
         <ConfirmSheet
           title={`Delete “${workout.name}”?`}
-          // Not the board's sentence about completed rides: there are none before R0.2.
-          text="It's removed from Planned."
+          text={`It's removed from Planned.${keptRides(done?.count ?? 0)}`}
           cancelLabel="Cancel"
           confirmLabel="Delete"
           failure="The workout could not be deleted. Try again."
@@ -237,4 +252,12 @@ export function PlannedWorkoutView({
       ) : null}
     </article>
   );
+}
+
+/** What the Delete sheet says of the workout's completed rides: they are kept. */
+function keptRides(count: number): string {
+  if (count === 0) return "";
+  return count === 1
+    ? " Your completed ride of this workout stays in Completed."
+    : ` Your ${count} completed rides of this workout stay in Completed.`;
 }

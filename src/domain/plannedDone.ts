@@ -1,3 +1,4 @@
+import { formatDay } from "./dates";
 import type { RideSummary } from "./rideSummary";
 
 /** How often a planned workout was ridden, and when last: what the Planned side shows. */
@@ -25,4 +26,37 @@ export function doneByWorkout(rides: readonly RideSummary[]): Map<string, Done> 
     });
   }
   return done;
+}
+
+/** The day of the latest ride, as the Planned side says it: "Done 4 Dec". */
+export function doneDay(done: Done, now: Date = new Date()): string {
+  return `Done ${formatDay(new Date(done.lastWallMs).toISOString(), now)}`;
+}
+
+/** The count and the latest ride, as the Planned workout view says them: "Done 2× · last 4 Dec". */
+export function doneCount(done: Done, now: Date = new Date()): string {
+  return `Done ${done.count}× · last ${formatDay(new Date(done.lastWallMs).toISOString(), now)}`;
+}
+
+/** The instant of a workout's latest activity, in milliseconds: its last ride, else its creation. */
+function latestActivity(workout: { id: string; created: string }, done: Map<string, Done>) {
+  const created = Date.parse(workout.created);
+  const last = done.get(workout.id)?.lastWallMs;
+  return last === undefined ? created : Math.max(created, last);
+}
+
+/**
+ * The planned workouts newest first, as the Planned list opens: by their latest activity
+ * (last done, else created), as the design orders them. `workouts` is in the order of
+ * saving, so of two with the same instant the later saved comes first.
+ */
+export function byLatestActivity<T extends { id: string; created: string }>(
+  workouts: readonly T[],
+  done: Map<string, Done>,
+): T[] {
+  return [...workouts]
+    .reverse()
+    .map((workout) => ({ workout, at: latestActivity(workout, done) }))
+    .sort((a, b) => b.at - a.at)
+    .map(({ workout }) => workout);
 }

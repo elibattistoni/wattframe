@@ -142,3 +142,23 @@ test("a ride whose recording cannot be summed up hides only itself", async () =>
   expect(rides.map((item) => item.name)).toEqual(["Intact"]);
   expect([...(await loadRideSummaries(store)).keys()]).toEqual([intact.id]);
 });
+
+test("a planned ride's summary keeps its workout's id, also once kept and read back", async () => {
+  const store = memoryFileStore();
+  const workoutId = "0b5c1a5e-1f6e-4c1e-9a43-6d2f0e3b7a11";
+  const info = (id?: string) => JSON.stringify({ version: 1, name: "Sweet Spot", workoutId: id });
+  const rides = [
+    ride(0, "", { mode: "plan", info: info(workoutId) }),
+    // Recorded before rides kept the id.
+    ride(1, "", { mode: "plan", info: info() }),
+    // A free ride's info never names a planned workout, whatever it holds.
+    ride(2, "", { mode: "free", info: info(workoutId) }),
+  ];
+  const source = sourceOf(rides);
+
+  const first = await loadCompleted(store, source, 250);
+  expect(first.map((item) => item.workoutId)).toEqual([null, null, workoutId]);
+  const again = await loadCompleted(store, source, 250);
+  expect(again).toEqual(first);
+  expect(source.readRide).toHaveBeenCalledTimes(3);
+});

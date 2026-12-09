@@ -71,8 +71,21 @@
 
 .created {
   margin: 6px var(--gutter) 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 6px;
   font: var(--text-detail);
   color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The rides of it: a check and "Done 2× · last 4 Dec", in green. */
+.done {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-positive);
 }
 
 /* The category's colour is its zone's (Recovery in the lighter grey), as in the list. */
