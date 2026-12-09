@@ -142,6 +142,13 @@ test("a Discard refused for a ride still interrupted can be tried again", async 
   await screen.findByText("The ride could not be discarded. Try again.");
   expect(refuse).toHaveBeenCalledTimes(1);
   expect((await engine.listInterrupted()).rides).toHaveLength(1);
+
+  // Refused, and the ride cannot be read now: tried again too, never passed over.
+  answers.set("readRide", () => Promise.resolve({ ride: null }));
+  fireEvent.click(confirm.getByRole("button", { name: "Discard" }));
+  await waitFor(() => expect(refuse).toHaveBeenCalledTimes(2));
+  await screen.findByText("The ride could not be discarded. Try again.");
+  expect(screen.getByRole("dialog", { name: "Discard this ride?" })).toBeTruthy();
 });
 
 test("several interrupted rides are offered one after another, newest first", async () => {
