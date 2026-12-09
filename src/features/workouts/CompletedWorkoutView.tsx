@@ -332,14 +332,17 @@ export function CompletedWorkoutView({
       </div>
 
       {again ? (
-        <div className={styles.footer}>
-          {/* Board 14: the message floats above the footer, over the end of the view. */}
+        <>
+          {/* Board 14: the message floats above the footer over the view, and takes its own
+              place at the end so that it never covers the last section. */}
           <div className={styles.footerMessage}>{message}</div>
-          <PrimaryButton onClick={() => onRideAgain(again)}>
-            <PlayIcon size={18} />
-            Ride again
-          </PrimaryButton>
-        </div>
+          <div className={styles.footer}>
+            <PrimaryButton onClick={() => onRideAgain(again)}>
+              <PlayIcon size={18} />
+              Ride again
+            </PrimaryButton>
+          </div>
+        </>
       ) : (
         message
       )}

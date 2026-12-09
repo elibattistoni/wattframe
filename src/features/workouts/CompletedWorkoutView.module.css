@@ -20,7 +20,6 @@
 .footer {
   position: sticky;
   bottom: 0;
-  margin-top: auto;
   padding: var(--space-3) var(--gutter) calc(var(--space-6) + var(--inset-bottom));
   display: grid;
   border-top: 1px solid var(--color-border);
@@ -32,12 +31,23 @@
   gap: var(--space-2);
 }
 
-/* Board 14: "Workout complete" floats just above the footer, over the end of the view. */
+/*
+ * Board 14: "Workout complete" floats just above the footer while the view scrolls under
+ * it. Sticky, not absolute: it keeps its own place at the end of the view, so at the bottom
+ * of the scroll it sits under the last section instead of over it. Its bottom is the
+ * footer's height (padding, the 52 px button, the border) plus the gap.
+ */
 .footerMessage {
-  position: absolute;
-  left: var(--gutter);
-  right: var(--gutter);
-  bottom: calc(100% + var(--space-3));
+  position: sticky;
+  z-index: 1;
+  bottom: calc(var(--space-3) + 52px + var(--space-6) + var(--inset-bottom) + 1px + var(--space-3));
+  /* On a short view, it and the footer go to the bottom together. */
+  margin: auto var(--gutter) var(--space-3);
+}
+
+/* With no message, it takes no room. */
+.footerMessage:has(> [role="status"]:empty) {
+  margin-bottom: 0;
 }
 
 .titleRow {

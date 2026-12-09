@@ -196,5 +196,22 @@ for (const size of [
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
     expect(overflow).toBe(0);
+
+    // At the bottom of the scroll, the message sits under the last section, not over it.
+    // The view scrolls in its own box, not the page: to its bottom.
+    await page.getByRole("heading", { level: 1 }).evaluate((element) => {
+      for (let box = element.parentElement; box; box = box.parentElement) {
+        if (box.scrollHeight > box.clientHeight + 1) box.scrollTop = box.scrollHeight;
+      }
+    });
+    const zones = page.getByRole("region", { name: "Time in zones" });
+    const message = page.getByRole("status").filter({ hasText: "Workout complete" });
+    await expect(message).toBeInViewport({ ratio: 1 });
+    await expect(async () => {
+      const last = await zones.boundingBox();
+      const over = await message.boundingBox();
+      expect(last && over && last.y + last.height <= over.y).toBe(true);
+    }).toPass();
+    await page.screenshot({ path: `test-results/completed-plan-end-${size.width}.png` });
   });
 }
