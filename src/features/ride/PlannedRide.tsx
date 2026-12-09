@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useProfile } from "../../app/ProfileContext";
 import { useRideSettings } from "../../app/RideSettingsContext";
+import type { RideMetricId } from "../../domain/rideMetrics";
 import { formatDuration, zoneOfWatts } from "../../domain/workout";
 import type { ZoneId } from "../../domain/zones";
 import type { EngineState } from "../../platform/engine";
@@ -10,6 +11,7 @@ import { BlockChangeEdge } from "./BlockChangeEdge";
 import { planPlace, secondsLeft, stepProgress, workoutLeftMs, type PlanRow } from "./planProgress";
 import { RideProgressGraph } from "./RideProgressGraph";
 import { rideTime } from "./RideSheets";
+import { ShownWhileRidingButton } from "./ShownWhileRidingSheet";
 import { useBlockCountdown } from "./useBlockCountdown";
 import { usePlannedRide } from "./usePlannedRide";
 import styles from "./PlannedRide.module.css";
@@ -20,6 +22,10 @@ interface PlannedRideProps {
   notice: React.ReactNode;
   /** "Target 189 W", or what Resume will apply after the trainer was lost. */
   target: React.ReactNode;
+  /** The energy the view has added up (`rideTotals`), or null before there is any. */
+  energyKj: number | null;
+  /** Opens "Shown while riding"; null while the ride is not running (the icon is disabled). */
+  onChooseShown: (() => void) | null;
 }
 
 /** A measured value, or "—" when it is missing: never 0 for a value that did not come. */
@@ -50,23 +56,52 @@ function zoneLabel(row: PlanRow): string {
  * The Ride view in plan mode (board 3 of "Ride v1", board 5 of "Android v1"), above its
  * buttons: the workout's name and where the ride is in it; the block list, one row for each
  * step, done steps dimmed with a check and the current one marked "NOW" with its progress;
- * the power with the target and its zone; "Block ends in"; heart rate, cadence, the time
- * ridden and the workout left; the workout graph. Before each block change, the countdown
+ * the power with the target and its zone; "Block ends in"; the values the rider chose in
+ * "Shown while riding" (the sliders icon; until then heart rate, cadence, the time ridden
+ * and the workout left); the workout graph. Before each block change, the countdown
  * pulses the edge of the screen and plays the alert sound (board 19 of "Android v1"), unless
  * "Block change alerts" is off.
  */
-export function PlannedRide({ state, notice, target }: PlannedRideProps) {
+export function PlannedRide({ state, notice, target, energyKj, onChooseShown }: PlannedRideProps) {
   const { ftp: profileFtp } = useProfile().profile;
+  const { blockAlerts, planMetrics } = useRideSettings().settings;
   const ride = usePlannedRide(state, profileFtp);
   const hold = state.state === "hold";
   const ftp = ride?.ftp ?? profileFtp;
   const zone = ftp !== null && state.targetW !== null ? zoneOfWatts(state.targetW, ftp) : null;
   const rows = ride?.rows ?? NO_ROWS;
-  const beat = useBlockCountdown(state, rows, useRideSettings().settings.blockAlerts);
+  const beat = useBlockCountdown(state, rows, blockAlerts);
   const current = rows.find((row) => row.index === state.stepIndex) ?? null;
   const place = planPlace(rows, state.stepIndex);
   const left = secondsLeft(state.stepRemainingMs);
   const workoutLeft = secondsLeft(workoutLeftMs(state));
+
+  /** The value of a chosen metric, as board 3 shows it, with its short label. */
+  const metric = (id: RideMetricId): { label: string; value: React.ReactNode } | null => {
+    switch (id) {
+      case "heartRate":
+        return { label: "Heart rate", value: <Measured value={state.heartRateBpm} unit="bpm" /> };
+      case "cadence":
+        return { label: "Cadence", value: <Measured value={state.cadenceRpm} unit="rpm" /> };
+      case "elapsed":
+        return { label: "Elapsed", value: rideTime(state) };
+      case "energy":
+        return { label: "Energy", value: <Measured value={energyKj} unit="kJ" /> };
+      case "workoutLeft":
+        return {
+          label: "Workout left",
+          value: workoutLeft === null ? "—" : formatDuration(workoutLeft),
+        };
+      case "timeInBlock":
+        return {
+          label: "In block",
+          value: current ? formatDuration(Math.floor(state.stepElapsedMs / 1000)) : "—",
+        };
+      default:
+        // Free-ride values (Average power in zone) are never in a planned ride's list.
+        return null;
+    }
+  };
 
   // The list follows the ride: the current step is kept in sight, with the one before it.
   const nowRow = useRef<HTMLLIElement>(null);
@@ -86,6 +121,11 @@ export function PlannedRide({ state, notice, target }: PlannedRideProps) {
           {ride?.name ?? "Planned workout"}
         </h2>
         <p className={styles.place}>{place ?? " "}</p>
+        <ShownWhileRidingButton
+          className={styles.sliders}
+          disabled={onChooseShown === null}
+          onClick={() => onChooseShown?.()}
+        />
       </div>
 
       {notice}
@@ -160,28 +200,15 @@ export function PlannedRide({ state, notice, target }: PlannedRideProps) {
             <dd className={styles.bigValue}>{left === null ? "—" : formatDuration(left)}</dd>
           </dl>
           <dl className={styles.metrics}>
-            <div>
-              <dt className={styles.label}>Heart rate</dt>
-              <dd className={styles.metric}>
-                <Measured value={state.heartRateBpm} unit="bpm" />
-              </dd>
-            </div>
-            <div>
-              <dt className={styles.label}>Cadence</dt>
-              <dd className={styles.metric}>
-                <Measured value={state.cadenceRpm} unit="rpm" />
-              </dd>
-            </div>
-            <div>
-              <dt className={styles.label}>Elapsed</dt>
-              <dd className={styles.metric}>{rideTime(state)}</dd>
-            </div>
-            <div>
-              <dt className={styles.label}>Workout left</dt>
-              <dd className={styles.metric}>
-                {workoutLeft === null ? "—" : formatDuration(workoutLeft)}
-              </dd>
-            </div>
+            {planMetrics.map((id) => {
+              const shown = metric(id);
+              return shown ? (
+                <div key={id}>
+                  <dt className={styles.label}>{shown.label}</dt>
+                  <dd className={styles.metric}>{shown.value}</dd>
+                </div>
+              ) : null;
+            })}
           </dl>
         </div>
       </div>

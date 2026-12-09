@@ -7,7 +7,7 @@ import { WorkoutsProvider } from "../../app/WorkoutsContext";
 import { expand, type Block } from "../../domain/workout";
 import type { EngineState, RecordedRide } from "../../platform/engine";
 import { memoryFileStore } from "../../storage/fileStore";
-import { defaultRideSettings } from "../../storage/rideFile";
+import { defaultRideSettings, type RideSettings } from "../../storage/rideFile";
 import { planRideInfo } from "./planStart";
 import { RideView } from "./RideView";
 
@@ -110,12 +110,15 @@ afterEach(() => {
   fake.readRideSoFar.mockReset();
 });
 
-async function renderRide(state: EngineState) {
+async function renderRide(state: EngineState, settings: Partial<RideSettings> = {}) {
   const store = memoryFileStore();
   render(
     <ProfileProvider store={store} initial={{ ftp: FTP, name: null }}>
       <WorkoutsProvider store={store} initial={[]}>
-        <RideSettingsProvider store={store} initial={{ ...defaultRideSettings, mode: "plan" }}>
+        <RideSettingsProvider
+          store={store}
+          initial={{ ...defaultRideSettings, mode: "plan", ...settings }}
+        >
           <EngineProvider>
             <RideView
               plan={{
@@ -133,6 +136,7 @@ async function renderRide(state: EngineState) {
   act(() => fake.onState?.(state));
   // The recording's read answers.
   await act(() => Promise.resolve());
+  return store;
 }
 
 const blocks = () => screen.getByRole("list", { name: "Workout blocks" });
@@ -170,6 +174,82 @@ test("power with the target and its zone, the block's time left, and the metrics
   expect(values("Cadence")).toBe("Cadence91rpm");
   expect(values("Elapsed")).toBe("Elapsed30:19");
   expect(values("Workout left")).toBe("Workout left35:41");
+});
+
+// "Shown while riding" in plan mode: the sliders icon, and a planned ride's own choice.
+const shownValues = () =>
+  [...document.querySelectorAll("dt")]
+    .map((term) => term.textContent)
+    .filter((label) => label !== "Power" && label !== "Block ends in");
+
+test("the sliders icon opens the sheet with a planned ride's values; a choice applies at once", async () => {
+  const store = await renderRide(riding());
+  expect(shownValues()).toEqual(["Heart rate", "Cadence", "Elapsed", "Workout left"]);
+
+  fireEvent.click(screen.getByRole("button", { name: "Shown while riding" }));
+  const sheet = screen.getByRole("dialog", { name: "Shown while riding" });
+  expect(sheet.textContent).toContain("Power and Block ends in are always shown");
+  expect(
+    within(sheet)
+      .getAllByRole("switch")
+      .map((item) => item.textContent),
+  ).toEqual([
+    "Heart rate",
+    "Cadence",
+    "Elapsed time",
+    "Energy",
+    "Time left in workout",
+    "Time in current block",
+  ]);
+  expect(within(sheet).getByRole("status").textContent).toBe(
+    "4 of 4 chosen · turn one off to choose another",
+  );
+
+  fireEvent.click(within(sheet).getByRole("switch", { name: "Time left in workout" }));
+  fireEvent.click(within(sheet).getByRole("switch", { name: "Time in current block" }));
+
+  expect(shownValues()).toEqual(["Heart rate", "Cadence", "Elapsed", "In block"]);
+  expect(screen.getByText("In block", { selector: "dt" }).parentElement?.textContent).toBe(
+    "In block4:19",
+  );
+  await act(() => Promise.resolve());
+  const file = JSON.parse(store.files.get("ride.json") ?? "{}");
+  expect(file.planMetrics).toEqual(["heartRate", "cadence", "elapsed", "timeInBlock"]);
+  // A free ride keeps its own choice.
+  expect(file.metrics).toEqual(["heartRate", "cadence", "elapsed"]);
+});
+
+test("the values chosen fill board 3's slots, in the order of the sheet", async () => {
+  // As `ride.json` gives them: cleaned and in order.
+  await renderRide(riding(), { planMetrics: ["energy", "timeInBlock"] });
+  expect(shownValues()).toEqual(["Energy", "In block"]);
+  // The view has seen one state: no energy added up yet is "—", never 0.
+  expect(screen.getByText("Energy", { selector: "dt" }).parentElement?.textContent).toMatch(
+    /^Energy(—|\d+kJ)$/,
+  );
+});
+
+test("none chosen: only the power and Block ends in", async () => {
+  await renderRide(riding(), { planMetrics: [] });
+  expect(shownValues()).toEqual([]);
+  expect(screen.getByText("Block ends in")).toBeTruthy();
+});
+
+test("the sliders icon is disabled on hold, and a hold closes the sheet", async () => {
+  await renderRide(riding());
+  fireEvent.click(screen.getByRole("button", { name: "Shown while riding" }));
+  expect(screen.getByRole("dialog", { name: "Shown while riding" })).toBeTruthy();
+
+  act(() =>
+    fake.onState?.(
+      riding({ state: "hold", holdReason: "trainer_disconnected", trainer: "reconnecting" }),
+    ),
+  );
+
+  expect(screen.queryByRole("dialog", { name: "Shown while riding" })).toBeNull();
+  expect(
+    screen.getByRole<HTMLButtonElement>("button", { name: "Shown while riding" }).disabled,
+  ).toBe(true);
 });
 
 test("the graph says how far the ride is, and draws the power ridden", async () => {
