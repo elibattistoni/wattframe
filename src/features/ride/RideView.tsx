@@ -15,7 +15,8 @@ import styles from "./RideView.module.css";
  *
  * When the ride it showed ends, the Ride ready view opens on the tab of the mode that was
  * ridden. After "End and save" it says "Ride saved" (until the completed workout view of
- * R0.2 slice 7 takes that place); after "Discard ride" it says nothing.
+ * R0.2 slice 7 takes that place), or, when the engine could not write all of it, that the
+ * phone could not store all of it; after "Discard ride" it says nothing.
  */
 export function RideView() {
   const { state } = useEngine();
@@ -70,9 +71,15 @@ export function RideView() {
           // Another ride is another view: its sheets and its stepper do not carry over.
           <RidingView key={state.rideId} state={state} />
         ) : (
-          <RideReadyView saved={ending?.reason === "user_end"} onStart={() => setEnding(null)} />
+          <RideReadyView saved={savedOf(ending)} onStart={() => setEnding(null)} />
         )}
       </div>
     </>
   );
+}
+
+/** What the Ride ready view says about the ride that just ended. */
+function savedOf(ending: RideEnded | null): "whole" | "partly" | null {
+  if (ending?.reason !== "user_end") return null;
+  return ending.writeErrors === 0 ? "whole" : "partly";
 }

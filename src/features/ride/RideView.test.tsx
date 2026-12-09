@@ -556,6 +556,23 @@ test("End and save ends the ride: the Ride ready view says “Ride saved”, on 
   expect(screen.queryByText("Ride saved")).toBeNull();
 });
 
+test("a ride the phone could not store whole says so, instead of “Ride saved”", async () => {
+  renderRide({ state: riding({ state: "paused" }) });
+  const end = ended("user_end");
+  const partly = { ...end, lastEnded: end.lastEnded && { ...end.lastEnded, writeErrors: 2 } };
+  fake.end.mockResolvedValueOnce(done(partly));
+  fireEvent.click(sheetButton("Paused", "End and save"));
+  await flush();
+
+  engineSays(partly);
+  await waitFor(() =>
+    expect(
+      screen.getByText("The ride ended, but the phone could not store all of it"),
+    ).toBeTruthy(),
+  );
+  expect(screen.queryByText("Ride saved")).toBeNull();
+});
+
 test("“End and save” on “Pause or end?” ends the ride without pausing it", async () => {
   renderRide({ state: riding() });
   fireEvent.click(pauseButton());

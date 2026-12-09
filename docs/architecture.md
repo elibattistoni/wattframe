@@ -837,8 +837,11 @@ while one exists.
   assume the trainer still holds it.
 - **When the ride ends**, `RideView` finds its end in `lastEnded` (also an end whose event
   it missed), switches the Ride ready view to the tab of the mode ridden and, after End and
-  save, says "Ride saved" above Start. **Temporary, until the completed workout view (R0.2
-  slice 7):** "Ride saved" stands in for it; the ride is on the phone.
+  save, says "Ride saved" above Start. When the engine counted write errors
+  (`lastEnded.writeErrors`), it says "The ride ended, but the phone could not store all of
+  it" instead: the ride may be missing from the Completed list. **Temporary, until the
+  completed workout view (R0.2 slice 7):** "Ride saved" stands in for it. The focus moves
+  to the title of the new view when a ride starts, ends or takes the place of another.
 - **The shell during a ride** (`App.tsx`): while a ride exists the bottom bar is hidden and
   the Ride destination is shown, also for a ride found when the app starts; when it ends,
   the Ride ready view is there. One line on the Ride ready view says that the trainer and

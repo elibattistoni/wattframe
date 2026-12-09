@@ -37,10 +37,11 @@ function percentRange(zone: Zone): string {
 
 interface RideReadyViewProps {
   /**
-   * The ride shown before was ended with "End and save": the view says "Ride saved".
-   * Temporary, until the completed workout view (R0.2 slice 7) takes that place.
+   * The ride shown before was ended with "End and save": "whole" says "Ride saved";
+   * "partly" says that the phone could not store all of it (the engine counted write
+   * errors). Temporary, until the completed workout view (R0.2 slice 7) takes that place.
    */
-  saved?: boolean;
+  saved?: "whole" | "partly" | null;
   /** The rider tapped Start: what the view said about the last ride is old news. */
   onStart?: () => void;
 }
@@ -51,7 +52,7 @@ interface RideReadyViewProps {
  * starts (the warm-up, or steady in a zone) and starts it. Without an FTP, Start asks for
  * one first: every watt target comes from it.
  */
-export function RideReadyView({ saved = false, onStart }: RideReadyViewProps) {
+export function RideReadyView({ saved = null, onStart }: RideReadyViewProps) {
   const id = useId();
   const { settings, chooseMode } = useRideSettings();
   const mode = settings.mode;
@@ -247,7 +248,17 @@ function FreeRidePanel({ saved, onStart }: RideReadyViewProps) {
       {/* Pinned to the bottom of the view: on a short phone the tiles scroll, Start stays. */}
       <div className={styles.startBar}>
         {/* Not on the design: the completed workout view (R0.2 slice 7) will replace it. */}
-        <Message text={saved ? "Ride saved" : null} placement="bar" />
+        <Message
+          text={
+            saved === "whole"
+              ? "Ride saved"
+              : saved === "partly"
+                ? "The ride ended, but the phone could not store all of it"
+                : null
+          }
+          tone={saved === "partly" ? "problem" : "done"}
+          placement="bar"
+        />
         {problem ? (
           <p role="alert" className={styles.problem}>
             {problem}
