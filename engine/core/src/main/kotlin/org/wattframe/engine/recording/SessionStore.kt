@@ -224,10 +224,21 @@ class SessionStore internal constructor(private val root: File, private val sink
      * no end file that can be read whole (the app was stopped during the ride). The rides
      * being recorded are never among them.
      */
-    fun interruptedIds(): List<String> = ids().filter { id ->
-        if (id in open) return@filter false
-        val entry = entry(id) ?: return@filter false
-        entry.end == null
+    fun interruptedIds(): List<String> = ids().filter { id -> isInterrupted(id) }
+
+    /**
+     * True if the ride's folder has a header this version reads and no end file at all, and
+     * the ride is not being recorded. Anything by the end file's name (one that cannot be read,
+     * is cut off, comes from a newer version, or is not a plain file) means the ride ended, or
+     * may have: it is left alone, never replaced or removed as interrupted. An end file is
+     * always written whole (a temporary file, then renamed), so a ride stopped while it was
+     * written has either the whole file or none.
+     */
+    private fun isInterrupted(id: String): Boolean {
+        if (id in open) return false
+        entry(id) ?: return false
+        // Only a file certainly not there: one that cannot even be checked counts as there.
+        return Files.notExists(File(File(root, id), Format.END_FILE).toPath(), LinkOption.NOFOLLOW_LINKS)
     }
 
     /**
@@ -238,7 +249,8 @@ class SessionStore internal constructor(private val root: File, private val sink
      *
      * True if the ride is now ended and kept: also when it already was (a second Save).
      * False, and nothing written, if there is no such ride, its header cannot be read or names
-     * another ride, it is still being recorded, or it was discarded.
+     * another ride, it is still being recorded, it was discarded, or its end file is there but
+     * cannot be read (it is never replaced).
      *
      * @throws IOException if the end file could not be written. The ride is then as it was.
      */
@@ -247,6 +259,8 @@ class SessionStore internal constructor(private val root: File, private val sink
         val entry = entry(id) ?: return false
         val known = entry.end
         if (known != null) return known.reason != EndReason.DISCARDED
+        // An end file that is there but cannot be read: not this call's to replace.
+        if (!isInterrupted(id)) return false
         val recording = read(id) ?: return false
         Disk.writeWhole(File(File(root, id), Format.END_FILE), Format.endText(interruptedEnd(recording)))
         return true
@@ -254,15 +268,14 @@ class SessionStore internal constructor(private val root: File, private val sink
 
     /**
      * Removes a ride that did not end properly, as the rider asked ("Discard ride" on the
-     * Interrupted ride sheet). Only such a ride: one that ended, or a folder that cannot be
-     * read as a ride, is left alone, and so is a ride being recorded. True if there is no
-     * folder: the ride is gone either way.
+     * Interrupted ride sheet). Only such a ride: one that ended, one with an end file that
+     * cannot be read, a folder that cannot be read as a ride, and a ride being recorded are
+     * left alone. True if there is no folder: the ride is gone either way.
      */
     fun discardInterrupted(id: String): Boolean {
         if (!isId(id) || id in open || rootIsLink()) return false
         if (!Files.exists(File(root, id).toPath(), LinkOption.NOFOLLOW_LINKS)) return true
-        val entry = entry(id) ?: return false
-        if (entry.end != null) return false
+        if (!isInterrupted(id)) return false
         return delete(id)
     }
 

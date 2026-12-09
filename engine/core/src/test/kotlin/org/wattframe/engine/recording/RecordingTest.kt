@@ -970,12 +970,55 @@ class RecordingTest {
     }
 
     @Test
+    fun `an end file that is there but cannot be read is never replaced or removed`() {
+        val ride = start(RideMode.PLAN, listOf(steady(3, 100)))
+        ride.bench.time.advance(3_000)
+        val end = file(ride, Format.END_FILE)
+        val whole = end.readText()
+        val damaged = listOf(
+            "cut off" to { end.writeText("version,1\nreason,comp") },
+            "a newer version" to { end.writeText(whole.replace("version,1", "version,2")) },
+            "an unknown reason" to { end.writeText(whole.replace("reason,complete", "reason,someday")) },
+            "not a plain file" to { end.delete(); end.mkdir(); File(end, "x").writeText("x") },
+        )
+        for ((what, damage) in damaged) {
+            damage()
+            val before = bytesOf(ride)
+            val store = nextLaunch()
+            assertNull(assertNotNull(store.entry(ride.id)).end, what)
+            assertEquals(emptyList(), store.interruptedIds(), what)
+            assertFalse(store.finishInterrupted(ride.id), what)
+            assertFalse(store.discardInterrupted(ride.id), what)
+            assertTrue(Files.exists(end.toPath()), what)
+            assertEquals(before, bytesOf(ride), what)
+            end.deleteRecursively()
+            end.writeText(whole)
+        }
+
+        // A whole end file that cannot be opened (not when the tests run as root).
+        assertTrue(end.setReadable(false))
+        try {
+            if (!end.canRead()) {
+                val store = nextLaunch()
+                assertEquals(emptyList(), store.interruptedIds())
+                assertFalse(store.finishInterrupted(ride.id))
+                assertFalse(store.discardInterrupted(ride.id))
+                assertTrue(File(root, ride.id).isDirectory)
+            }
+        } finally {
+            end.setReadable(true)
+        }
+        assertEquals(whole, end.readText())
+    }
+
+    @Test
     fun `an end file that cannot be written leaves the interrupted ride as it was`() {
         val ride = start(RideMode.FREE, listOf(steady(0, 120, "Z2")))
         ride.bench.time.advance(3_000)
-        // Something in the way of the end file: it cannot be put in place.
-        assertTrue(file(ride, Format.END_FILE).mkdir())
-        File(file(ride, Format.END_FILE), "x").writeText("x")
+        // Something in the way of the end file's temporary file: it cannot be written.
+        val tmp = File(File(root, ride.id), Format.END_FILE + ".tmp")
+        assertTrue(tmp.mkdir())
+        File(tmp, "x").writeText("x")
 
         val store = nextLaunch()
         assertEquals(listOf(ride.id), store.interruptedIds())
