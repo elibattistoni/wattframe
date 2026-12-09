@@ -200,7 +200,7 @@ test("Save workout sits at the bottom of the Builder, and the sheet fits the scr
   await expect(page.getByRole("heading", { name: "No planned workouts yet" })).toBeVisible();
 });
 
-test("the Undo message floats above Save workout and the Builder still fits the screen", async ({
+test("the Undo message sits above Save workout and the Builder still fits the screen", async ({
   page,
 }) => {
   await openAsRider(page);
@@ -215,9 +215,9 @@ test("the Undo message floats above Save workout and the Builder still fits the 
   await sheet(page)
     .getByRole("button", { name: /^Delete block/ })
     .tap();
-  await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeVisible();
 
-  // The message takes no room: nothing scrolls, and Save workout stays where it was.
+  // On a 360 × 728 view the message fits: nothing scrolls, and Save workout stays where it was.
   expect(await fits()).toBe(true);
   const save = await boxOf(page.getByRole("button", { name: "Save workout" }));
   const bar = await boxOf(page.getByRole("navigation", { name: "Main" }));
@@ -240,4 +240,47 @@ test("the Undo message floats above Save workout and the Builder still fits the 
   expect(await fits()).toBe(true);
   const alone = await boxOf(message);
   expect(Math.round(bar.y - (alone.y + alone.height))).toBe(12);
+});
+
+test("on a shorter screen the view scrolls under the message: the total is never covered for good", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 560 });
+  await openAsRider(page);
+  await goTo(page, "Builder");
+  await addBlock(page, /Recovery/);
+  await addBlock(page, /Threshold/);
+  await page.getByRole("button", { name: /^Block 2 of 2/ }).tap();
+  await sheet(page)
+    .getByRole("button", { name: /^Delete block/ })
+    .tap();
+  await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeVisible();
+
+  // The longer message: putting the block back fails, because the browser's storage refuses
+  // every write from now on.
+  await page.evaluate(() => {
+    IDBObjectStore.prototype.put = () => {
+      throw new DOMException("The storage is full", "QuotaExceededError");
+    };
+  });
+  await page.getByRole("button", { name: "Undo", exact: true }).tap();
+  await expect(page.getByRole("status")).toHaveText("The block could not be put backTry again");
+
+  const main = page.locator("main");
+  const message = page.getByRole("status").locator("div").first();
+  const bar = await boxOf(page.getByRole("navigation", { name: "Main" }));
+  // Save workout and the message stay in sight, at the bottom of the view.
+  const save = await boxOf(page.getByRole("button", { name: "Save workout" }));
+  expect(Math.round(bar.y - (save.y + save.height))).toBe(12);
+  const box = await boxOf(message);
+  expect(Math.round(save.y - (box.y + box.height))).toBe(12);
+
+  // Scrolled to the end, the total is above the message.
+  await main.evaluate((element) => element.scrollTo(0, element.scrollHeight));
+  await expect(async () => {
+    const total = await boxOf(page.getByText(/^Total /).locator(".."));
+    const shown = await boxOf(message);
+    // Half a pixel to spare: the view scrolls by whole pixels, the layout is finer.
+    expect(total.y + total.height).toBeLessThanOrEqual(shown.y + 0.5);
+  }).toPass();
 });
