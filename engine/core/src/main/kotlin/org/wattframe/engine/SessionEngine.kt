@@ -67,6 +67,12 @@ class SessionEngine(
     private class Ride(val mode: RideMode, val log: RideLog, var t0Mono: Long) {
         val steps = ArrayList<Step>()
 
+        /**
+         * False while the start records are written. They describe the ride as it starts, so
+         * they are stamped at session time 0, like the first row and the first target.
+         */
+        var clockStarted = false
+
         /** Where each step begins on the workout clock. */
         val starts = ArrayList<Long>()
         var totalMs = 0L
@@ -188,6 +194,7 @@ class SessionEngine(
         r.t0Mono = now
         r.lastPumpMono = now
         r.dataGraceFromMono = now
+        r.clockStarted = true
         pump()
         StartResult.STARTED
     }
@@ -736,7 +743,8 @@ class SessionEngine(
 
     private fun event(r: Ride, type: String, detail: String) {
         try {
-            r.log.event(RideEvent(clock.wallMs(), clock.monoMs() - r.t0Mono, r.workoutMs, type, detail))
+            val sessionMs = if (r.clockStarted) clock.monoMs() - r.t0Mono else 0L
+            r.log.event(RideEvent(clock.wallMs(), sessionMs, r.workoutMs, type, detail))
         } catch (e: Exception) {
             r.logErrors++
         }

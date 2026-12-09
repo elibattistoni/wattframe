@@ -838,6 +838,25 @@ class SessionEngineTest {
         assertEquals(listOf(111), b.trainer.targetsReceived.take(1))
     }
 
+    @Test
+    fun `the start records are stamped at the start of the session, so its timeline never runs back`() {
+        val b = Bench()
+        val slow = object : RideLog by b.log {
+            override fun step(index: Int, startMs: Long, step: Step) {
+                b.time.freeze(400)
+                b.log.step(index, startMs, step)
+            }
+        }
+        val steps = listOf(steady(1, 111)) + List(9) { steady(60, 200) }
+        assertEquals(StartResult.STARTED, b.engine.start(RideSetup(RideMode.PLAN, steps), slow))
+        b.time.advance(5_000)
+
+        val times = b.log.events.map { it.sessionMs }
+        assertEquals(times.sorted(), times)
+        assertEquals(listOf(0L, 0L), b.log.events.take(2).map { it.sessionMs })
+        assertEquals(listOf(Events.SESSION_START, Events.STEP), b.log.events.take(2).map { it.type })
+    }
+
     // ---------------------------------------------------- review round 2
 
     @Test
