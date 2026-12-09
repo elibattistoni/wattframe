@@ -18,7 +18,11 @@ class RecordingFailed(cause: Exception) : Exception("the ride cannot be recorded
  *
  * Every command answers with `{ done, state }` (or `{ result, state }` for a start): whether
  * it changed anything, and the state right after it. The interface never has to wait for an
- * event to know where it stands.
+ * event to know where it stands. The state also carries `lastEnded`, how the last ride ended,
+ * so an interface that missed the `rideEnded` event still finds it.
+ *
+ * Events go out in the order they happen: for an end, `rideEnded` first, then the update that
+ * says there is no ride.
  *
  * It is used on the engine's thread only, like the engine.
  */
@@ -42,21 +46,25 @@ class Controller(
 
     /**
      * Where updates and ends go. The ends of rides that ended while there was none are kept
-     * and handed to the next one, so an end is never lost while the app is made again.
+     * and handed to the next one, oldest first.
      */
     var output: Output? = null
         set(value) {
             field = value
-            while (value != null && unreported.isNotEmpty() && field === value) {
-                value.rideEnded(unreported.removeAt(0))
-            }
+            reportEnds()
         }
 
     /** The ride being recorded, or null. */
     private var rideId: String? = null
 
     /** Ends of rides that no output has taken yet, oldest first. */
-    private val unreported = ArrayList<Map<String, Any?>>()
+    private val unreported = ArrayDeque<Map<String, Any?>>()
+
+    /** True while ends are being handed over: an end that happens meanwhile waits its turn. */
+    private var reporting = false
+
+    /** How the last ride ended, or null if none has ended since the app started. */
+    private var lastEnded: Map<String, Any?>? = null
 
     /**
      * Whether the app is in front. Out of the front, nothing may start or continue a ride: a
@@ -74,9 +82,24 @@ class Controller(
                 val id = rideId ?: return
                 rideId = null
                 val ended = Results.rideEnded(result, id)
-                val out = output
-                if (out == null) unreported.add(ended) else out.rideEnded(ended)
+                lastEnded = ended
+                unreported.addLast(ended)
+                reportEnds()
             }
+        }
+    }
+
+    /** Hands the kept ends to the output, oldest first, one hand-over at a time. */
+    private fun reportEnds() {
+        if (reporting) return
+        reporting = true
+        try {
+            while (unreported.isNotEmpty()) {
+                val out = output ?: break
+                out.rideEnded(unreported.removeFirst())
+            }
+        } finally {
+            reporting = false
         }
     }
 
@@ -108,7 +131,7 @@ class Controller(
         return Reply(answer, rideExists(answer["state"] as Map<String, Any?>))
     }
 
-    fun state(): Map<String, Any?> = Results.snapshot(engine.snapshot(), rideId)
+    fun state(): Map<String, Any?> = Results.snapshot(engine.snapshot(), rideId) + ("lastEnded" to lastEnded)
 
     /**
      * Starts a ride: `{ result, state }`, where result is `started`, `already_riding`,

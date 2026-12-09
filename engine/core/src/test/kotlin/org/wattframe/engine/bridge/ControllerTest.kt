@@ -102,6 +102,7 @@ class ControllerTest {
                 "rideId", "state", "holdReason", "mode", "sessionMs", "workoutMs", "totalMs", "stepIndex",
                 "stepCount", "stepLabel", "stepElapsedMs", "stepRemainingMs", "targetW", "appliedW", "powerW",
                 "cadenceRpm", "heartRateBpm", "trainer", "heartRate", "rows", "missedSeconds", "writeErrors",
+                "lastEnded",
             ),
             state.keys,
         )
@@ -323,5 +324,65 @@ class ControllerTest {
         assertEquals(emptyList(), reported)
 
         assertEquals("started", other.start(plan)["result"])
+    }
+
+    // ------------------------------------------------------ review round 2
+
+    @Test
+    fun `the state says how the last ride ended, for an interface that missed the event`() {
+        assertNull(controller.state()["lastEnded"])
+        controller.start(plan)
+        val id = controller.state()["rideId"]
+        controller.end()
+        @Suppress("UNCHECKED_CAST")
+        val last = controller.state()["lastEnded"] as Map<String, Any?>
+        assertEquals(id, last["rideId"])
+        assertEquals("user_end", last["reason"])
+        assertEquals(ended.single(), last)
+    }
+
+    @Test
+    fun `an end comes before the update that says there is no ride`() {
+        val events = ArrayList<String>()
+        controller.output = object : Controller.Output {
+            override fun update(state: Map<String, Any?>) {
+                events.add("update:${state["state"]}")
+            }
+
+            override fun rideEnded(result: Map<String, Any?>) {
+                events.add("rideEnded")
+            }
+        }
+        controller.start(plan)
+        events.clear()
+        controller.end()
+        assertEquals(listOf("rideEnded", "update:none"), events.filter { it == "rideEnded" || it == "update:none" })
+        assertEquals("rideEnded", events.first { it == "rideEnded" || it == "update:none" })
+    }
+
+    @Test
+    fun `ends are handed over in the order they happened, even one that happens while handing over`() {
+        controller.output = null
+        controller.start(plan)
+        controller.end()
+        time.advance(2_000)
+        controller.start(plan)
+        controller.discard()
+        time.advance(2_000)
+
+        val order = ArrayList<String?>()
+        controller.output = object : Controller.Output {
+            override fun update(state: Map<String, Any?>) {}
+
+            override fun rideEnded(result: Map<String, Any?>) {
+                order.add(result["reason"] as String?)
+                if (order.size == 1) {
+                    // A ride that starts and ends while the first end is handed over.
+                    controller.start(plan)
+                    controller.end()
+                }
+            }
+        }
+        assertEquals(listOf<String?>("user_end", "discarded", "user_end"), order)
     }
 }

@@ -126,4 +126,14 @@ class RequestsTest {
         val tooLong = listOf(step(0, day, 100, 0), step(day, day, 100, 1), step(2 * day, 30, 100, 2))
         assertFailsWith<BadRequest> { Requests.start(mapOf("mode" to "plan", "steps" to tooLong)) }
     }
+
+    @Test
+    fun `a free target's label is short`() {
+        val ok = "z".repeat(Requests.MAX_LABEL_BYTES)
+        assertEquals(ok, Requests.freeTarget(mapOf("watts" to 100, "label" to ok)).tag)
+        assertFailsWith<BadRequest> { Requests.freeTarget(mapOf("watts" to 100, "label" to ok + "z")) }
+        // Bytes, not characters.
+        val accents = "è".repeat(Requests.MAX_LABEL_BYTES / 2 + 1)
+        assertFailsWith<BadRequest> { Requests.freeTarget(mapOf("watts" to 100, "label" to accents)) }
+    }
 }

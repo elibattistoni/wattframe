@@ -40,6 +40,9 @@ object Requests {
     /** The largest `info` the engine stores with a ride, in bytes of UTF-8. */
     const val MAX_INFO_BYTES = 64 * 1024
 
+    /** The longest label a free target may have, in bytes of UTF-8: it is written with the step. */
+    const val MAX_LABEL_BYTES = 100
+
     /**
      * `{ mode: "plan", steps, ftp?, info? }` or `{ mode: "free", target, ftp?, info? }`.
      * A free ride starts with the one target the rider chose (see [freeTarget]).
@@ -68,6 +71,9 @@ object Requests {
     fun freeTarget(target: Map<String, Any?>): Step {
         val startW = watts(target["watts"], "watts")
         val label = target["label"]?.let { it as? String ?: throw BadRequest("label is not text") } ?: ""
+        if (label.toByteArray(Charsets.UTF_8).size > MAX_LABEL_BYTES) {
+            throw BadRequest("label is longer than $MAX_LABEL_BYTES bytes")
+        }
         val step = when (val to = target["toWatts"]) {
             null -> {
                 if (target["seconds"] != null) throw BadRequest("a steady target has no seconds")
