@@ -284,3 +284,44 @@ test("Start workout opens the Ride view", async () => {
   expect(title().textContent).toBe("Ride");
   expect(bottomBar()).toBeTruthy();
 });
+
+function goTo(name: string) {
+  const nav = screen.getByRole("navigation", { name: "Main" });
+  fireEvent.click(within(nav).getByRole("button", { name }));
+}
+
+/** From the view: "⋯", then one of its actions. */
+function action(name: RegExp) {
+  fireEvent.click(button("More actions for this workout"));
+  fireEvent.click(inSheet(name));
+}
+
+test("Duplicate of a workout the Builder could not be emptied after saves a new workout", async () => {
+  const mine = [steady(250, 300)];
+  const store = await openApp({ draft: { blocks: mine } });
+  goTo("Builder");
+  fireEvent.click(button("Save workout"));
+  fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "Mine" } });
+  const write = store.disk.write;
+  // The workout is saved; emptying the Builder after it fails.
+  store.disk.write = (name, text) =>
+    name.startsWith("draft") ? Promise.reject(new Error("storage is full")) : write(name, text);
+  fireEvent.click(inSheet("Save"));
+  await waitFor(() =>
+    expect(screen.getByRole("status").textContent).toBe("Saved · Mine is in Planned"),
+  );
+  store.disk.write = write;
+
+  fireEvent.click(rowOf("Mine"));
+  action(/^Duplicate/);
+  await waitFor(() => expect(bottomBar()).toBeTruthy());
+  fireEvent.click(button("Save workout"));
+  fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "Copy" } });
+  fireEvent.click(inSheet("Save"));
+  await waitFor(() =>
+    expect(screen.getByRole("status").textContent).toBe("Saved · Copy is in Planned"),
+  );
+
+  const names = (await loadWorkouts(store)).map((workout) => workout.name);
+  expect(names).toEqual(["Threshold 2×12", "Easy hour", "Mine", "Copy"]);
+});

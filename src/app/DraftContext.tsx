@@ -104,7 +104,10 @@ export function DraftProvider({ store, initial, children }: DraftProviderProps) 
   const written = useRef(initial);
 
   /** Writes the draft `make` builds from the one before it, after the writes asked for before. */
-  function write(make: (before: Draft) => Draft, change: { deleted?: Deleted } = {}) {
+  function write(
+    make: (before: Draft) => Draft,
+    change: { deleted?: Deleted; replace?: boolean } = {},
+  ) {
     setPending((count) => count + 1);
     const run = lastSave.current.then(async () => {
       try {
@@ -115,10 +118,11 @@ export function DraftProvider({ store, initial, children }: DraftProviderProps) 
         written.current = next;
         setDraft(next);
         setUndo(change.deleted ? { deleted: change.deleted, state: "ready" } : null);
-        if (changed) {
+        // Other blocks, or blocks put in from elsewhere (Edit, Duplicate, Cancel edit), even
+        // the same ones: a save of the ones before is over. The same blocks built again later,
+        // or a duplicate of a saved workout, are a new workout, not the one saved before.
+        if (changed || change.replace) {
           setNotEmptied(false);
-          // Other blocks: a save of the ones before is over. The same blocks built again
-          // later are a new workout, not the one saved before.
           setAttempt(null);
         }
       } finally {
@@ -133,7 +137,7 @@ export function DraftProvider({ store, initial, children }: DraftProviderProps) 
   const saveBlocks = (blocks: Block[], change: { deleted?: Deleted } = {}) =>
     write((before) => ({ ...before, blocks }), change);
 
-  const replaceDraft = (next: Draft) => write(() => next);
+  const replaceDraft = (next: Draft) => write(() => next, { replace: true });
 
   async function putBack(): Promise<boolean> {
     if (undo === null || pending > 0) return false;
