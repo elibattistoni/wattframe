@@ -296,6 +296,27 @@ function action(name: RegExp) {
   fireEvent.click(inSheet(name));
 }
 
+test("after a save that failed, Duplicate still asks before replacing the Builder's blocks", async () => {
+  const mine = [steady(250, 300)];
+  const store = await openApp({ draft: { blocks: mine } });
+  goTo("Builder");
+  fireEvent.click(button("Save workout"));
+  const write = store.disk.write;
+  store.disk.write = () => Promise.reject(new Error("storage is full"));
+  fireEvent.click(inSheet("Save"));
+  await screen.findByRole("alert");
+  store.disk.write = write;
+  fireEvent.click(inSheet("Cancel"));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+  goTo("Workouts");
+  openThreshold();
+  action(/^Duplicate/);
+
+  expect(screen.getByRole("dialog", { name: "Replace your blocks?" })).toBeTruthy();
+  expect(await loadDraft(store)).toEqual({ blocks: mine });
+});
+
 test("Duplicate of a workout the Builder could not be emptied after saves a new workout", async () => {
   const mine = [steady(250, 300)];
   const store = await openApp({ draft: { blocks: mine } });
@@ -324,4 +345,59 @@ test("Duplicate of a workout the Builder could not be emptied after saves a new 
 
   const names = (await loadWorkouts(store)).map((workout) => workout.name);
   expect(names).toEqual(["Threshold 2×12", "Easy hour", "Mine", "Copy"]);
+});
+
+test("Edit waits while the Builder is being written, then asks about the blocks it left", async () => {
+  const mine = [steady(250, 300)];
+  const store = await openApp({ draft: { blocks: mine } });
+  goTo("Builder");
+  fireEvent.click(button(/^Block 1 of 1:/));
+  fireEvent.click(inSheet(/^Delete/));
+  const undo = await screen.findByRole("button", { name: "Undo", exact: true });
+
+  // The Undo is written slowly; meanwhile the rider opens a workout and taps Edit.
+  const write = store.disk.write;
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  store.disk.write = async (name, text) => {
+    await gate;
+    return write(name, text);
+  };
+  fireEvent.click(undo);
+  goTo("Workouts");
+  openThreshold();
+  fireEvent.click(button("More actions for this workout"));
+  const edit = inSheet(/^Edit/);
+  expect(edit.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(edit);
+  expect(screen.queryByRole("dialog", { name: "Replace your blocks?" })).toBeNull();
+
+  release();
+  await waitFor(() => expect(inSheet(/^Edit/).getAttribute("aria-disabled")).toBeNull());
+  fireEvent.click(inSheet(/^Edit/));
+  expect(screen.getByRole("dialog", { name: "Replace your blocks?" })).toBeTruthy();
+  expect(await loadDraft(store)).toEqual({ blocks: mine });
+});
+
+test("Edit without a question keeps its sheet while it writes, and says so if it fails", async () => {
+  const store = await openApp();
+  openThreshold();
+  let fail: (() => void) | null = null;
+  store.disk.write = () =>
+    new Promise((_, reject) => (fail = () => reject(new Error("storage is full"))));
+  action(/^Edit/);
+  // The write has reached the disk and waits there.
+  await waitFor(() => expect(fail).not.toBeNull());
+
+  // Back does nothing while the Builder is written.
+  pressBack();
+  expect(screen.getByRole("dialog", { name: "Threshold 2×12" })).toBeTruthy();
+
+  fail?.();
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "The Builder could not be changed. Try again.",
+  );
+  expect(screen.getByRole("dialog", { name: "Threshold 2×12" })).toBeTruthy();
+  expect(bottomBar()).toBeNull();
+  expect(await loadDraft(store)).toEqual({ blocks: [] });
 });

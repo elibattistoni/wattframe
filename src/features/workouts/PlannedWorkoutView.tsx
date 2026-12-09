@@ -59,22 +59,25 @@ export function PlannedWorkoutView({
 }: PlannedWorkoutViewProps) {
   const id = useId();
   const { workouts, saveWorkout, deleteWorkout } = useWorkouts();
-  const { draft, replaceDraft, notEmptied, savedName } = useDraft();
+  const { draft, replaceDraft, saving } = useDraft();
   const [open, setOpen] = useState<Open | null>(null);
-  const close = () => setOpen(null);
+  /** Edit or Duplicate is writing the Builder, from the actions sheet. */
+  const [loading, setLoading] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const close = () => {
+    setOpen(null);
+    setLoadFailed(false);
+  };
 
   const { blocks } = workout;
   const category = ZONES.find((zone) => zone.id === categoryOfWorkout(blocks, ftp));
   const zones = timeInZones(blocks, ftp);
 
-  // The Builder's blocks would be lost unless they are empty, saved already, or an edit
-  // that changed nothing.
-  const edited = workouts.find((each) => each.id === draft.editing);
+  // The Builder's blocks would be lost unless a planned workout holds the same ones: saved
+  // already (also when the Builder could not be emptied after), or an edit that changed
+  // nothing. A save that was only tried does not count.
   const loses =
-    draft.blocks.length > 0 &&
-    !notEmptied &&
-    savedName === null &&
-    !(edited !== undefined && sameBlocks(edited.blocks, draft.blocks));
+    draft.blocks.length > 0 && !workouts.some((each) => sameBlocks(each.blocks, draft.blocks));
 
   async function load(next: Draft) {
     await replaceDraft(next);
@@ -82,9 +85,20 @@ export function PlannedWorkoutView({
   }
 
   function startLoading(next: Draft) {
-    if (loses) setOpen({ sheet: "replace", next });
-    // Nothing to lose: a failed write leaves the Builder as it was and the view open.
-    else void load(next).catch(close);
+    // While the Builder is being written (an Undo, say), what it holds is about to change:
+    // whether blocks would be lost is known only after.
+    if (saving || loading) return;
+    if (loses) {
+      setOpen({ sheet: "replace", next });
+      return;
+    }
+    // Nothing to lose: the actions sheet stays, locked, until the Builder is written. A
+    // failed write leaves the Builder as it was, and the sheet says so.
+    setLoading(true);
+    setLoadFailed(false);
+    load(next)
+      .catch(() => setLoadFailed(true))
+      .finally(() => setLoading(false));
   }
 
   return (
@@ -171,6 +185,9 @@ export function PlannedWorkoutView({
           onDuplicate={() => startLoading({ blocks })}
           onDelete={() => setOpen({ sheet: "delete" })}
           onClose={close}
+          busy={loading}
+          held={saving || loading}
+          failed={loadFailed}
         />
       ) : null}
       {open?.sheet === "rename" ? (
