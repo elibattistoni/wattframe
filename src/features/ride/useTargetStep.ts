@@ -59,7 +59,10 @@ export function useTargetStep(state: EngineState, ftp: number) {
   }
 
   useEffect(() => {
-    if (!sending.current && askedRef.current !== null && settled(state)) drop();
+    if (askedRef.current === null) return;
+    // A ride that stops running drops what was asked for at once, even with a change on its
+    // way: a Resume that comes before its answer does not bring the old taps back.
+    if (state.state !== "running" || (!sending.current && settled(state))) drop();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.stepIndex, state.state]);
 
@@ -74,7 +77,10 @@ export function useTargetStep(state: EngineState, ftp: number) {
     try {
       while (askedRef.current !== null && askedRef.current !== sentRef.current) {
         const now = latest.current;
-        if (!present.current || now.rideId !== rideId || now.state !== "running") {
+        // The view is gone, the ride is another one or not running, or a newer step than
+        // the last one accepted came from elsewhere: what is still asked for is old news.
+        const overtaken = acceptedStep.current !== null && now.stepIndex > acceptedStep.current;
+        if (!present.current || now.rideId !== rideId || now.state !== "running" || overtaken) {
           drop();
           break;
         }
@@ -87,6 +93,11 @@ export function useTargetStep(state: EngineState, ftp: number) {
         // Refused: the ride is no longer running (paused, on hold or ended). The state that
         // follows shows it; what was asked for is dropped.
         if (!answer.done || answer.state.rideId !== rideId) {
+          drop();
+          break;
+        }
+        // Accepted, but the ride stopped running right after: nothing more is sent.
+        if (answer.state.state !== "running") {
           drop();
           break;
         }
@@ -114,6 +125,8 @@ export function useTargetStep(state: EngineState, ftp: number) {
     if (from === null) return;
     const watts = Math.min(top, Math.max(0, from + delta));
     if (watts === from) return;
+    // A first tap starts from the engine's target: no accepted step of earlier taps applies.
+    if (askedRef.current === null) acceptedStep.current = null;
     askedRef.current = watts;
     setAsked(watts);
     void send();

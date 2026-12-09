@@ -783,6 +783,49 @@ test("a change asked for on one ride is never sent to the ride that replaces it"
   expect(stepperValue()).toBe("220 WTarget · 107% FTP");
 });
 
+test("taps waiting behind a change are dropped by a Pause, even one resumed before its answer", async () => {
+  renderRide({ state: riding() });
+  let first: (answer: CommandAnswer) => void = () => {};
+  fake.changeTarget.mockReturnValueOnce(new Promise<CommandAnswer>((settle) => (first = settle)));
+  fireEvent.click(plus());
+  fireEvent.click(plus());
+
+  engineSays(riding({ state: "paused", stepIndex: 1, targetW: 175 }));
+  engineSays(riding({ stepIndex: 1, targetW: 175 }));
+  await act(async () => first(done(riding({ targetW: 175, stepIndex: 1 }))));
+  await flush();
+  expect(fake.changeTarget).toHaveBeenCalledTimes(1);
+  expect(stepperValue()).toBe("175 WTarget · 85% FTP");
+});
+
+test("a change accepted just before a hold sends nothing more", async () => {
+  renderRide({ state: riding() });
+  let first: (answer: CommandAnswer) => void = () => {};
+  fake.changeTarget.mockReturnValueOnce(new Promise<CommandAnswer>((settle) => (first = settle)));
+  fireEvent.click(plus());
+  fireEvent.click(plus());
+
+  await act(async () =>
+    first(done(riding({ state: "hold", holdReason: "interrupted", targetW: 175, stepIndex: 1 }))),
+  );
+  await flush();
+  expect(fake.changeTarget).toHaveBeenCalledTimes(1);
+});
+
+test("taps waiting behind a change do not overwrite a newer target from elsewhere", async () => {
+  renderRide({ state: riding() });
+  let first: (answer: CommandAnswer) => void = () => {};
+  fake.changeTarget.mockReturnValueOnce(new Promise<CommandAnswer>((settle) => (first = settle)));
+  fireEvent.click(plus());
+  fireEvent.click(plus());
+
+  engineSays(riding({ targetW: 200, stepIndex: 2, stepElapsedMs: 0 }));
+  await act(async () => first(done(riding({ targetW: 175, stepIndex: 1 }))));
+  await flush();
+  expect(fake.changeTarget).toHaveBeenCalledTimes(1);
+  expect(stepperValue()).toBe("200 WTarget · 98% FTP");
+});
+
 test("a newer target than the one asked for is shown, and the next step starts from it", async () => {
   renderRide({ state: riding() });
   fake.changeTarget.mockResolvedValueOnce(done(riding({ targetW: 175, stepIndex: 1 })));
