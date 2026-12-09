@@ -36,8 +36,14 @@ export interface Beat {
  * The engine says how long the step has left at every update (at least once a second, and
  * at the step's end). Each update sets the clock again; local timers fire the beats between
  * updates. A pause, a hold, free mode or the switch off stops the countdown at once. The
- * sound is played only on time: a ride resumed with 4 s left, or a view opened during the
- * countdown, gets the pulses still to come but no sound.
+ * sound is played only on time, at most 300 ms after the 5 s mark: a ride resumed with 4 s
+ * left, or a view opened later than that in the countdown, gets the pulses still to come but
+ * no sound.
+ *
+ * Within one countdown the pulses only move forward. An update reaches the view a little
+ * after the engine measured it, so one that comes just after a beat began can put the clock
+ * back a few milliseconds, into the beat before: that beat is not shown again, and the one
+ * showing is not cut short.
  *
  * The timing lives in the web view: in R0.2 the ride goes on hold when the app leaves the
  * front, so nothing has to fire while the web view is away. See docs/architecture.md, "Block
@@ -59,6 +65,11 @@ export function useBlockCountdown(
   const endTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // The pulse showing, as the timers last set it.
   const shownRef = useRef<Beat | null>(null);
+  // The last pulse shown of a countdown: a later one may follow it, never an earlier one.
+  const lastShown = useRef<{ key: string; count: BeatCount } | null>(null);
+  // The change's pulse, when the next step's first state brought it, until it is shown: an
+  // update that comes before its timer fires must not lose it.
+  const pendingChange = useRef<{ beat: Beat; at: number } | null>(null);
   // When the engine's state arrived: the countdown counts from then. A render of the same
   // state again (another value changed) must not move it.
   const arrived = useRef<{ state: EngineState; at: number } | null>(null);
@@ -76,11 +87,16 @@ export function useBlockCountdown(
       shownRef.current = next;
       setBeat(next);
     };
-    // Shows a pulse, unless it is the one showing. It is taken away a little after its second:
-    // the next pulse replaces it first, so a lit edge ("Remove animations") never blinks.
+    // Shows a pulse, unless it or a later one of the same countdown was shown already. It is
+    // taken away a little after its second: the next pulse replaces it first, so a lit edge
+    // ("Remove animations") never blinks.
     const show = (next: Beat) => {
-      const shown = shownRef.current;
-      if (shown !== null && shown.key === next.key && shown.count === next.count) return;
+      if (pendingChange.current?.beat.key === next.key && next.count === 0) {
+        pendingChange.current = null;
+      }
+      const last = lastShown.current;
+      if (last !== null && last.key === next.key && next.count >= last.count) return;
+      lastShown.current = { key: next.key, count: next.count };
       set(next);
       if (endTimer.current !== null) clearTimeout(endTimer.current);
       endTimer.current = setTimeout(
@@ -99,6 +115,8 @@ export function useBlockCountdown(
 
     if (!counting) {
       countingTo.current = null;
+      lastShown.current = null;
+      pendingChange.current = null;
       later(hide, 0);
       return () => timers.forEach(clearTimeout);
     }
@@ -111,8 +129,18 @@ export function useBlockCountdown(
       before.key === changeKey(state.rideId, state.stepIndex - 1) &&
       state.stepElapsedMs < BEAT_MS
     ) {
-      const sinceMs = state.stepElapsedMs;
-      later(() => show({ key: before.key, count: 0, zone: before.nextZone, sinceMs }), 0);
+      pendingChange.current = {
+        beat: { key: before.key, count: 0, zone: before.nextZone, sinceMs: state.stepElapsedMs },
+        at: performance.now(),
+      };
+    }
+    const pending = pendingChange.current;
+    if (pending !== null) {
+      later(() => {
+        const sinceMs = pending.beat.sinceMs + (performance.now() - pending.at);
+        if (sinceMs < BEAT_MS) show({ ...pending.beat, sinceMs });
+        else if (pendingChange.current === pending) pendingChange.current = null;
+      }, 0);
     }
 
     const change = upcomingChange(state, rows);

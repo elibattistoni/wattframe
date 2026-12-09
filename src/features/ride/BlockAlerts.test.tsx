@@ -258,3 +258,45 @@ test("the next block's colour: the work of round 3 after a recovery", async () =
   expect(count()).toBe("4");
   expect(colour()).toBe("var(--zone-4)");
 });
+
+test("two states of the next step before the change's timer still show the change's pulse", async () => {
+  await renderRide(beforeChange(1_500));
+  await run(1_000);
+  expect(count()).toBe("1");
+  // Both come before any timer can fire (a step's end, then a read).
+  act(() => fake.onState?.(riding({ stepIndex: 4, stepElapsedMs: 40, stepRemainingMs: 239_960 })));
+  act(() => fake.onState?.(riding({ stepIndex: 4, stepElapsedMs: 60, stepRemainingMs: 239_940 })));
+  await run(0);
+  expect(count()).toBe("0");
+});
+
+test("a state that puts the clock back into the beat before neither shows it again nor cuts the pulse", async () => {
+  await renderRide(beforeChange(5_400));
+  await run(1_400);
+  expect(count()).toBe("4");
+  const pulse = edge();
+
+  // Measured 10 ms before the beat began, it arrives just after it.
+  act(() => fake.onState?.(beforeChange(4_010)));
+  await run(0);
+  expect(count()).toBe("4");
+  expect(edge()).toBe(pulse);
+  await run(20);
+  expect(edge()).toBe(pulse);
+  await run(1_000);
+  expect(count()).toBe("3");
+});
+
+test("a view opened just after the 5 s mark still plays the sound", async () => {
+  await renderRide(beforeChange(4_800));
+  await run(0);
+  expect(count()).toBe("5");
+  expect(sound.play).toHaveBeenCalledTimes(1);
+});
+
+test("a view opened later in the countdown shows the pulses without the sound", async () => {
+  await renderRide(beforeChange(4_600));
+  await run(0);
+  expect(count()).toBe("5");
+  expect(sound.play).not.toHaveBeenCalled();
+});
