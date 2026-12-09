@@ -16,12 +16,9 @@ export interface RideSettings {
   metrics: RideMetricId[];
 }
 
-/**
- * Until planned workouts can be ridden (R0.2 slice 12), the view opens on Free ride: on the
- * Planned workout tab, Start workout only says that riding one comes next.
- */
+/** The first time, the view opens on the Planned workout tab, as on the design. */
 export const defaultRideSettings: RideSettings = {
-  mode: "free",
+  mode: "plan",
   metrics: [...DEFAULT_RIDE_METRICS],
 };
 

@@ -1,0 +1,69 @@
+import { workoutFtp } from "../../domain/ftp";
+import { expand, isBlock, keptBlock, type Block } from "../../domain/workout";
+import type { StartRequest, StartResult } from "../../platform/engine";
+import type { Workout } from "../../storage/workoutFiles";
+
+/**
+ * What the engine is asked for when a planned workout starts: its steps in watts, at the
+ * workout's own FTP or the Profile's (`workoutFtp`), and what is kept with the ride.
+ */
+export function planRequest(workout: Workout, profileFtp: number): StartRequest {
+  const ftp = workoutFtp(workout.ftp, profileFtp);
+  return { mode: "plan", steps: expand(workout.blocks, ftp), ftp, info: planRideInfo(workout) };
+}
+
+/**
+ * What is kept with a planned ride: its name, for the views that list and show recorded
+ * rides, and the workout as built (its blocks, and its own FTP if it has one), so the ride
+ * can be shown and ridden again after the workout was edited or deleted. The engine never
+ * reads it.
+ */
+export function planRideInfo(workout: Pick<Workout, "name" | "blocks" | "ftp">): string {
+  const kept: { blocks: Block[]; ftp?: number } = { blocks: workout.blocks.map(keptBlock) };
+  if (workout.ftp !== undefined) kept.ftp = workout.ftp;
+  const whole = JSON.stringify({ version: 1, name: workout.name, workout: kept });
+  // The engine refuses an `info` over 64 KB, and a start it refuses would be refused every
+  // time. A workout that big (hundreds of blocks) keeps only its name: the ride still starts,
+  // and its ramps are named by their watts.
+  if (fits(whole)) return whole;
+  const named = JSON.stringify({ version: 1, name: workout.name });
+  // A name of 60 characters can still be huge (combining marks): then the ride gets a plain one.
+  return fits(named) ? named : JSON.stringify({ version: 1, name: "Planned workout" });
+}
+
+const fits = (info: string) => new TextEncoder().encode(info).length <= INFO_MAX_BYTES;
+
+/** The most `info` the engine takes with a start, in bytes of UTF-8 (`MAX_INFO_BYTES`). */
+export const INFO_MAX_BYTES = 64 * 1024;
+
+/** The blocks kept with a planned ride, or null when its `info` holds none it can use. */
+export function plannedBlocks(info: string | null): Block[] | null {
+  try {
+    const data: unknown = JSON.parse(info ?? "null");
+    const blocks =
+      typeof data === "object" && data !== null
+        ? (data as { workout?: { blocks?: unknown } }).workout?.blocks
+        : undefined;
+    return Array.isArray(blocks) && blocks.length > 0 && blocks.every(isBlock)
+      ? blocks.map(keptBlock)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** What the rider is told when a start was refused. Not on the design. */
+export const START_REFUSED: Record<Exclude<StartResult, "started" | "already_riding">, string> = {
+  not_in_front: "The ride did not start because WattFrame left the screen. Start it again.",
+  trainer_not_ready: "The trainer is not ready yet. Try again in a moment.",
+  invalid_setup: "The ride could not start. Try again.",
+};
+
+/** What the rider is told when the start call itself failed. */
+export function startFailed(error: unknown): string {
+  const code =
+    typeof error === "object" && error !== null ? (error as { code?: unknown }).code : null;
+  return code === "RECORDING_FAILED"
+    ? "The phone could not store the ride, so it did not start. Try again."
+    : "The ride could not start. Try again.";
+}

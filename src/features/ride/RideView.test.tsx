@@ -439,7 +439,8 @@ test("leaving the Ride tab while a start is on its way and coming back does not 
   expect(fake.startRide).toHaveBeenCalledTimes(1);
 
   await act(async () => resolve({ result: "started", state: noRide }));
-  expect(fake.reads).toBe(2);
+  // The tap on the view opened again did nothing; the start's own answer reads the state.
+  expect(fake.reads).toBe(1);
   expect(startButton().getAttribute("aria-disabled")).toBeNull();
 });
 
@@ -621,6 +622,15 @@ test("with a view for saved rides, End and save opens it instead of the Ride rea
   expect(onSaved).toHaveBeenCalledTimes(1);
   expect(screen.queryByText("Ride saved")).toBeNull();
   expect(screen.queryByRole("button", { name: "Start free ride" })).toBeNull();
+});
+
+test("a planned workout that ended by itself opens its ride's view, as End and save does", async () => {
+  const onSaved = vi.fn();
+  renderRide({ state: riding({ mode: "plan", totalMs: 600_000, stepLabel: "0" }), onSaved });
+  const end = ended("complete");
+  engineSays({ ...end, lastEnded: end.lastEnded && { ...end.lastEnded, mode: "plan" } });
+  await waitFor(() => expect(onSaved).toHaveBeenCalledWith(end.lastEnded?.rideId));
+  expect(onSaved).toHaveBeenCalledTimes(1);
 });
 
 test("a ride not stored whole, or discarded, stays on the Ride ready view", async () => {

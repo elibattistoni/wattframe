@@ -9,7 +9,10 @@ async function goTo(page: Page, destination: string) {
   await mainNav(page).getByRole("button", { name: destination }).tap();
 }
 
-/** Opens the app as a rider with an FTP of 205 W, on the Ride tab. */
+/**
+ * Opens the app as a rider with an FTP of 205 W, on the Ride tab's Free ride. The first time
+ * the Ride ready view opens on Planned workout.
+ */
 async function openRide(page: Page) {
   await page.goto("/");
   await page.getByRole("button", { name: /Set your FTP/ }).tap();
@@ -17,6 +20,8 @@ async function openRide(page: Page) {
   await page.getByRole("button", { name: "Save 205 W" }).tap();
   await expect(page.getByRole("heading", { name: "No planned workouts yet" })).toBeVisible();
   await goTo(page, "Ride");
+  await expect(page.getByRole("tab", { selected: true })).toHaveText("Planned workout");
+  await page.getByRole("tab", { name: "Free ride" }).tap();
 }
 
 /** The live power: the first value of the ride view, a number or "—". */
@@ -35,9 +40,7 @@ async function pauseRide(page: Page) {
   await expect(page.getByRole("dialog", { name: "Paused" })).toBeVisible();
 }
 
-test("the Ride tab opens on Free ride and starts a ride in a zone, without the bottom bar", async ({
-  page,
-}) => {
+test("Free ride starts a ride in a zone, without the bottom bar", async ({ page }) => {
   await openRide(page);
 
   await expect(page.getByRole("tab", { name: "Free ride" })).toHaveAttribute(
@@ -226,6 +229,7 @@ test("a ride put on hold by leaving the app says so and resumes with Resume", as
 test("without an FTP, Start asks for it first and starts nothing", async ({ page }) => {
   await page.goto("/");
   await goTo(page, "Ride");
+  await page.getByRole("tab", { name: "Free ride" }).tap();
   await expect(page.getByText("Power ramps up · 10 min, 45→75% FTP")).toBeVisible();
 
   await page.getByRole("button", { name: "Start free ride" }).tap();

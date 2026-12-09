@@ -15,10 +15,10 @@ import styles from "./RideView.module.css";
  * never started a second time.
  *
  * When the ride it showed ends, the Ride ready view opens on the tab of the mode that was
- * ridden. After "End and save" the ride's own view takes its place ([onSaved]: the Completed
- * workout view, with its message); without [onSaved] it says "Ride saved". When the engine
- * could not write all of the ride it stays, and says the phone could not store all of it;
- * after "Discard ride", or a plan that ended by itself, it says nothing.
+ * ridden. After "End and save", or a planned workout that ended by itself, the ride's own
+ * view takes its place ([onSaved]: the Completed workout view, with its message); without
+ * [onSaved] it says "Ride saved". When the engine could not write all of the ride it stays,
+ * and says the phone could not store all of it; after "Discard ride" it says nothing.
  */
 interface RideViewProps {
   /** After "End and save": the saved ride's view opens. */
@@ -97,8 +97,12 @@ export function RideView({ onSaved, plan }: RideViewProps) {
   );
 }
 
-/** What the Ride ready view says about the ride that just ended. */
+/**
+ * What the Ride ready view says about the ride that just ended. A ride ended with "End and
+ * save" is saved, and so is a planned workout that ended by itself after its last step;
+ * a discarded one is not.
+ */
 function savedOf(ending: RideEnded | null): "whole" | "partly" | null {
-  if (ending?.reason !== "user_end") return null;
+  if (ending?.reason !== "user_end" && ending?.reason !== "complete") return null;
   return ending.writeErrors === 0 ? "whole" : "partly";
 }

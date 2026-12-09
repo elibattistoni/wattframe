@@ -1,12 +1,15 @@
 import { expect, test, type Page } from "@playwright/test";
 
-// The Ride ready view in plan mode and the Planned list in Pick mode (R0.2 slice 11).
+// The Ride ready view in plan mode and the Planned list in Pick mode (R0.2 slice 11), and
+// the Ride view in plan mode (R0.2 slice 12).
 
 const sheet = (page: Page) => page.getByRole("dialog");
 const bottomBar = (page: Page) => page.getByRole("navigation", { name: "Main" });
 const backToRide = (page: Page) => page.getByRole("banner").getByRole("button", { name: "Ride" });
 const chosen = (page: Page) => page.getByRole("region", { name: "Selected workout" });
 const startWorkout = (page: Page) => page.getByRole("button", { name: "Start workout" });
+const blockRows = (page: Page) =>
+  page.getByRole("list", { name: "Workout blocks" }).getByRole("listitem");
 
 async function goTo(page: Page, name: string) {
   await bottomBar(page).getByRole("button", { name }).tap();
@@ -58,10 +61,62 @@ test("Start workout on a planned workout opens the Ride ready view with it and i
     "page",
   );
 
-  // Riding a planned workout arrives in slice 12: Start says so and starts nothing.
+  // Start rides it: the Ride view in plan mode, without the bottom bar.
   await startWorkout(page).tap();
-  await expect(page.getByText("Riding a planned workout comes in the next version")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Pause" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Tempo" })).toBeVisible();
+  await expect(page.getByText("Block 1 of 3")).toBeVisible();
+  await expect(blockRows(page)).toHaveCount(3);
+  await expect(blockRows(page).first()).toHaveAttribute("aria-current", "step");
+  await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
+  await expect(bottomBar(page)).toHaveCount(0);
+});
+
+test("a planned workout is ridden block by block, and saved when its last block ends", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await openWithWorkouts(page);
+  await goTo(page, "Ride");
+  await page.getByRole("tab", { name: "Planned workout" }).tap();
+  await page
+    .getByRole("list", { name: "Recent planned workouts" })
+    .getByRole("button", { name: /Tempo/ })
+    .tap();
+  await startWorkout(page).tap();
+
+  // Recovery, Tempo, Recovery: 10 minutes each at 205 W.
+  await expect(blockRows(page)).toHaveText([
+    /^NOW10:00 · Z1\d+ W$/,
+    /^10:00\d+ W$/,
+    /^10:00\d+ W$/,
+  ]);
+  await expect(page.getByText("Block ends in")).toBeVisible();
+
+  await page.clock.runFor("10:02");
+  await expect(page.getByText("Block 2 of 3")).toBeVisible();
+  await expect(blockRows(page).nth(0)).toHaveText(/^10:00\d+ WDone$/);
+  await expect(blockRows(page).nth(1)).toHaveAttribute("aria-current", "step");
+  await expect(page.getByText(/Target \d+ W/)).toBeVisible();
+  await expect(
+    page.getByRole("img", { name: /Workout progress: 10:0\d of 30:00 done/ }),
+  ).toBeVisible();
+
+  // Paused, the workout does not move on.
+  await page.getByRole("button", { name: "Pause" }).tap();
+  await sheet(page).getByRole("button", { name: "Pause", exact: true }).tap();
+  await expect(sheet(page).getByRole("heading", { name: "Paused" })).toBeVisible();
+  const paused = await sheet(page)
+    .getByText(/ done · .* left$/)
+    .textContent();
+  await page.clock.runFor("01:00");
+  await expect(sheet(page).getByText(/ done · .* left$/)).toHaveText(paused ?? "");
+  await sheet(page).getByRole("button", { name: "Resume" }).tap();
+  await expect(page.getByText("Block 2 of 3")).toBeVisible();
+
+  // After the last block the ride ends by itself and opens in Completed.
+  await page.clock.runFor("20:05");
+  await expect(page.getByText("Workout complete")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Tempo" })).toBeVisible();
 });
 
 test("Pick another and back: a tap chooses, Ride and system back change nothing", async ({
@@ -129,6 +184,42 @@ for (const size of [
       .getByRole("heading")
       .evaluate((heading) => heading.scrollWidth - heading.clientWidth);
     expect(spill).toBe(0);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow).toBe(0);
+  });
+}
+
+for (const size of [
+  { width: 360, height: 728 },
+  { width: 320, height: 568 },
+]) {
+  test(`at ${size.width} × ${size.height} the Ride view in plan mode keeps Pause in reach and nothing runs off the side`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(size);
+    await openWithWorkouts(page);
+    await saveWorkout(page, LONG_NAME, [/Recovery/, /Threshold/, /Recovery/, /Tempo/, /Recovery/]);
+    await goTo(page, "Ride");
+    await page.getByRole("tab", { name: "Planned workout" }).tap();
+    await page
+      .getByRole("list", { name: "Recent planned workouts" })
+      .getByRole("button")
+      .first()
+      .tap();
+    await startWorkout(page).tap();
+
+    await expect(blockRows(page)).toHaveCount(5);
+    await page.screenshot({ path: `test-results/ride-plan-${size.width}.png` });
+    const pause = page.getByRole("button", { name: "Pause" });
+    // On the design's 360 × 728 everything fits; a shorter phone scrolls down to Pause.
+    if (size.height < 728) await pause.scrollIntoViewIfNeeded();
+    await expect(pause).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("img", { name: /Workout progress/ })).toBeInViewport();
+    // The name is cut with an ellipsis rather than run off the side.
+    const name = page.getByRole("heading", { name: LONG_NAME });
+    await expect(name).toBeVisible();
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );

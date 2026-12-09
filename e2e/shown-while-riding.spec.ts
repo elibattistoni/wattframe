@@ -18,6 +18,8 @@ async function openApp(page: Page) {
 
 async function startRide(page: Page) {
   await mainNav(page).getByRole("button", { name: "Ride" }).tap();
+  // The Ride tab opens on Planned workout the first time.
+  await page.getByRole("tab", { name: "Free ride" }).tap();
   await page.getByRole("button", { name: "Start free ride" }).tap();
   await expect(page.getByText("Recording")).toBeVisible();
 }

@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { memoryFileStore } from "./fileStore";
 import { defaultRideSettings, loadRideSettings, saveRideSettings } from "./rideFile";
 
-test("without a file the Ride ready view opens on Free ride", async () => {
+test("without a file the Ride ready view opens on Planned workout", async () => {
   expect(await loadRideSettings(memoryFileStore())).toEqual(defaultRideSettings);
 });
 

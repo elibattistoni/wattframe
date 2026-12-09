@@ -13,18 +13,13 @@ import { ChevronRightIcon } from "../../ui/icons";
 import { Message } from "../../ui/Message";
 import { EditFtpSheet } from "../profile/EditFtpSheet";
 import { ProfileGraph } from "../workouts/ProfileGraph";
+import { planRequest, START_REFUSED, startFailed } from "./planStart";
 import { PlayIcon } from "./rideIcons";
 import shared from "./RideReadyView.module.css";
 import styles from "./PlannedPanel.module.css";
 
 /** How many workouts "Choose a workout" offers. */
 const RECENT = 3;
-
-/**
- * What "Start workout" says until riding a planned workout arrives (R0.2 slice 12). Not on
- * the design.
- */
-export const START_LATER = "Riding a planned workout comes in the next version";
 
 export interface PlannedPanelProps {
   /** The workout chosen for this tab, by id. One that is no longer there counts as none. */
@@ -37,20 +32,57 @@ export interface PlannedPanelProps {
   onBuild: () => void;
 }
 
+interface PlannedPanelOwnProps extends PlannedPanelProps {
+  /**
+   * The last ride was ended with "End and save", or ended by itself: "partly" says that the
+   * phone could not store all of it. A ride saved whole opens in its own view instead.
+   */
+  saved?: "whole" | "partly" | null;
+  /** The rider tapped Start: what the view said about the last ride is old news. */
+  onStart?: () => void;
+}
+
 /**
  * The "Planned workout" tab of the Ride ready view: the chosen workout, its graph and
  * "Start workout"; with none chosen, the most recent planned workouts to choose from.
  * Watts come from the FTP: without one no workout can be shown, so none counts as chosen.
  */
-export function PlannedPanel({ workoutId, onPick, onChoose, onBuild }: PlannedPanelProps) {
+export function PlannedPanel({
+  workoutId,
+  onPick,
+  onChoose,
+  onBuild,
+  saved = null,
+  onStart,
+}: PlannedPanelOwnProps) {
   const { profile, saveFtp } = useProfile();
   const { workouts } = useWorkouts();
-  const { state } = useEngine();
+  const { state, refresh, startRide, starting } = useEngine();
   const { ftp } = profile;
   const chosen = ftp === null ? undefined : workouts.find((workout) => workout.id === workoutId);
-  // The tap on Start is answered until another workout is chosen.
-  const [startTapped, setStartTapped] = useState<string | null>(null);
+  // Why the last start did not happen, for the workout it was for: choosing another one
+  // makes it old news.
+  const [problem, setProblem] = useState<{ id: string; text: string } | null>(null);
   const trainerReady = state === null || state.trainer === "ready";
+
+  async function start() {
+    // While a start is on its way a tap does nothing: its answer belongs to the workout it
+    // was sent for, maybe not the one chosen now (EngineProvider still sends one start).
+    if (starting || !chosen || ftp === null || !trainerReady) return;
+    const workout = chosen;
+    setProblem(null);
+    onStart?.();
+    try {
+      const { result } = await startRide(planRequest(workout, ftp));
+      // A ride that was already running is shown, not started again. Either way the view
+      // follows the engine: it reads the state now rather than wait for an update.
+      if (result === "started" || result === "already_riding") refresh();
+      else setProblem({ id: workout.id, text: START_REFUSED[result] });
+    } catch (error) {
+      setProblem({ id: workout.id, text: startFailed(error) });
+    }
+  }
+  const shownProblem = chosen && problem?.id === chosen.id ? problem.text : null;
   const [settingFtp, setSettingFtp] = useState(false);
 
   // Saving the FTP replaces "Set your FTP", the button that opened the sheet, with the
@@ -102,11 +134,19 @@ export function PlannedPanel({ workoutId, onPick, onChoose, onBuild }: PlannedPa
       )}
 
       <div className={shared.startBar}>
+        {/* Not on the design: a saved ride opens in its own view; this is when it could not be stored whole. */}
         <Message
-          text={chosen && startTapped === chosen.id ? START_LATER : null}
+          text={
+            saved === "partly" ? "The ride ended, but the phone could not store all of it" : null
+          }
           tone="problem"
           placement="bar"
         />
+        {shownProblem ? (
+          <p role="alert" className={shared.problem}>
+            {shownProblem}
+          </p>
+        ) : null}
         <p className={shared.hint}>
           {!chosen
             ? "Choose a workout to start."
@@ -118,7 +158,9 @@ export function PlannedPanel({ workoutId, onPick, onChoose, onBuild }: PlannedPa
           type="button"
           className={shared.start}
           disabled={!chosen || !trainerReady}
-          onClick={() => setStartTapped(chosen?.id ?? null)}
+          // While the start is on its way the button keeps its look and the focus.
+          aria-disabled={starting || undefined}
+          onClick={() => void start()}
         >
           <PlayIcon />
           Start workout

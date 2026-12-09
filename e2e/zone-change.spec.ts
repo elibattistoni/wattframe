@@ -11,6 +11,7 @@ async function rideIn(page: Page, start: "Warm-up" | "Tempo") {
   await page.getByRole("button", { name: "Save 205 W" }).tap();
   await expect(page.getByRole("heading", { name: "No planned workouts yet" })).toBeVisible();
   await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Ride" }).tap();
+  await page.getByRole("tab", { name: "Free ride" }).tap();
   // The tile's radio button is hidden under it: the tile is what is tapped.
   await page.getByText(start, { exact: true }).tap();
   await expect(page.getByRole("radio", { name: new RegExp(start) })).toBeChecked();

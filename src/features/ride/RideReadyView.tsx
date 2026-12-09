@@ -3,13 +3,13 @@ import { useEngine } from "../../app/EngineContext";
 import { useProfile } from "../../app/ProfileContext";
 import { useRideSettings } from "../../app/RideSettingsContext";
 import { formatRange, ZONES, zoneRanges, type Zone } from "../../domain/zones";
-import type { StartResult } from "../../platform/engine";
 import type { RideReadyMode } from "../../storage/rideFile";
 import { Message } from "../../ui/Message";
 import { ZoneFill } from "../../ui/ZoneBadge";
 import { EditFtpSheet } from "../profile/EditFtpSheet";
 import { PlannedPanel, type PlannedPanelProps } from "./PlannedPanel";
 import { freeRideInfo, freeTarget, WARM_UP, warmUpWatts, type FreeStart } from "./freeStart";
+import { START_REFUSED, startFailed } from "./planStart";
 import { PlayIcon, WarmUpShape } from "./rideIcons";
 import styles from "./RideReadyView.module.css";
 
@@ -17,17 +17,6 @@ const TABS: { mode: RideReadyMode; label: string }[] = [
   { mode: "plan", label: "Planned workout" },
   { mode: "free", label: "Free ride" },
 ];
-
-/** What the rider is told when a start was refused. Not on the design. */
-const REFUSED: Record<Exclude<StartResult, "started" | "already_riding">, string> = {
-  not_in_front: "The ride did not start because WattFrame left the screen. Start it again.",
-  trainer_not_ready: "The trainer is not ready yet. Try again in a moment.",
-  invalid_setup: "The ride could not start. Try again.",
-};
-
-function errorCode(error: unknown): unknown {
-  return typeof error === "object" && error !== null ? (error as { code?: unknown }).code : null;
-}
 
 /** "56–75% FTP": a zone's range when there is no FTP to turn it into watts. */
 function percentRange(zone: Zone): string {
@@ -112,10 +101,11 @@ export function RideReadyView({ saved = null, onStart, plan }: RideReadyViewProp
           tabIndex={0}
           className={styles.panel}
         >
+          {/* What the view says about the last ride is said once, on the tab shown. */}
           {item === "free" ? (
-            <FreeRidePanel saved={saved} onStart={onStart} />
+            <FreeRidePanel saved={item === mode ? saved : null} onStart={onStart} />
           ) : (
-            <PlannedPanel {...plan} />
+            <PlannedPanel {...plan} saved={item === mode ? saved : null} onStart={onStart} />
           )}
         </div>
       ))}
@@ -145,9 +135,9 @@ function FreeRidePanel({ saved, onStart }: Pick<RideReadyViewProps, "saved" | "o
   }
 
   async function start() {
-    // A start already on its way is not sent again (see EngineProvider): a second tap
-    // waits for the same answer.
-    if (!trainerReady) return;
+    // While a start is on its way a tap does nothing: its answer belongs to the start that
+    // was sent, maybe from the other tab (EngineProvider still sends one start).
+    if (starting || !trainerReady) return;
     if (ftp === null) {
       setSettingFtp(true);
       return;
@@ -164,13 +154,9 @@ function FreeRidePanel({ saved, onStart }: Pick<RideReadyViewProps, "saved" | "o
       // A ride that was already running is shown, not started again. Either way the view
       // follows the engine: it reads the state now rather than wait for an update.
       if (result === "started" || result === "already_riding") refresh();
-      else setProblem(REFUSED[result]);
+      else setProblem(START_REFUSED[result]);
     } catch (error) {
-      setProblem(
-        errorCode(error) === "RECORDING_FAILED"
-          ? "The phone could not store the ride, so it did not start. Try again."
-          : "The ride could not start. Try again.",
-      );
+      setProblem(startFailed(error));
     }
   }
 
