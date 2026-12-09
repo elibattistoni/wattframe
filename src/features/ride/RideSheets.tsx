@@ -26,7 +26,7 @@ const END_FAILED = "The ride could not be ended. Try again.";
  * outside and a swipe down close it and change nothing.
  */
 export function PauseOrEndSheet({ state, onClose }: { state: EngineState; onClose: () => void }) {
-  const { run, busy, problem } = useRideCommand(state.rideId);
+  const { run, busy, problem } = useRideCommand(state);
 
   // Once paused, the ride view takes this sheet away and shows the Paused sheet: it follows
   // the state, so a Pause refused because the ride went on hold meanwhile closes it too.
@@ -87,7 +87,7 @@ export function PauseOrEndSheet({ state, onClose }: { state: EngineState; onClos
  */
 export function PausedSheet({ state }: { state: EngineState }) {
   const { refresh } = useEngine();
-  const { run, busy, problem } = useRideCommand(state.rideId);
+  const { run, busy, problem } = useRideCommand(state);
   const [discarding, setDiscarding] = useState(false);
   const left =
     state.totalMs === null

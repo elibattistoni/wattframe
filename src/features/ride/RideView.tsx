@@ -40,15 +40,16 @@ export function RideView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ending]);
 
-  // When the ride starts or ends, the control that had the focus is gone with the view it
+  // When the ride starts, ends or is replaced by another, the control that had the focus is gone with the view it
   // was on. The focus moves to the title of the view that took its place, unless the rider
   // has moved it elsewhere meanwhile. After an end, once the tab of the mode ridden is shown.
   const viewRef = useRef<HTMLDivElement>(null);
-  const wasRiding = useRef(riding);
+  const wasShown = useRef(rideId);
   const focusPending = useRef(false);
   useEffect(() => {
-    if (wasRiding.current !== riding) {
-      wasRiding.current = riding;
+    // A ride that starts, ends, or takes the place of another one.
+    if (wasShown.current !== rideId) {
+      wasShown.current = rideId;
       focusPending.current = true;
     }
     if (!focusPending.current) return;
@@ -61,7 +62,7 @@ export function RideView() {
       (heading) => !heading.closest("[hidden]"),
     );
     title?.focus({ preventScroll: true });
-  }, [riding, settings.mode, ending]);
+  }, [rideId, riding, settings.mode, ending]);
 
   return (
     <>

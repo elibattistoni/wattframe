@@ -861,3 +861,45 @@ test("Resume after a hold gives the focus to Pause", async () => {
   engineSays(riding());
   expect(document.activeElement).toBe(pauseButton());
 });
+
+test("a Resume refusal that arrives after the trainer came back says nothing", async () => {
+  const lost = riding({
+    state: "hold",
+    holdReason: "trainer_disconnected",
+    trainer: "reconnecting",
+  });
+  renderRide({ state: lost });
+  let refuse: (answer: CommandAnswer) => void = () => {};
+  fake.resume.mockReturnValueOnce(new Promise<CommandAnswer>((settle) => (refuse = settle)));
+  fireEvent.click(screen.getByRole("button", { name: "Resume" }));
+
+  engineSays(riding({ state: "hold", holdReason: "trainer_disconnected" }));
+  await act(async () => refuse({ done: false, state: lost }));
+  await flush();
+  expect(screen.getByText("Trainer reconnected")).toBeTruthy();
+  expect(screen.queryByText("The trainer is not connected yet.")).toBeNull();
+});
+
+test("a Resume refusal goes once the trainer comes back", async () => {
+  const lost = riding({
+    state: "hold",
+    holdReason: "trainer_disconnected",
+    trainer: "reconnecting",
+  });
+  renderRide({ state: lost });
+  fake.resume.mockResolvedValueOnce({ done: false, state: lost });
+  fireEvent.click(screen.getByRole("button", { name: "Resume" }));
+  await flush();
+  expect(screen.getByText("The trainer is not connected yet.")).toBeTruthy();
+
+  engineSays(riding({ state: "hold", holdReason: "trainer_disconnected" }));
+  expect(screen.queryByText("The trainer is not connected yet.")).toBeNull();
+});
+
+test("a ride that takes the place of another moves the focus to its title", () => {
+  renderRide({ state: riding() });
+  plus().focus();
+
+  engineSays(riding({ rideId: "20261209-073000" }));
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Free ride" }));
+});

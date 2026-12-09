@@ -63,7 +63,7 @@ export function RidingView({ state }: { state: EngineState }) {
     }
   }, [state.state]);
 
-  const holdCommand = useRideCommand(state.rideId);
+  const holdCommand = useRideCommand(state);
 
   return (
     <section className={styles.ride}>

@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { useEngine } from "../../app/EngineContext";
-import type { CommandAnswer } from "../../platform/engine";
+import type { CommandAnswer, EngineState } from "../../platform/engine";
 
 interface CommandTexts {
   /** What the rider is told when the call itself fails. */
@@ -18,13 +18,21 @@ interface CommandTexts {
  * again, so the view shows what the command did without waiting for an update.
  *
  * An answer about another ride, or about none (the ride ended meanwhile), says nothing to
- * the rider: the state that follows shows what happened.
+ * the rider: the state that follows shows what happened. A refusal is told only while the
+ * ride is as the refusal found it: once it is running, paused or on hold again, for another
+ * reason, or the trainer's link has changed, the refusal is old news and goes.
  */
-export function useRideCommand(rideId: string | null) {
+export function useRideCommand(state: EngineState) {
   const { refresh } = useEngine();
+  const rideId = state.rideId;
   const running = useRef(false);
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
+  /** What went wrong, and the situation it is about (null: until the next command). */
+  const [said, setSaid] = useState<{ text: string; about: string | null } | null>(null);
+  const setProblem = (text: string | null, about: string | null = null) =>
+    setSaid(text === null ? null : { text, about });
+  const problem =
+    said !== null && (said.about === null || said.about === situation(state)) ? said.text : null;
 
   /** Resolves with whether the command changed anything. */
   async function run(command: () => Promise<CommandAnswer>, texts: CommandTexts) {
@@ -35,7 +43,7 @@ export function useRideCommand(rideId: string | null) {
     try {
       const answer = await command();
       if (!answer.done && answer.state.rideId === rideId) {
-        setProblem(texts.refused?.(answer) ?? null);
+        setProblem(texts.refused?.(answer) ?? null, situation(answer.state));
       }
       return answer.done;
     } catch {
@@ -49,4 +57,9 @@ export function useRideCommand(rideId: string | null) {
   }
 
   return { run, busy, problem };
+}
+
+/** What a refusal depends on: the ride's state, why it is on hold, and the trainer's link. */
+function situation(state: EngineState): string {
+  return `${state.state} ${state.holdReason ?? ""} ${state.trainer}`;
 }
