@@ -71,7 +71,7 @@ export function RideReadyView() {
             role="tab"
             id={`${id}-tab-${item}`}
             aria-selected={item === mode}
-            aria-controls={item === mode ? `${id}-panel` : undefined}
+            aria-controls={`${id}-panel-${item}`}
             tabIndex={item === mode ? 0 : -1}
             className={styles.tab}
             onClick={() => chooseMode(item)}
@@ -81,14 +81,25 @@ export function RideReadyView() {
         ))}
       </div>
 
-      <div
-        role="tabpanel"
-        id={`${id}-panel`}
-        aria-labelledby={`${id}-tab-${mode}`}
-        className={styles.panel}
-      >
-        {mode === "free" ? <FreeRidePanel /> : <PlannedPanel />}
-      </div>
+      {/*
+       * Both panels stay mounted and the other one is hidden, as in the Workouts view: the
+       * chosen start, and a start on its way, survive a look at the other tab. Focusable, as
+       * the ARIA tabs pattern asks when a panel starts with text.
+       */}
+      {TABS.map(({ mode: item }) => (
+        <div
+          key={item}
+          role="tabpanel"
+          id={`${id}-panel-${item}`}
+          aria-labelledby={`${id}-tab-${item}`}
+          hidden={item !== mode}
+          // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+          tabIndex={0}
+          className={styles.panel}
+        >
+          {item === "free" ? <FreeRidePanel /> : <PlannedPanel />}
+        </div>
+      ))}
     </>
   );
 }

@@ -40,6 +40,15 @@
   flex-direction: column;
 }
 
+/* display: flex above would otherwise show the panel of the other tab. */
+.panel[hidden] {
+  display: none;
+}
+
+.panel:focus-visible {
+  outline-offset: -2px;
+}
+
 .intro {
   flex: 1;
   padding: 40px var(--gutter) 0;

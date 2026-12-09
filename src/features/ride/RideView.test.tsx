@@ -326,3 +326,63 @@ test("Start waits while the trainer is not connected", () => {
   expect((startButton() as HTMLButtonElement).disabled).toBe(true);
   expect(screen.getByText("Waiting for the trainer to connect.")).toBeTruthy();
 });
+
+test("a look at the other tab while a start is on its way does not start a second ride", async () => {
+  renderRide();
+  fireEvent.click(screen.getByRole("radio", { name: /Tempo/ }));
+  let resolve: (answer: StartAnswer) => void = () => {};
+  fake.startRide.mockReturnValueOnce(new Promise<StartAnswer>((done) => (resolve = done)));
+  fireEvent.click(startButton());
+
+  fireEvent.click(screen.getByRole("tab", { name: "Planned workout" }));
+  fireEvent.click(screen.getByRole("tab", { name: "Free ride" }));
+  // The panel kept the chosen start and the start on its way.
+  expect((screen.getByRole("radio", { name: /Tempo/ }) as HTMLInputElement).checked).toBe(true);
+  fireEvent.click(startButton());
+  expect(fake.startRide).toHaveBeenCalledTimes(1);
+
+  await act(async () => resolve({ result: "started", state: noRide }));
+});
+
+test("each tab controls its own panel, and the shown panel is in the Tab order", () => {
+  renderRide();
+
+  for (const name of ["Planned workout", "Free ride"]) {
+    const tab = screen.getByRole("tab", { name });
+    const panel = document.getElementById(tab.getAttribute("aria-controls") ?? "");
+    expect(panel?.getAttribute("role")).toBe("tabpanel");
+    expect(panel?.getAttribute("tabindex")).toBe("0");
+  }
+  expect(screen.getByRole("tabpanel").getAttribute("aria-labelledby")).toBe(
+    screen.getByRole("tab", { name: "Free ride" }).id,
+  );
+});
+
+test("a Resume the engine refuses says so, and the ride stays as it is", async () => {
+  renderRide({ state: riding({ state: "hold", holdReason: "interrupted" }) });
+  fake.resume.mockResolvedValueOnce({
+    done: false,
+    state: riding({ state: "hold", holdReason: "interrupted" }),
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Resume" }));
+  await flush();
+
+  expect(screen.getByRole("alert").textContent).toBe(
+    "The ride did not resume. Make sure WattFrame is on the screen and try again.",
+  );
+  expect(fake.reads).toBe(1);
+});
+
+test("a ride that starts leaves the focus where the rider moved it", async () => {
+  renderRide();
+  const elsewhere = document.createElement("button");
+  document.body.append(elsewhere);
+  answer("started");
+  fireEvent.click(startButton());
+  await flush();
+
+  elsewhere.focus();
+  engineSays(riding());
+  expect(document.activeElement).toBe(elsewhere);
+  elsewhere.remove();
+});

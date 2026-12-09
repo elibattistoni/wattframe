@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { useEngine } from "../../app/EngineContext";
 import { formatDuration } from "../../domain/workout";
-import { engine, type EngineState } from "../../platform/engine";
+import { engine, type CommandAnswer, type EngineState } from "../../platform/engine";
 import { DangerButton, PrimaryButton } from "../../ui/Button";
 import styles from "./RidingNow.module.css";
 
@@ -29,12 +29,17 @@ export function RidingNow({ state }: { state: EngineState }) {
   const [problem, setProblem] = useState<string | null>(null);
   const busy = useRef(false);
 
-  async function command(run: () => Promise<unknown>, failed: string) {
+  async function command(run: () => Promise<CommandAnswer>, failed: string, refused?: string) {
     if (busy.current) return;
     busy.current = true;
     setProblem(null);
     try {
-      await run();
+      const { done, state: after } = await run();
+      // Refused, and the same ride is still there, not running: the rider is told. A ride
+      // that ended meanwhile goes with the read below.
+      if (!done && refused && after.rideId === state.rideId && after.state !== "running") {
+        setProblem(refused);
+      }
       refresh();
     } catch {
       setProblem(failed);
@@ -80,7 +85,13 @@ export function RidingNow({ state }: { state: EngineState }) {
         ) : null}
         {stopped ? (
           <PrimaryButton
-            onClick={() => void command(() => engine.resume(), "The ride could not resume.")}
+            onClick={() =>
+              void command(
+                () => engine.resume(),
+                "The ride could not resume. Try again.",
+                "The ride did not resume. Make sure WattFrame is on the screen and try again.",
+              )
+            }
           >
             Resume
           </PrimaryButton>
