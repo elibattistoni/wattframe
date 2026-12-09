@@ -87,3 +87,23 @@ test("the slot stays inside the drawing when the workout fills the axis", () => 
   expect(slot.x).toBe(324);
   expect(slot.x + slot.width).toBe(356);
 });
+
+test("a warm-up is a slope from its start power to its end power, as on the board", () => {
+  const warmUp: Block = { type: "warm-up", from: 0.45, to: 0.75, seconds: 600 };
+  const [box] = blockBoxes([warmUp], 60);
+  // The board: "34,176 34,118.8 81,80.2 81,176" for 92 → 154 W at 205 W over 10 minutes.
+  expect(box?.x).toBe(34);
+  expect(box?.width).toBeCloseTo(47, 5);
+  expect(box?.yStart).toBeCloseTo(118.8, 0);
+  expect(box?.yEnd).toBeCloseTo(80.2, 0);
+  // Its top is its higher end, and the slot after it is as tall as where it ends.
+  expect(box?.y).toBe(box?.yEnd);
+  expect(slotBox([warmUp], 60).y).toBe(box?.yEnd);
+});
+
+test("a cool-down slopes down, and its low end never drops out of sight", () => {
+  const [box] = blockBoxes([{ type: "cool-down", from: 0.65, to: 0, seconds: 600 }], 60);
+  expect(box?.yStart).toBeCloseTo(176 - 0.65 * 127.6, 5);
+  expect(box?.yEnd).toBe(174);
+  expect(box?.y).toBe(box?.yStart);
+});

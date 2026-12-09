@@ -1,4 +1,4 @@
-import { isBlock, type Block } from "../domain/workout";
+import { isBlock, keptBlock, type Block } from "../domain/workout";
 import type { FileStore } from "./fileStore";
 import { isWorkoutId } from "./workoutFiles";
 
@@ -30,7 +30,7 @@ function parse(text: string): Draft | null {
   if (version !== VERSION) return null;
   if (!Array.isArray(blocks) || !blocks.every(isBlock)) return null;
   // Only what the app knows is kept: a block read from a file carries nothing else along.
-  const kept = blocks.map(({ type, power, seconds }) => ({ type, power, seconds }));
+  const kept = blocks.map(keptBlock);
   // An editing id the app cannot use costs only the link to the workout, not the blocks.
   return isWorkoutId(editing) ? { blocks: kept, editing } : { blocks: kept };
 }

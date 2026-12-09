@@ -21,6 +21,43 @@ describe("navReducer", () => {
       openRide: null,
       focusRide: null,
       rideJustSaved: false,
+      listViews: {
+        planned: { category: null, sort: "newest" },
+        completed: { category: null, sort: "newest" },
+      },
+    });
+  });
+
+  test("each list keeps its chip and order while the app is open", () => {
+    const tempo = navReducer(initialNavState, {
+      type: "setListView",
+      tab: "planned",
+      view: { category: 3, sort: "nameAZ" },
+    });
+    expect(tempo.listViews).toEqual({
+      planned: { category: 3, sort: "nameAZ" },
+      completed: { category: null, sort: "newest" },
+    });
+    // Another view, a workout's own view, and back: still there.
+    const profile = navReducer(tempo, { type: "go", destination: "profile" });
+    const open = navReducer(navReducer(profile, { type: "go", destination: "workouts" }), {
+      type: "openWorkout",
+      id: "w1",
+    });
+    expect(navReducer(open, { type: "closeWorkout" }).listViews).toBe(tempo.listViews);
+  });
+
+  test("a saved workout shows All on the Planned list, in the order chosen", () => {
+    const filtered = at({
+      destination: "builder",
+      listViews: {
+        planned: { category: 6, sort: "oldest" },
+        completed: { category: 2, sort: "nameZA" },
+      },
+    });
+    expect(navReducer(filtered, { type: "workoutSaved", id: "w1" }).listViews).toEqual({
+      planned: { category: null, sort: "oldest" },
+      completed: { category: 2, sort: "nameZA" },
     });
   });
 
@@ -153,6 +190,20 @@ describe("a completed ride's view", () => {
     expect(navReducer(saved, { type: "go", destination: "workouts" })).toEqual(
       at({ workoutsTab: "completed" }),
     );
+  });
+
+  test("a saved ride shows All on the Completed list, in the order chosen", () => {
+    const filtered = at({
+      destination: "ride",
+      listViews: {
+        planned: { category: 6, sort: "oldest" },
+        completed: { category: 2, sort: "nameZA" },
+      },
+    });
+    expect(navReducer(filtered, { type: "rideSaved", id: "r1" }).listViews).toEqual({
+      planned: { category: 6, sort: "oldest" },
+      completed: { category: null, sort: "nameZA" },
+    });
   });
 
   test("a bottom-bar tap leaves it, also for the Workouts destination it is in", () => {

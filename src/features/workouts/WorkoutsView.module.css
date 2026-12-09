@@ -48,7 +48,7 @@
 }
 
 .list {
-  margin: var(--space-4) 0 0;
+  margin: var(--space-2) 0 0;
   padding: 0;
   list-style: none;
   border-top: 1px solid var(--color-border);
@@ -56,4 +56,14 @@
 
 .panel:focus-visible {
   outline-offset: -2px;
+}
+
+/* A category chip that leaves no row. */
+.none {
+  margin: var(--space-2) 0 0;
+  padding: var(--space-6) var(--gutter);
+  border-top: 1px solid var(--color-border);
+  font: var(--text-body);
+  color: var(--color-text-muted);
+  text-align: center;
 }

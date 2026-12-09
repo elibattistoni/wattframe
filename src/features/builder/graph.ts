@@ -1,4 +1,4 @@
-import { totalSeconds, type Block } from "../../domain/workout";
+import { endPower, startPower, totalSeconds, type Block } from "../../domain/workout";
 import { ZONES, type ZoneId } from "../../domain/zones";
 
 /**
@@ -20,6 +20,15 @@ export interface Box {
   y: number;
   width: number;
   height: number;
+}
+
+/**
+ * Where a block is drawn. `y` is the top of its higher end; `yStart` and `yEnd` are the
+ * tops of its left and right edges, the same for a steady block, apart for a ramp.
+ */
+export interface BlockBox extends Box {
+  yStart: number;
+  yEnd: number;
 }
 
 /** The y of a power given as a share of the FTP. Anything above the plot stops at its top. */
@@ -53,16 +62,32 @@ export function axisTicks(axis: number): { x: number; minutes: number }[] {
   });
 }
 
+/**
+ * A block between two x, its power on the scale of the graph, never lower than `min`
+ * units, so a block at 0 W can still be seen.
+ */
+export function boxOfBlock(
+  block: Block,
+  x: number,
+  end: number,
+  base: number,
+  min: number,
+): BlockBox {
+  // One unit less than its time, so two blocks of one zone do not run together.
+  const width = Math.max(min, end - x - 1);
+  const yStart = Math.min(yOfPower(startPower(block)), base - min);
+  const yEnd = Math.min(yOfPower(endPower(block)), base - min);
+  const y = Math.min(yStart, yEnd);
+  return { x, y, width, height: base - y, yStart, yEnd };
+}
+
 /** Where each block is drawn: as wide as its time, as tall as its power. */
-export function blockBoxes(blocks: readonly Block[], axis: number): Box[] {
+export function blockBoxes(blocks: readonly Block[], axis: number): BlockBox[] {
   let start = 0;
   return blocks.map((block) => {
     const x = xOfSeconds(start, axis);
     start += block.seconds;
-    // One unit less than its time, so two blocks of one zone do not run together.
-    const width = Math.max(BLOCK_MIN, xOfSeconds(start, axis) - x - 1);
-    const y = Math.min(yOfPower(block.power), GRAPH.base - BLOCK_MIN);
-    return { x, y, width, height: GRAPH.base - y };
+    return boxOfBlock(block, x, xOfSeconds(start, axis), GRAPH.base, BLOCK_MIN);
   });
 }
 
@@ -74,6 +99,6 @@ export function slotBox(blocks: readonly Block[], axis: number): Box {
     return { x: GRAPH.left, y, width: GRAPH.right - GRAPH.left, height: GRAPH.base - y };
   }
   const x = xOfSeconds(totalSeconds(blocks), axis) + 2;
-  const y = Math.min(yOfPower(last.power), GRAPH.base - SLOT_MIN_HEIGHT);
+  const y = Math.min(yOfPower(endPower(last)), GRAPH.base - SLOT_MIN_HEIGHT);
   return { x, y, width: Math.min(SLOT_WIDTH, GRAPH.width - 2 - x), height: GRAPH.base - y };
 }

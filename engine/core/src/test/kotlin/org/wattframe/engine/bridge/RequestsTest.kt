@@ -43,6 +43,41 @@ class RequestsTest {
     }
 
     @Test
+    fun `a ramp step of a fixture reaches the engine as a ramp`() {
+        // fixtures/workouts/ramps.json at 205 W, as expand() gives it: a warm-up, a steady
+        // block and a cool-down. A step with toWatts is a ramp; one without is steady.
+        val steps = listOf(
+            step(0, 600, 92, 0) + ("toWatts" to 154),
+            step(600, 1200, 170, 1),
+            step(1800, 480, 133, 2) + ("toWatts" to 82),
+        )
+        val request = Requests.start(mapOf("mode" to "plan", "steps" to steps))
+        assertEquals(listOf(92, 170, 133), request.setup.steps.map { it.startW })
+        assertEquals(listOf(154, 170, 82), request.setup.steps.map { it.endW })
+        assertEquals(listOf(true, false, true), request.setup.steps.map { it.isRamp })
+        // The middle of the warm-up: 92 + 62 × 0.5 = 123 W.
+        assertEquals(123, request.setup.steps[0].targetAt(300_000L))
+    }
+
+    @Test
+    fun `a ramp target that is a half only on paper is rounded as the interface rounds it`() {
+        // 3 + 204 × 325/600 is 113.5 on paper, 113.49999999999999 as computed: 113 W, as
+        // rampWattsAt in src/domain/workout.ts gives it (src/domain/ramp.test.ts).
+        val request = Requests.start(
+            mapOf("mode" to "plan", "steps" to listOf(step(0, 600, 3, 0) + ("toWatts" to 207))),
+        )
+        assertEquals(113, request.setup.steps[0].targetAt(325_000L))
+    }
+
+    @Test
+    fun `a ramp step whose end is not whole watts in range is refused`() {
+        for (end in listOf(100.5, -1, 2_001, "154")) {
+            val steps = listOf(step(0, 600, 92, 0) + ("toWatts" to end))
+            assertFailsWith<BadRequest> { Requests.start(mapOf("mode" to "plan", "steps" to steps)) }
+        }
+    }
+
+    @Test
     fun `a step that does not start where the steps before it end is refused`() {
         val gap = listOf(step(0, 60, 100, 0), step(90, 60, 100, 1))
         val overlap = listOf(step(0, 60, 100, 0), step(30, 60, 100, 1))

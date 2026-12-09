@@ -1,4 +1,4 @@
-import { secondsInZones, type Block } from "./workout";
+import { isRamp, secondsInZones, type Block } from "./workout";
 import type { ZoneId } from "./zones";
 
 /**
@@ -31,9 +31,15 @@ export function categoryOf(seconds: Readonly<Record<ZoneId, number>>): Category 
 }
 
 /**
- * The category of a planned workout at an FTP. Every block counts for now: warm-up and
- * cool-down, which the rule leaves out, do not exist yet.
+ * The blocks that give a planned workout its category: its main set, without warm-up and
+ * cool-down. A workout that is all warm-up and cool-down is its own main set.
  */
+export function mainSet(blocks: readonly Block[]): readonly Block[] {
+  const main = blocks.filter((block) => !isRamp(block));
+  return main.length > 0 ? main : blocks;
+}
+
+/** The category of a planned workout at an FTP, from its main set. */
 export function categoryOfWorkout(blocks: readonly Block[], ftp: number): Category {
-  return categoryOf(secondsInZones(blocks, ftp));
+  return categoryOf(secondsInZones(mainSet(blocks), ftp));
 }

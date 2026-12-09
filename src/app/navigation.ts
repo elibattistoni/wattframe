@@ -1,3 +1,5 @@
+import { DEFAULT_LIST_VIEW, type ListView } from "../domain/listOrder";
+
 /** The four destinations of the bottom bar. */
 export type Destination = "workouts" | "builder" | "ride" | "profile";
 
@@ -33,6 +35,11 @@ export interface NavState {
    * arrives in R0.2; until then the Ride view is a placeholder that does not read it.
    */
   rideWorkout: string | null;
+  /**
+   * The category chip and the order of each list. They last while the app is open, also
+   * when the rider goes to another view and comes back.
+   */
+  listViews: Record<WorkoutsTab, ListView>;
 }
 
 export type NavAction =
@@ -48,6 +55,7 @@ export type NavAction =
   | { type: "rideDeleted" }
   /** A ride ended with "End and save": its view opens, with the message. */
   | { type: "rideSaved"; id: string }
+  | { type: "setListView"; tab: WorkoutsTab; view: ListView }
   /** Android's system back, when it does not leave the app (see `systemBack`). */
   | { type: "back" };
 
@@ -61,6 +69,7 @@ export const initialNavState: NavState = {
   openRide: null,
   focusRide: null,
   rideJustSaved: false,
+  listViews: { planned: DEFAULT_LIST_VIEW, completed: DEFAULT_LIST_VIEW },
 };
 
 /** What leaving a view forgets: what was open, where the focus goes back to, the messages. */
@@ -84,13 +93,18 @@ export function navReducer(state: NavState, action: NavAction): NavState {
     case "showWorkoutsTab":
       return state.workoutsTab === action.tab ? state : { ...state, workoutsTab: action.tab };
     case "workoutSaved":
-      // After saving, the rider is shown where the workout went.
+      // After saving, the rider is shown where the workout went. A category chip could
+      // hide it: the list shows All again, in the order the rider chose.
       return {
         ...state,
         ...closed,
         destination: "workouts",
         workoutsTab: "planned",
         savedWorkout: action.id,
+        listViews: {
+          ...state.listViews,
+          planned: { ...state.listViews.planned, category: null },
+        },
       };
     case "openWorkout":
       // From a row of the list, and back from editing it in the Builder.
@@ -119,6 +133,8 @@ export function navReducer(state: NavState, action: NavAction): NavState {
         openRide: action.id,
       };
     case "rideSaved":
+      // As after saving a workout: a category chip could hide the ride when the rider goes
+      // back to the list, so the Completed list shows All again.
       return {
         ...state,
         ...closed,
@@ -126,6 +142,10 @@ export function navReducer(state: NavState, action: NavAction): NavState {
         workoutsTab: "completed",
         openRide: action.id,
         rideJustSaved: true,
+        listViews: {
+          ...state.listViews,
+          completed: { ...state.listViews.completed, category: null },
+        },
       };
     case "closeRide":
       // Back to the Completed list, on the row the ride was opened from.
@@ -135,6 +155,8 @@ export function navReducer(state: NavState, action: NavAction): NavState {
     case "rideDeleted":
       // The Delete ride sheet lands on the Completed list.
       return { ...state, ...closed, workoutsTab: "completed" };
+    case "setListView":
+      return { ...state, listViews: { ...state.listViews, [action.tab]: action.view } };
     case "back": {
       const next = systemBack(state);
       return next === "leave" ? state : next;

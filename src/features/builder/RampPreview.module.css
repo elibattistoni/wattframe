@@ -1,0 +1,46 @@
+/* The design board: a dark box with 12 px of room around the drawing. */
+.preview {
+  padding: var(--space-3);
+  border-radius: var(--radius-button);
+  background: var(--color-bg);
+}
+
+.drawing {
+  display: block;
+  font-family: var(--font-body);
+}
+
+.base {
+  stroke: var(--color-border-strong);
+}
+
+.label {
+  font-size: 11px;
+  font-weight: 600;
+  fill: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Inside the fill the label is dark, as the zone labels on a fill are. */
+.label[data-inside] {
+  fill: var(--zone-label-on-fill);
+}
+
+.stop[data-zone="1"] {
+  stop-color: var(--zone-1);
+}
+.stop[data-zone="2"] {
+  stop-color: var(--zone-2);
+}
+.stop[data-zone="3"] {
+  stop-color: var(--zone-3);
+}
+.stop[data-zone="4"] {
+  stop-color: var(--zone-4);
+}
+.stop[data-zone="5"] {
+  stop-color: var(--zone-5);
+}
+.stop[data-zone="6"] {
+  stop-color: var(--zone-6);
+}

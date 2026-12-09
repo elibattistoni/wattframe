@@ -52,9 +52,14 @@ One npm package, no monorepo tooling.
 
 ## The workout model, and the contract between interface and engine
 
-`src/domain/workout.ts` holds the model. A workout is a list of **blocks**. So far there is
-one kind, `{ type: "steady", power, seconds }`: a stretch at one power. Warm-up, cool-down
-and intervals join it in later slices.
+`src/domain/workout.ts` holds the model. A workout is a list of **blocks**, of two kinds so
+far (intervals join in a later slice):
+
+- **Steady** `{ type: "steady", power, seconds }`: a stretch at one power.
+- **Ramp** `{ type: "warm-up" | "cool-down", from, to, seconds }`: the power goes in a
+  straight line from `from` to `to`. A new warm-up is 45 % → 75 % of the FTP (92 → 154 W at
+  205 W, the same as a free ride's warm-up), a new cool-down 65 % → 40 % (133 → 82 W), both
+  for 10:00. The type does not fix the direction: a warm-up may also go down.
 
 - **`power` is a share of the FTP** (1 is the FTP), not a number of watts and not a whole
   percent. The rider types watts; the block keeps `watts / ftp` in full precision, so the
@@ -66,9 +71,19 @@ and intervals join it in later slices.
   (`zoneOfWatts`).
 
 Before a workout is ridden it is **expanded** (`expand(blocks, ftp)`) into a flat list of
-**steps**: `{ start, duration, watts, block }`, with times in seconds, the target in whole
-watts and the index of the block the step comes from. The engine receives this list in R0.2
-and never sees blocks or shares of the FTP.
+**steps**: `{ start, duration, watts, toWatts?, block }`, one per block, with times in
+seconds, the target in whole watts and the index of the block the step comes from. A ramp's
+step also has `toWatts`, the whole watts at its end; a steady step has none. The engine
+receives this list and never sees blocks or shares of the FTP.
+
+**The ramp rule** (shared with the engine): both ends are whole watts (`wattsOf`), and the
+target after `t` of `d` seconds is `round(watts + (toWatts − watts) × t / d)`, a half up:
+`rampWattsAt` in TypeScript, `Step.targetAt` with `roundToInt` in Kotlin, with the same order
+of operations. As for `wattsOf`, the half is the value as the computer holds it, not on
+paper: 3 → 207 W over 600 s is 113.5 W at second 325 on paper, 113.49999999999999 in both
+languages, so 113 W; a test on each side pins that case. Time in zones counts a ramp a
+second at a time with this rule (`zoneStretches`), so what the app shows is what the trainer
+is asked for.
 
 `fixtures/workouts/*.json` pin the expansion for both languages: each file holds blocks and
 the steps they give at one or more FTPs (see `fixtures/README.md`).
@@ -76,7 +91,9 @@ the steps they give at one or more FTPs (see `fixtures/README.md`).
 same files. A change to the format changes both sides in one pull request.
 
 In Kotlin a step is `Step(durationMs, startW, endW, tag)`: a steady step has the same watts at
-both ends, a ramp goes from one to the other in a straight line. The start time is not stored:
+both ends, a ramp goes from one to the other in a straight line. `Requests.planSteps` (and
+the web stand-in, `engineStandIn.ts`) read `toWatts` as `endW`, and `watts` when it is
+missing. The start time is not stored:
 it is the sum of the durations before. The field names of the TypeScript list are not fixed
 yet; the plugin that connects the two sides will translate between them.
 
@@ -617,7 +634,8 @@ lives above the views so it is still there after a change of tab.
   `draft.json` first and shown when the write is done. Every change starts in a sheet (or
   on "Undo"), which stays locked while the write runs and says so if it fails.
 - **Adding a block:** the dashed slot, or "Add block before / after" from a block's
-  actions, opens the block types, then the block's details. Without an FTP there are no
+  actions, opens the block types (`AddBlockSheet.tsx`: Warm-up, the six zones, Cool-down, in
+  the order a workout has them), then the block's details. Without an FTP there are no
   watts to build with: the first tap opens "Set your FTP", and the block types follow when
   it is saved.
 - **The block's details** (`BlockSheet.tsx`): the zone follows the power. − and + move the
@@ -629,6 +647,16 @@ lives above the views so it is still there after a change of tab.
   so typing replaces it; a keystroke or leaving the field before that frame cancels the
   selection. A duration is typed as minutes ("45"), minutes and
   seconds ("7:30", also "7.30": number keyboards have no colon) or hours ("1:05:00").
+- **A warm-up's or a cool-down's details** (`RampSheet.tsx`): start power, end power and
+  duration, each stepped (5 W, 30 s) or typed, under a preview of the ramp
+  (`RampPreview.tsx`) with its watts at both ends. Each power line says its share of the FTP
+  and its zone ("45% FTP · Z1"). An end whose watts did not change keeps its stored share.
+- **Ramps in the graph** (`BlockShape.tsx`, shared with the planned workout view): a slope
+  from the start power to the end power, its colour going from the zone it starts in to the
+  zone it ends in (an SVG gradient between the two zone colours). The slot after a ramp is
+  as tall as where it ends. Like a steady block, a ramp end above 132 % stops at the top of
+  the plot, so a ramp between two powers above 132 % is drawn flat; the scale stays the
+  board's for the rare ramp that high.
 - **An edit keeps what it does not change.** Watts are a rounded share, so the details
   sheet gives back the block's stored share unless the watts were changed: an edit of the
   duration never moves the power, at any FTP. `saveDraft` refuses a draft that
@@ -697,7 +725,9 @@ lives above the views so it is still there after a change of tab.
 holds them above the views, written first and shown after, like the profile and the draft).
 
 - **Order:** newest first, by the instant the workout was saved. The design orders the tab
-  by latest activity (last done, else created); "done" comes with recorded rides.
+  by latest activity (last done, else created); a recorded ride does not yet say which
+  planned workout it was, so "done" cannot count. The Sort sheet's note says so.
+- **Chips and Sort:** see "Filter chips and Sort sheet" below.
 - **A row** (`WorkoutRow.tsx`) shows the workout's shape, its name, its category with a dot
   in the category's colour, its duration in whole minutes and "Created 5 Dec" (with the
   year when it is not the current one). The row takes plain values and knows nothing about
@@ -706,7 +736,9 @@ holds them above the views, written first and shown after, like the profile and 
   focus can come back to the row).
 - **The shape** is a small picture (56 × 30): neighbouring blocks in one zone make one
   part, each part as wide as its share of the time and as tall as its zone is hard (8 px for
-  Z1 to 29 px for Z6). However many blocks there are, the parts stay inside the box.
+  Z1 to 29 px for Z6). However many blocks there are, the parts stay inside the box. A ramp
+  is given as the zones it passes through (`zoneStretches`), so it shows as steps; the row
+  still takes only `{ zone, seconds }` parts.
 - **Dates** (`src/domain/dates.ts`) use a fixed list of three-letter months ("5 Sep"), not
   the phone's date library, which writes "Sept" on some versions. The day and the year are
   both taken in the time zone the phone is in at that moment.
@@ -715,11 +747,34 @@ holds them above the views, written first and shown after, like the profile and 
   The navigation state holds the id (`savedWorkout` in `navigation.ts`).
 - **Category** (`src/domain/category.ts`): the highest zone that holds at least 30 % of the
   time above Z1; all in Z1 is Recovery. `categoryOf` takes seconds per zone, so a completed
-  ride can use it on its recorded power. Warm-up and cool-down are left out of the time
-  once they exist (slice 7); for now every block counts. Where no zone reaches 30 % (time
+  ride can use it on its recorded power. A planned workout's category comes from its main
+  set (`mainSet`): warm-up and cool-down are left out, unless the workout has nothing else.
+  The suggested name's main block is never a ramp. Where no zone reaches 30 % (time
   spread over four or five zones), the zone with the most time decides, the higher one of
   two equal: the design's rule does not cover that case.
 - Without an FTP the Planned tab still shows the welcome, also when workouts are saved.
+
+## Filter chips and Sort sheet
+
+`ListControls.tsx`, `SortSheet.tsx`, the rules in `src/domain/listOrder.ts`. Both lists of
+the Workouts view have them, above the rows, as the design draws them.
+
+- **Chips:** All and the six categories, always all seven, scrolling sideways and fading out
+  before the Sort button (a 44 px fade, with as much room after the last chip). A chip that gets the keyboard focus, and the chip that is on when the list shows again, are scrolled clear of the fade; a tapped chip does not move the strip under the finger. One chip is on at a time (`aria-pressed`). A chip that leaves no
+  row shows "No Tempo workouts" in place of the list; the chips stay, so another can be
+  picked. The tab's count stays the number of all items.
+- **Sort:** the button names the order ("Newest", "Oldest", "A–Z", "Z–A") and opens the
+  sheet: Newest first, Oldest first, Name A–Z, Name Z–A. A tap on one, the one in use too,
+  sorts and closes the sheet; the focus goes back to the button. On a keyboard the arrow keys only move the tick, so the orders can be looked through; Enter or Space takes it. Names compare as a reader
+  expects (`Intl.Collator`, case and accents ignored, "Ride 2" before "Ride 10"); two
+  equal names keep the newest first. Planned workouts go by when they were saved,
+  completed rides by when they started.
+- **Kept:** each list has its own chip and order, in the navigation state (`listViews`):
+  they last while the app is open, also through a workout's view and the other
+  destinations, and start again at All, newest first. Saving a workout in the Builder
+  puts the Planned list back on All, so the new workout is in view; the order stays.
+- Without items (the Empty state, the welcome, rides still being read) there are no chips
+  and no Sort button.
 
 ## Planned workout view
 
@@ -736,7 +791,11 @@ the screen: the top bar shows "‹ Workouts" and there is no bottom bar.
   smallest step that gives at most seven marks.
 - **Time in zones** (`src/domain/timeInZones.ts`): the zones that have time, hardest first,
   with whole percents that add up to 100 (the largest remainders get the points left).
-- **A block row** says the zone ("Z3 Tempo") on the left and "10:00 · 170 W" on the right.
+- **A block row** says the zone ("Z3 Tempo") on the left and "10:00 · 170 W" on the right;
+  a ramp's row shows its picture and "Warm-up" on the left and "10:00 · 92→154 W" on the
+  right, as on the design board.
+- **Time in zones** includes the warm-up and the cool-down, split over the zones they pass
+  through.
 - **"⋯"** opens the Workout actions: Edit and Duplicate (see Builder), Rename (the Rename
   sheet, a save with the same id) and Delete (asks first, then the list).
 - **What it does not say yet:** the design's lines about completed rides of a workout
@@ -757,8 +816,8 @@ summaries), worked out by `src/domain/rideSummary.ts`.
   state for a moment; a phone answers in a moment. If the engine cannot list them, the tab
   says so, with "Try again". A ride that cannot be read is left out that time and read again
   the next.
-- **Order:** newest first, by start time. Filter chips and the Sort sheet come with the
-  Planned list's (R0.1 slice 10).
+- **Order:** newest first, by start time. The chips and the Sort sheet are the Planned
+  list's (see "Filter chips and Sort sheet").
 - **A row** is the Planned list's `WorkoutRow`: the thumbnail, the name, the category with
   its dot, the time ridden in whole minutes (pauses and holds do not count) and the day it
   was ridden, "Thu 4 Dec" (`formatRideDay`, with the year when it is not the current one).
@@ -966,14 +1025,16 @@ GitHub Pages on pushes to `main`. Details in `site/README.md`.
 
 Measured with `npm run size` after `npm run build`.
 
-| Date       | State                            | JavaScript (gzip)  | CSS (gzip)       | Fonts    |
-| ---------- | -------------------------------- | ------------------ | ---------------- | -------- |
-| 2026-12-08 | Baseline: one screen, no app     | 217.8 kB (67.9 kB) | 4.2 kB (1.5 kB)  | 170.5 kB |
-| 2026-12-08 | Slice 1: shell, bars, tabs       | 234.6 kB (74.2 kB) | 6.3 kB (2.1 kB)  | 170.5 kB |
-| 2026-12-08 | Slice 2: storage, Profile, sheet | 253.8 kB (80.9 kB) | 12.5 kB (3.3 kB) | 170.5 kB |
-| 2026-12-08 | Slice 3: first launch, name      | 259.6 kB (82.7 kB) | 15.5 kB (3.7 kB) | 170.5 kB |
-| 2026-12-08 | Slice 4: Builder, zone blocks    | 279.2 kB (88.9 kB) | 26.1 kB (5.3 kB) | 170.5 kB |
-| 2026-12-08 | Slice 5: save, Planned list      | 288.0 kB (91.9 kB) | 29.5 kB (5.8 kB) | 170.5 kB |
-| 2026-12-09 | Slice 6: workout view, edit      | 302.9 kB (96.1 kB) | 35.4 kB (6.7 kB) | 170.5 kB |
+| Date       | State                            | JavaScript (gzip)   | CSS (gzip)       | Fonts    |
+| ---------- | -------------------------------- | ------------------- | ---------------- | -------- |
+| 2026-12-08 | Baseline: one screen, no app     | 217.8 kB (67.9 kB)  | 4.2 kB (1.5 kB)  | 170.5 kB |
+| 2026-12-08 | Slice 1: shell, bars, tabs       | 234.6 kB (74.2 kB)  | 6.3 kB (2.1 kB)  | 170.5 kB |
+| 2026-12-08 | Slice 2: storage, Profile, sheet | 253.8 kB (80.9 kB)  | 12.5 kB (3.3 kB) | 170.5 kB |
+| 2026-12-08 | Slice 3: first launch, name      | 259.6 kB (82.7 kB)  | 15.5 kB (3.7 kB) | 170.5 kB |
+| 2026-12-08 | Slice 4: Builder, zone blocks    | 279.2 kB (88.9 kB)  | 26.1 kB (5.3 kB) | 170.5 kB |
+| 2026-12-08 | Slice 5: save, Planned list      | 288.0 kB (91.9 kB)  | 29.5 kB (5.8 kB) | 170.5 kB |
+| 2026-12-09 | Slice 6: workout view, edit      | 302.9 kB (96.1 kB)  | 35.4 kB (6.7 kB) | 170.5 kB |
+| 2026-12-09 | Slice 10: chips, Sort (+ R0.2)   | 331 kB (105.7 kB)   | 41.6 kB (7.5 kB) | 170.5 kB |
+| 2026-12-09 | Slice 7: warm-up, cool-down      | 338.8 kB (108.0 kB) | 43.2 kB (7.7 kB) | 170.5 kB |
 
 The baseline is React itself plus the four font files. The debug APK is 9.1 MB.

@@ -168,6 +168,8 @@ function Shell() {
             onGo={go}
             onOpenWorkout={(id) => dispatch({ type: "openWorkout", id })}
             onOpenRide={(id) => dispatch({ type: "openRide", id })}
+            listViews={nav.listViews}
+            onListView={(tab, view) => dispatch({ type: "setListView", tab, view })}
           />
         ) : null}
         {nav.destination === "builder" ? (

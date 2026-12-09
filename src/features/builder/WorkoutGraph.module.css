@@ -42,6 +42,26 @@
   fill: var(--zone-6);
 }
 
+/* The two ends of a ramp: its colour goes from the zone it starts in to the one it ends in. */
+.stop[data-zone="1"] {
+  stop-color: var(--zone-1);
+}
+.stop[data-zone="2"] {
+  stop-color: var(--zone-2);
+}
+.stop[data-zone="3"] {
+  stop-color: var(--zone-3);
+}
+.stop[data-zone="4"] {
+  stop-color: var(--zone-4);
+}
+.stop[data-zone="5"] {
+  stop-color: var(--zone-5);
+}
+.stop[data-zone="6"] {
+  stop-color: var(--zone-6);
+}
+
 .base {
   stroke: var(--color-border-strong);
 }
