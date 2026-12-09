@@ -4,7 +4,7 @@ import { formatDuration, zoneOfWatts } from "../../domain/workout";
 import type { ZoneId } from "../../domain/zones";
 import type { EngineState } from "../../platform/engine";
 import { CheckIcon } from "../../ui/icons";
-import { ZoneTag } from "../../ui/ZoneBadge";
+import { ZoneFill } from "../../ui/ZoneBadge";
 import { planPlace, secondsLeft, stepProgress, workoutLeftMs, type PlanRow } from "./planProgress";
 import { RideProgressGraph } from "./RideProgressGraph";
 import { rideTime } from "./RideSheets";
@@ -140,7 +140,7 @@ export function PlannedRide({ state, notice, target }: PlannedRideProps) {
             </dd>
             <dd className={styles.target}>
               <span>{target}</span>
-              {zone && !hold ? <ZoneTag zone={zone} /> : null}
+              {zone && !hold ? <ZoneFill zone={zone} /> : null}
             </dd>
           </dl>
           <dl className={styles.big}>

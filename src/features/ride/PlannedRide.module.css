@@ -226,3 +226,22 @@
   flex: none;
   padding: 10px var(--gutter) 0;
 }
+
+/* Shorter than the design's 728 px: smaller numbers and gaps, so more of the view fits. */
+@media (max-height: 700px) {
+  .body {
+    padding-top: var(--space-2);
+  }
+
+  .side {
+    gap: var(--space-3);
+  }
+
+  .bigValue {
+    font-size: 44px;
+  }
+
+  .blocks li {
+    min-height: 40px;
+  }
+}

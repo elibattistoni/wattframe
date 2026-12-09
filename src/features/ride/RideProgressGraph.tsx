@@ -1,15 +1,46 @@
 import { useId } from "react";
-import { formatDuration, type Block } from "../../domain/workout";
+import { formatDuration } from "../../domain/workout";
+import type { ZoneId } from "../../domain/zones";
 import type { RecordedStep } from "../../platform/engine";
-import { BlockShape } from "../builder/BlockShape";
-import { yOfPower } from "../builder/graph";
-import { PROFILE, profileBoxes, profileTicks, xOfSeconds } from "../workouts/profileGeometry";
-import graphStyles from "../builder/WorkoutGraph.module.css";
 import { type PlanRow } from "./planProgress";
 import styles from "./RideProgressGraph.module.css";
 
 /** Seconds of the workout clock and the power measured then. */
 export type PowerPoint = readonly [seconds: number, watts: number];
+
+/**
+ * The geometry of the board's graph (board 3 of "Ride v1"): a drawing 358 wide and 100
+ * tall, the plot from x 4 to 354, 0 W at y 84 and the FTP at y 24.8 (dashed). The "now"
+ * marker's dot is at y 12, its time above it.
+ */
+export const PROGRESS = {
+  width: 358,
+  height: 100,
+  left: 4,
+  right: 354,
+  top: 12,
+  base: 84,
+  ftp: 24.8,
+} as const;
+
+const FTP_HEIGHT = PROGRESS.base - PROGRESS.ftp;
+/** A step is never thinner or lower than this, so a short step or 0 W can still be seen. */
+const MIN = 1.5;
+
+export function xAt(seconds: number, total: number): number {
+  const share = total > 0 ? Math.min(1, Math.max(0, seconds / total)) : 0;
+  return PROGRESS.left + share * (PROGRESS.right - PROGRESS.left);
+}
+
+/** The y of a power, in watts at an FTP. Anything above the plot stops at its top. */
+export function yAt(watts: number, ftp: number): number {
+  return Math.min(
+    PROGRESS.base - MIN,
+    Math.max(PROGRESS.top, PROGRESS.base - (watts / ftp) * FTP_HEIGHT),
+  );
+}
+
+const colour = (zone: ZoneId) => `var(--zone-${zone})`;
 
 interface RideProgressGraphProps {
   steps: readonly RecordedStep[];
@@ -24,20 +55,11 @@ interface RideProgressGraphProps {
 }
 
 /**
- * A step as the profile draws a block: a steady bar, or a ramp from its start to its end.
- * The kind of ramp only names it; its colours come from its two zones.
- */
-function shapeOf(step: RecordedStep, ftp: number): Block {
-  const seconds = step.durationMs / 1000;
-  if (step.startW === step.endW) return { type: "steady", power: step.startW / ftp, seconds };
-  return { type: "warm-up", from: step.startW / ftp, to: step.endW / ftp, seconds };
-}
-
-/**
- * The workout graph of the Ride view in plan mode (board 3 of "Ride v1"): the planned
- * steps, the part ridden faded with the line of the power ridden over it, and a white "now"
- * marker with the time ridden above it. It is drawn from the steps the engine recorded, so
- * it shows the workout as it is being ridden, whatever happened to the planned workout.
+ * The workout graph of the Ride view in plan mode: the planned steps in their zones' colours
+ * (a ramp is a slope whose colour goes from its start zone to its end zone), the part
+ * ridden faded with the line of the power ridden over it, and a white "now" marker with the
+ * time ridden above it. It is drawn from the steps the engine recorded, so it shows the
+ * workout as it is being ridden, whatever happened to the planned workout since.
  */
 export function RideProgressGraph({
   steps,
@@ -47,32 +69,54 @@ export function RideProgressGraph({
   nowSeconds,
   current,
 }: RideProgressGraphProps) {
+  // An id that is safe in `url(#…)`: React's ids hold characters a URL reference does not.
   const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
-  const shapes = steps.map((step) => shapeOf(step, ftp));
   const total = steps.reduce((sum, step) => sum + step.durationMs / 1000, 0);
-  const boxes = profileBoxes(shapes);
-  const ticks = profileTicks(total);
-  const nowX = xOfSeconds(Math.min(nowSeconds, total), total);
-  const line = points
-    .map(([seconds, watts]) => {
-      const x = xOfSeconds(Math.min(seconds, total), total);
-      return `${x.toFixed(1)},${yOfPower(watts / ftp).toFixed(1)}`;
-    })
-    .join(" ");
+  const nowX = xAt(nowSeconds, total);
 
-  const drawn = boxes.map((box, index) => {
+  const gradients: React.ReactNode[] = [];
+  const shapes = steps.map((step, index) => {
     const row = rows[index];
-    return row ? (
-      <BlockShape
-        // The steps never change during a ride: their place tells them apart.
+    const start = step.startMs / 1000;
+    const x = xAt(start, total);
+    // One unit less than its time, so two steps of one zone do not run together.
+    const end = Math.max(x + MIN, xAt(start + step.durationMs / 1000, total) - 1);
+    const zones = row?.zones ?? { start: 1, end: 1 };
+    if (step.startW === step.endW) {
+      const y = yAt(step.startW, ftp);
+      return (
+        <rect
+          key={index}
+          x={x}
+          y={y}
+          width={end - x}
+          height={PROGRESS.base - y}
+          rx={1}
+          style={{ fill: colour(zones.start) }}
+        />
+      );
+    }
+    const gradient = `${id}-ramp-${index}`;
+    gradients.push(
+      <linearGradient key={gradient} id={gradient} x1="0" x2="1">
+        <stop offset="0" style={{ stopColor: colour(zones.start) }} />
+        <stop offset="1" style={{ stopColor: colour(zones.end) }} />
+      </linearGradient>,
+    );
+    const yStart = yAt(step.startW, ftp);
+    const yEnd = yAt(step.endW, ftp);
+    return (
+      <polygon
         key={index}
-        block={shapes[index] as Block}
-        box={box}
-        zones={row.zones}
-        base={PROFILE.base}
+        points={`${x},${PROGRESS.base} ${x},${yStart} ${end},${yEnd} ${end},${PROGRESS.base}`}
+        fill={`url(#${gradient})`}
       />
-    ) : null;
+    );
   });
+
+  const line = points
+    .map(([seconds, watts]) => `${xAt(seconds, total).toFixed(1)},${yAt(watts, ftp).toFixed(1)}`)
+    .join(" ");
 
   const label =
     `Workout progress: ${formatDuration(Math.floor(nowSeconds))} of ` +
@@ -81,61 +125,58 @@ export function RideProgressGraph({
 
   return (
     <svg
-      viewBox={`0 0 ${PROFILE.width} ${PROFILE.height}`}
+      viewBox={`0 0 ${PROGRESS.width} ${PROGRESS.height}`}
       width="100%"
       role="img"
       aria-label={label}
-      className={`${graphStyles.drawing} ${styles.graph}`}
+      className={styles.graph}
     >
       <defs>
+        {gradients}
         <clipPath id={`${id}-done`}>
-          <rect x={0} y={0} width={nowX} height={PROFILE.height} />
+          <rect x={0} y={0} width={nowX} height={PROGRESS.height} />
         </clipPath>
         <clipPath id={`${id}-ahead`}>
-          <rect x={nowX} y={0} width={PROFILE.width - nowX} height={PROFILE.height} />
+          <rect x={nowX} y={0} width={PROGRESS.width - nowX} height={PROGRESS.height} />
         </clipPath>
       </defs>
       <line
-        className={graphStyles.base}
-        x1={PROFILE.left}
-        x2={PROFILE.right}
-        y1={PROFILE.base}
-        y2={PROFILE.base}
+        className={styles.base}
+        x1={PROGRESS.left}
+        x2={PROGRESS.right}
+        y1={PROGRESS.base}
+        y2={PROGRESS.base}
       />
       <line
-        className={graphStyles.ftpLine}
-        x1={PROFILE.left}
-        x2={PROFILE.right}
-        y1={yOfPower(1)}
-        y2={yOfPower(1)}
+        className={styles.ftp}
+        x1={PROGRESS.left}
+        x2={PROGRESS.right}
+        y1={PROGRESS.ftp}
+        y2={PROGRESS.ftp}
       />
       <g clipPath={`url(#${id}-done)`} className={styles.done}>
-        {drawn}
+        {shapes}
       </g>
-      <g clipPath={`url(#${id}-ahead)`}>{drawn}</g>
+      <g clipPath={`url(#${id}-ahead)`}>{shapes}</g>
       {points.length > 1 ? <polyline className={styles.power} points={line} /> : null}
-      <line className={styles.now} x1={nowX} x2={nowX} y1={PROFILE.top + 10} y2={PROFILE.base} />
-      <circle className={styles.nowDot} cx={nowX} cy={PROFILE.top + 10} r={3} />
+      <line className={styles.now} x1={nowX} x2={nowX} y1={PROGRESS.top} y2={PROGRESS.base} />
+      <circle className={styles.nowDot} cx={nowX} cy={PROGRESS.top} r={3} />
       <text
         className={styles.nowTime}
-        x={Math.min(Math.max(nowX, PROFILE.left + 12), PROFILE.right - 12)}
-        y={PROFILE.top + 4}
+        // Kept inside the drawing at either end.
+        x={Math.min(Math.max(nowX, PROGRESS.left + 12), PROGRESS.right - 12)}
+        y={PROGRESS.top - 4}
         textAnchor="middle"
       >
         {formatDuration(Math.floor(nowSeconds))}
       </text>
-      <g className={graphStyles.axisLabel}>
-        <text x={PROFILE.left} y={PROFILE.base + 15}>
+      <g className={styles.axis}>
+        <text x={PROGRESS.left} y={97}>
           0
         </text>
-        <text x={PROFILE.right} y={PROFILE.base + 15} textAnchor="end">
+        <text x={PROGRESS.right} y={97} textAnchor="end">
           {`${Math.round(total / 60)} min`}
         </text>
-      </g>
-      <g className={graphStyles.tick}>
-        {ticks.map(({ x }) => (
-          <line key={x} x1={x} x2={x} y1={PROFILE.base} y2={PROFILE.base + 4} />
-        ))}
       </g>
     </svg>
   );

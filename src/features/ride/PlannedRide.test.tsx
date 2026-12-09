@@ -163,7 +163,7 @@ test("power with the target and its zone, the block's time left, and the metrics
 
   const values = (label: string) =>
     screen.getByText(label, { selector: "dt" }).parentElement?.textContent;
-  expect(values("Power")).toBe("Power187WTarget 189 WZ4 Threshold");
+  expect(values("Power")).toBe("Power187WTarget 189 WZ4");
   expect(values("Block ends in")).toBe("Block ends in7:41");
   expect(values("Heart rate")).toBe("Heart rate148bpm");
   expect(values("Cadence")).toBe("Cadence91rpm");

@@ -31,3 +31,19 @@
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+
+.base {
+  stroke: var(--color-border-strong);
+}
+
+.ftp {
+  stroke: var(--color-text-secondary);
+  stroke-dasharray: 3 4;
+  opacity: 0.4;
+}
+
+.axis {
+  fill: var(--color-text-muted);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+}
