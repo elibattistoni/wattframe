@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { expect, test } from "vitest";
 import {
   sameBlocks,
+  samePlan,
+  withFtp,
   clampDuration,
   clampWatts,
   expand,
@@ -148,4 +150,24 @@ test("two lists hold the same blocks only if every block and the order match", (
   expect(sameBlocks([a, b], [b, a])).toBe(false);
   expect(sameBlocks([a], [a, b])).toBe(false);
   expect(sameBlocks([a], [{ ...a, seconds: 630 }])).toBe(false);
+});
+
+test("the same workout to ride is the same blocks at the same FTP", () => {
+  const blocks: Block[] = [{ type: "steady", power: 0.5, seconds: 600 }];
+  const copy: Block[] = [{ type: "steady", power: 0.5, seconds: 600 }];
+  expect(samePlan({ blocks }, { blocks: copy })).toBe(true);
+  expect(samePlan({ blocks, ftp: 220 }, { blocks: copy, ftp: 220 })).toBe(true);
+  // A custom FTP equal to the Profile's is still not following the Profile.
+  expect(samePlan({ blocks, ftp: 205 }, { blocks: copy })).toBe(false);
+  expect(samePlan({ blocks, ftp: 220 }, { blocks: copy, ftp: 221 })).toBe(false);
+  expect(samePlan({ blocks }, { blocks: [] })).toBe(false);
+});
+
+test("withFtp gives a copy its own FTP, or takes it away", () => {
+  const plan = { blocks: [], ftp: 220, name: "kept" };
+  expect(withFtp(plan, 230)).toEqual({ blocks: [], ftp: 230, name: "kept" });
+  const following = withFtp(plan, undefined);
+  expect(following).toEqual({ blocks: [], name: "kept" });
+  expect(following).not.toHaveProperty("ftp");
+  expect(plan.ftp).toBe(220);
 });

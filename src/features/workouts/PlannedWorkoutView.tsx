@@ -8,9 +8,10 @@ import {
   formatDuration,
   isRamp,
   rampName,
-  sameBlocks,
+  samePlan,
   totalSeconds,
   wattsOf,
+  withFtp,
   zoneOfBlock,
   zonesOfEnds,
 } from "../../domain/workout";
@@ -29,6 +30,7 @@ import styles from "./PlannedWorkoutView.module.css";
 
 interface PlannedWorkoutViewProps {
   workout: Workout;
+  /** The FTP its watts come from: its own, or the Profile's if it follows the Profile. */
   ftp: number;
   /** After Edit or Duplicate has put the workout's blocks in the Builder. */
   onOpenBuilder: () => void;
@@ -77,13 +79,13 @@ export function PlannedWorkoutView({
   const category = ZONES.find((zone) => zone.id === categoryOfWorkout(blocks, ftp));
   const zones = timeInZones(blocks, ftp);
 
-  // The Builder's blocks would be lost unless a planned workout holds the same ones: saved
-  // already (also when the Builder could not be emptied after), or an edit that changed
-  // nothing. A save that was only tried does not count, and while a failed write leaves the
-  // list unconfirmed, a workout listed may be gone: then any blocks count as at risk.
+  // The Builder's blocks would be lost unless a planned workout holds the same ones at the
+  // same FTP: saved already (also when the Builder could not be emptied after), or an edit
+  // that changed nothing. A save that was only tried does not count, and while a failed
+  // write leaves the list unconfirmed, a workout listed may be gone: then any blocks count
+  // as at risk.
   const loses =
-    draft.blocks.length > 0 &&
-    !(confirmed && workouts.some((each) => sameBlocks(each.blocks, draft.blocks)));
+    draft.blocks.length > 0 && !(confirmed && workouts.some((each) => samePlan(each, draft)));
 
   async function load(next: Draft) {
     await replaceDraft(next);
@@ -205,9 +207,10 @@ export function PlannedWorkoutView({
       {open?.sheet === "actions" ? (
         <WorkoutActionsSheet
           name={workout.name}
-          onEdit={() => startLoading({ blocks, editing: workout.id })}
+          // Both carry the workout's own FTP along, if it has one.
+          onEdit={() => startLoading(withFtp({ blocks, editing: workout.id }, workout.ftp))}
           onRename={() => setOpen({ sheet: "rename" })}
-          onDuplicate={() => startLoading({ blocks })}
+          onDuplicate={() => startLoading(withFtp({ blocks }, workout.ftp))}
           onDelete={() => setOpen({ sheet: "delete" })}
           onClose={close}
           busy={loading}

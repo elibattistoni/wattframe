@@ -1,3 +1,4 @@
+import { isValidFtp } from "../domain/ftp";
 import { isBlock, keptBlock, type Block } from "../domain/workout";
 import { cleanWorkoutName } from "../domain/workoutName";
 import type { FileStore } from "./fileStore";
@@ -10,6 +11,12 @@ export interface Workout {
   /** When it was saved first: an instant in ISO form, as `Date.toISOString()` gives it. */
   created: string;
   blocks: Block[];
+  /**
+   * A custom FTP, only for this workout: its watts come from it, and a change of the Profile
+   * FTP leaves them as they are. Absent when the workout follows the Profile FTP. Added in
+   * version 1 without a new version: a file without it follows the Profile, as before.
+   */
+  ftp?: number;
   /** Not used yet. The list is in the file so that tags will not need a new version of it. */
   tags: string[];
 }
@@ -61,10 +68,12 @@ const isInstant = (value: unknown): value is string =>
 function parseWorkout(text: string, id: string): Workout | null {
   const data = parseJson(text);
   if (data?.version !== VERSION || data.id !== id) return null;
-  const { name, created, blocks, tags = [] } = data;
+  const { name, created, blocks, ftp, tags = [] } = data;
   if (typeof name !== "string" || cleanWorkoutName(name) !== name) return null;
   if (!isInstant(created)) return null;
   if (!Array.isArray(blocks) || blocks.length === 0 || !blocks.every(isBlock)) return null;
+  // An FTP that is not one cannot be dropped: the workout would quietly get other watts.
+  if (ftp !== undefined && !isValidFtp(ftp)) return null;
   if (!Array.isArray(tags) || !tags.every((tag): tag is string => typeof tag === "string")) {
     return null;
   }
@@ -74,6 +83,7 @@ function parseWorkout(text: string, id: string): Workout | null {
     name,
     created,
     blocks: blocks.map(keptBlock),
+    ...(ftp === undefined ? {} : { ftp }),
     tags,
   };
 }
@@ -113,8 +123,8 @@ export async function saveWorkout(
   workout: Workout,
   known: readonly Workout[],
 ): Promise<void> {
-  const { id, name, created, blocks, tags } = workout;
-  const text = JSON.stringify({ version: VERSION, id, name, created, blocks, tags });
+  const { id, name, created, blocks, ftp, tags } = workout;
+  const text = JSON.stringify({ version: VERSION, id, name, created, blocks, ftp, tags });
   // A workout that could not be read back is refused, not written and then lost.
   if (!isWorkoutId(id) || !isWorkout(id)(text)) {
     throw new Error("The workout holds something the app cannot read back");

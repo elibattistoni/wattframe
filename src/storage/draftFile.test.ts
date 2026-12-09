@@ -127,3 +127,28 @@ test("a draft written before ramps existed still loads", async () => {
     blocks: [{ type: "steady", power: 0.5, seconds: 600 }],
   });
 });
+
+test("a draft with its own FTP keeps it; without one it follows the Profile", async () => {
+  const store = memoryFileStore();
+  await saveDraft(store, { blocks, ftp: 220 });
+  expect(await loadDraft(store)).toEqual({ blocks, ftp: 220 });
+  expect(JSON.parse(store.files.get("draft.json") ?? "")).toEqual({ version: 1, blocks, ftp: 220 });
+
+  await saveDraft(store, { blocks });
+  expect(await loadDraft(store)).toEqual({ blocks });
+  expect(JSON.parse(store.files.get("draft.json") ?? "")).not.toHaveProperty("ftp");
+});
+
+test("an FTP that is not one is dropped; the blocks stay, following the Profile", async () => {
+  for (const ftp of [40, 601, 220.5, "220", null]) {
+    const store = memoryFileStore({ "draft.json": JSON.stringify({ version: 1, blocks, ftp }) });
+    expect(await loadDraft(store), JSON.stringify(ftp)).toEqual({ blocks });
+  }
+});
+
+test("a draft with an FTP out of the limits is refused, and the saved one stays", async () => {
+  const store = memoryFileStore();
+  await saveDraft(store, { blocks, ftp: 220 });
+  await expect(saveDraft(store, { blocks, ftp: 700 })).rejects.toThrow("cannot read back");
+  expect(await loadDraft(store)).toEqual({ blocks, ftp: 220 });
+});
