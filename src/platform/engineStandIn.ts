@@ -560,20 +560,22 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
       if (stored === null) return Promise.resolve({ done: false });
       const hasId = (item: unknown) =>
         typeof item === "object" && item !== null && (item as { id?: unknown }).id === id;
-      const record = stored.find(hasId);
+      const records = stored.filter(hasId);
       // As the engine: only a ride the Completed list can show is deleted. A record that
       // cannot be read, a ride that did not end (it is saved or discarded instead) and one
-      // that ended as discarded are left alone. A ride kept only in memory has always ended.
-      if (
-        record !== undefined &&
-        (!isRecordedRide(record) || record.end === null || record.end.reason === "discarded")
-      ) {
+      // that ended as discarded are left alone. Two tabs that start in the same second can
+      // store two records under one id: unless every one is a completed ride, none is
+      // removed. A ride kept only in memory has always ended.
+      const completed = (item: unknown) =>
+        isRecordedRide(item) && item.end !== null && item.end.reason !== "discarded";
+      if (!records.every(completed)) return Promise.resolve({ done: false });
+      // Storage that cannot be written: still whole, the ride kept in memory too.
+      if (records.length > 0 && !saveStored(stored.filter((item) => !hasId(item)))) {
         return Promise.resolve({ done: false });
       }
+      // Nothing there by that id any more: gone.
       this.unsaved = this.unsaved.filter((ride) => ride.id !== id);
-      // Nothing there by that id: gone already. Storage that cannot be written: still whole.
-      if (record === undefined) return Promise.resolve({ done: true });
-      return Promise.resolve({ done: saveStored(stored.filter((item) => !hasId(item))) });
+      return Promise.resolve({ done: true });
     } catch (e) {
       return Promise.reject(e);
     }
