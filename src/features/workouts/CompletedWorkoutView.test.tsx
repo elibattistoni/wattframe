@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import { App } from "../../App";
 import { STORE_KEY } from "../../platform/engineStandIn";
 import { memoryFileStore } from "../../storage/fileStore";
@@ -100,6 +100,12 @@ test("a value that was never recorded shows no tile, no chart and no column", as
   const header = within(screen.getByRole("table", { name: "Segments" })).getAllByRole("row")[0];
   expect(header?.textContent).toBe("SegmentAvg power");
   expect(screen.queryByText(/\b0 bpm|\b0 rpm/)).toBeNull();
+});
+
+test("the ride's title takes the focus once the ride is read", async () => {
+  await openRide([free, other], "Free ride");
+  const title = screen.getByRole("heading", { level: 1, name: "Free ride" });
+  await vi.waitFor(() => expect(document.activeElement).toBe(title));
 });
 
 test("back returns to the Completed list, on the ride's row", async () => {

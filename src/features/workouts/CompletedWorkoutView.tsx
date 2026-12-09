@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { LAST_RESORT_FTP, useCompletedRides } from "../../app/CompletedRidesContext";
 import { useProfile } from "../../app/ProfileContext";
 import { formatRideDay, formatTimeOfDay } from "../../domain/dates";
@@ -81,6 +81,8 @@ export function CompletedWorkoutView({
   const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [open, setOpen] = useState<Open | null>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const titled = useRef(false);
 
   useEffect(() => {
     let current = true;
@@ -100,6 +102,16 @@ export function CompletedWorkoutView({
     // onGone is the App's dispatch: a new function at each render, the same meaning.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, readRide, attempt]);
+
+  // The shell moves the focus to a new view's title, but this one has none while the ride is
+  // read: the title takes the focus when it first shows, if nothing else has it by then.
+  useEffect(() => {
+    if (loaded.status !== "ready" || titled.current) return;
+    titled.current = true;
+    const active = document.activeElement;
+    if (active === null || active === document.body)
+      titleRef.current?.focus({ preventScroll: true });
+  }, [loaded.status]);
 
   const ride = loaded.status === "ready" ? loaded.ride : null;
   const detail = useMemo(() => {
@@ -142,7 +154,7 @@ export function CompletedWorkoutView({
   return (
     <article className={styles.view} aria-labelledby={`${headingId}-name`}>
       <div className={styles.titleRow}>
-        <h1 id={`${headingId}-name`} className={styles.title} tabIndex={-1}>
+        <h1 id={`${headingId}-name`} ref={titleRef} className={styles.title} tabIndex={-1}>
           {name}
         </h1>
         <button
