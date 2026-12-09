@@ -60,7 +60,8 @@ test("the bottom bar switches between the four destinations", async ({ page }) =
   );
 
   await nav.getByRole("button", { name: "Ride" }).tap();
-  await expect(page.getByRole("heading", { name: "Free ride" })).toBeVisible();
+  // The first time, the Ride ready view opens on Planned workout.
+  await expect(page.getByRole("tab", { selected: true })).toHaveText("Planned workout");
 
   await nav.getByRole("button", { name: "Profile" }).tap();
   await expect(nav.getByRole("button", { name: "Profile" })).toHaveAttribute(
