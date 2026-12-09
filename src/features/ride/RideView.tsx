@@ -1,20 +1,36 @@
-import { EmptyState } from "../../ui/EmptyState";
-import { EmptyRideArt } from "../../ui/icons";
+import { useEffect, useRef } from "react";
+import { useEngine } from "../../app/EngineContext";
 import { ViewTitle } from "../../ui/ViewTitle";
+import { RideReadyView } from "./RideReadyView";
+import { RidingNow } from "./RidingNow";
+import styles from "./RideView.module.css";
 
 /**
- * Placeholder until riding arrives (R0.2). The destination is already in place,
- * so the bottom bar and the paths that lead here are final. The text is not from the design.
+ * The Ride destination. What it shows follows the engine, not the taps that led here: while
+ * a ride exists (running, paused or on hold) it shows that ride, wherever it was started;
+ * otherwise the Ride ready view. A ride that is still running when the view opens is shown,
+ * never started a second time.
  */
 export function RideView() {
+  const { state } = useEngine();
+  const riding = state !== null && state.state !== "none";
+
+  // When the ride starts or ends, the control that had the focus is gone with the view it
+  // was on. The focus moves to the title of the view that took its place.
+  const viewRef = useRef<HTMLDivElement>(null);
+  const wasRiding = useRef(riding);
+  useEffect(() => {
+    if (wasRiding.current === riding) return;
+    wasRiding.current = riding;
+    viewRef.current?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
+  }, [riding]);
+
   return (
     <>
       <ViewTitle>Ride</ViewTitle>
-      <EmptyState
-        art={<EmptyRideArt />}
-        title="Riding arrives in the next version"
-        text="For now you can build workouts and save them."
-      />
+      <div ref={viewRef} className={styles.view}>
+        {riding ? <RidingNow state={state} /> : <RideReadyView />}
+      </div>
     </>
   );
 }
