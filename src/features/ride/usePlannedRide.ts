@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { rideName } from "../../domain/rideSummary";
 import { engine, type EngineState, type RecordedRide } from "../../platform/engine";
 import { plannedBlocks } from "./planStart";
 import { planRows, type PlanRow } from "./planProgress";
-import type { PowerPoint } from "./RideProgressGraph";
+import { PowerTrace } from "./powerTrace";
 
 export interface PlannedRide {
   name: string;
@@ -11,62 +11,79 @@ export interface PlannedRide {
   ftp: number;
   steps: RecordedRide["steps"];
   rows: PlanRow[];
-  /** The power ridden, one point a second of the workout clock, in order. */
-  points: PowerPoint[];
+  /** The power ridden, one value a second of the workout clock. */
+  trace: PowerTrace;
+  /** Changes whenever the trace does, so a drawing of it can be kept until then. */
+  traceLength: number;
 }
-
-/** The seconds of the workout clock a row or a state belongs to. */
-const secondOf = (workoutMs: number) => Math.floor(workoutMs / 1000);
 
 /**
  * What the Ride view in plan mode draws besides the engine's state: the workout's name, its
- * steps (the engine wrote them all when the ride started) and the power ridden so far. The
- * recording is read once when the view opens, and again at the next step if that read
- * failed; from then on the power of each state is added as it comes, so a long ride is
- * never read again every second. Null until the first read answers.
+ * steps (the engine wrote them all when the ride started) and the power ridden so far.
+ *
+ * The recording is read once for the ride, and that read is kept whatever the ride does
+ * meanwhile. It is read again only when it is needed: at the next step after a read that
+ * failed, and when live states skipped seconds (Android paused the view), to fill them from
+ * what was really recorded. Between reads the power of each state is added as it comes, so
+ * a long ride is never read again every second. Null until the first read answers.
  */
 export function usePlannedRide(state: EngineState, fallbackFtp: number | null): PlannedRide | null {
   const rideId = state.rideId;
   const [ride, setRide] = useState<RecordedRide | null>(null);
-  // Second → power; a second is kept once, as the engine writes one row a second.
-  const [power, setPower] = useState(() => new Map<number, number>());
-
-  const needed = ride === null || ride.id !== rideId;
-  const stepIndex = state.stepIndex;
+  // Made once for the view: the view is made again for another ride (keyed by its id).
+  const [trace] = useState(() => new PowerTrace());
+  const [traceLength, setTraceLength] = useState(0);
+  // Each read asked for has a number; one read runs for each. The first is asked for at once.
+  const [wanted, setWanted] = useState(1);
+  const [pending, setPending] = useState(true);
+  // The step a failed read happened in: the next step reads again.
+  const [failedAt, setFailedAt] = useState<number | null>(null);
+  const latestStep = useRef(state.stepIndex);
   useEffect(() => {
-    if (!needed) return;
+    latestStep.current = state.stepIndex;
+  });
+
+  useEffect(() => {
     let present = true;
     engine.readRideSoFar().then(
       ({ ride: read }) => {
-        if (!present || read === null || read.id !== rideId) return;
-        const seen = new Map<number, number>();
-        read.rows.state.forEach((rowState, index) => {
-          const watts = read.rows.powerW[index];
-          const at = read.rows.workoutMs[index];
-          if (rowState !== "running" || watts === null || watts === undefined) return;
-          if (at === undefined) return;
-          seen.set(secondOf(at), watts);
-        });
-        // What the states brought while the read was on its way stays.
-        setPower((before) => {
-          for (const [second, watts] of before) if (!seen.has(second)) seen.set(second, watts);
-          return seen;
-        });
+        if (!present) return;
+        setPending(false);
+        if (read === null || read.id !== rideId) {
+          setFailedAt(latestStep.current);
+          return;
+        }
+        trace.load(read.rows);
+        setTraceLength(trace.length);
         setRide(read);
       },
       () => {
-        // Read again at the next step.
+        if (!present) return;
+        setPending(false);
+        setFailedAt(latestStep.current);
       },
     );
     return () => {
       present = false;
     };
-  }, [needed, rideId, stepIndex]);
+  }, [wanted, rideId, trace]);
 
-  // The power of this state, kept for the line, as the view renders it.
-  if (state.state === "running" && state.powerW !== null) {
-    const second = secondOf(state.workoutMs);
-    if (!power.has(second)) setPower(new Map(power).set(second, state.powerW));
+  function readAgain() {
+    setPending(true);
+    setWanted(wanted + 1);
+  }
+
+  if (!pending && failedAt !== null && state.stepIndex !== failedAt) {
+    setFailedAt(null);
+    readAgain();
+  }
+
+  // The power of this state, kept for the line, as the view renders it. A second already
+  // held changes nothing, so rendering one state twice is harmless.
+  if (state.state === "running") {
+    const skipped = trace.add(Math.floor(state.workoutMs / 1000), state.powerW);
+    if (trace.length !== traceLength) setTraceLength(trace.length);
+    if (skipped && !pending && ride !== null) readAgain();
   }
 
   if (ride === null || ride.id !== rideId) return null;
@@ -77,6 +94,7 @@ export function usePlannedRide(state: EngineState, fallbackFtp: number | null): 
     ftp,
     steps: ride.steps,
     rows: planRows(ride.steps, plannedBlocks(ride.info), ftp),
-    points: [...power].sort((a, b) => a[0] - b[0]),
+    trace,
+    traceLength,
   };
 }

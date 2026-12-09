@@ -1003,10 +1003,14 @@ while one exists.
   `info` `{ "version": 1, "name", "workout": { "blocks", "ftp"? } }`: the name for the
   Completed views, and the workout as built (its own FTP only if it has one), so a later
   view can show it or ride it again after the planned workout was edited or deleted
-  (`plannedBlocks` reads it back, checking each block).
-- **Starting:** the start goes through `EngineProvider.startRide`, which holds it while its
-  answer is on its way: a second tap, even from a Ride view left and opened again, gets the
-  same answer instead of sending a second start. Both tab panels stay mounted (the other one
+  (`plannedBlocks` reads it back, checking each block). The engine refuses an `info` over
+  64 KB every time, so a workout whose blocks would pass it (hundreds of blocks) keeps only
+  its name: the ride starts, and its ramps are named by their watts.
+- **Starting:** while a start's answer is on its way, both tabs' Start ignore taps: the
+  answer belongs to the start that was sent, so a refusal is never told under a workout
+  chosen meanwhile. `EngineProvider.startRide` also holds the start, so a call that comes
+  before the view knows (even from a Ride view left and opened again) gets the same answer
+  instead of sending a second start. Both tab panels stay mounted (the other one
   hidden), so the chosen tile survives a look at the other tab. The tile is held in
   `RideSettingsContext` (not written to the phone), so it also survives Pick mode, which
   closes the Ride ready view.
@@ -1032,24 +1036,33 @@ while one exists.
   - **The block list** (`planProgress.ts`) has **one row for each step**, as the board
     shows them: an intervals block is a row for every work and every recovery, the work
     marked "189 W · 2/3". The rounds are counted from the steps that share a block index
-    (the step's label, as the interface gave it); a block with one step is a steady block
-    or a ramp, named "Warm-up" or "Cool-down" from the blocks kept in `info` ("92→154 W"
-    without them). The line under the title counts the Builder's blocks (one intervals
+    (the step's label, as the interface gave it: whole digits; any other label is a block
+    of its own); a block with one step is a steady block or a ramp, named "Warm-up" or
+    "Cool-down" from the blocks kept in `info`, even when both ends round to the same watts
+    ("92→154 W" without them). The line under the title counts the Builder's blocks (one intervals
     block is one block), not the rows: the board's "Block 4 of 8" was drawn before intervals
     were one block. Done rows are dimmed with a check, the current one is marked "NOW" with
     its zone and a progress bar, and the list scrolls itself to keep it in sight with the row
     before it.
   - **Where the steps come from** (`usePlannedRide.ts`): the engine writes all of a plan's
     steps when it starts, so `readRideSoFar()` gives them, with the FTP the ride is ridden at
-    and its `info`. It is read once when the view opens (again at the next step if that read
-    failed): the view needs neither the planned workout nor navigation state, and draws a
-    ride found when the app opens in the same way. The power line takes the rows of that
-    read, then the power of each running state as it comes, one point a second of the
-    workout clock: a long ride is never read again every second.
+    and its `info`. It is read once when the view opens, and that read is kept even if the
+    step changes before it answers; it is read again at the next step only if it failed.
+    The view needs neither the planned workout nor navigation state, and draws a ride found
+    when the app opens in the same way. The power ridden (`powerTrace.ts`) takes the rows of
+    that read, then the power of each running state as it comes, one value a second of the
+    workout clock, added in order (never copied or sorted again). When the states skip more
+    than 2 s (Android paused the view, e.g. a locked phone), the recording is read again to
+    fill the seconds it really has.
   - **The graph** (`RideProgressGraph.tsx`): the board's 358 × 100 drawing, FTP dashed at
     y 24.8; the steps in their zones' colours (a ramp is a slope from its start zone's
     colour to its end zone's), the part ridden faded (35 %) with the power ridden over it,
     the rest bright, and a white "now" marker (`--color-now`) with the time ridden above it.
+    A step's shape never reaches past its own time (a 15 s step in a 2 h workout is a thin
+    bar; the gap between shapes shrinks with them). The power line keeps each plot unit's
+    lowest and highest power, so a day-long ride is at most 700 points and a peak is never
+    averaged away; it breaks where seconds have no power, never drawn as 0. The step shapes
+    are drawn once for the ride, the line only when the power ridden changes.
   - **On a phone shorter than 700 px** the large numbers shrink to 44 px; at 320 × 568 the
     view scrolls to Pause. At the design's 360 × 728 everything fits.
   - **"In zone"** (`zoneClock.ts`): the time since the target entered its current zone, on

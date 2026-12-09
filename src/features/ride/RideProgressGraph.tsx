@@ -1,12 +1,10 @@
-import { useId } from "react";
+import { useId, useMemo } from "react";
 import { formatDuration } from "../../domain/workout";
 import type { ZoneId } from "../../domain/zones";
 import type { RecordedStep } from "../../platform/engine";
 import { type PlanRow } from "./planProgress";
+import type { PowerTrace } from "./powerTrace";
 import styles from "./RideProgressGraph.module.css";
-
-/** Seconds of the workout clock and the power measured then. */
-export type PowerPoint = readonly [seconds: number, watts: number];
 
 /**
  * The geometry of the board's graph (board 3 of "Ride v1"): a drawing 358 wide and 100
@@ -24,8 +22,10 @@ export const PROGRESS = {
 } as const;
 
 const FTP_HEIGHT = PROGRESS.base - PROGRESS.ftp;
-/** A step is never thinner or lower than this, so a short step or 0 W can still be seen. */
+/** A step is never lower than this, so 0 W can still be seen. */
 const MIN = 1.5;
+/** The plot's width in columns: the power line gets a lowest and a highest value for each. */
+const COLUMNS = PROGRESS.right - PROGRESS.left;
 
 export function xAt(seconds: number, total: number): number {
   const share = total > 0 ? Math.min(1, Math.max(0, seconds / total)) : 0;
@@ -46,8 +46,10 @@ interface RideProgressGraphProps {
   steps: readonly RecordedStep[];
   rows: readonly PlanRow[];
   ftp: number;
-  /** The power ridden, in the order ridden: one point a second. */
-  points: readonly PowerPoint[];
+  /** The power ridden, one value a second of the workout clock. */
+  trace: PowerTrace;
+  /** How many seconds the trace holds: the line is drawn again only when it changes. */
+  traceLength: number;
   /** The time ridden, in seconds: where the "now" marker stands. */
   nowSeconds: number;
   /** The step being ridden, for the picture's description. */
@@ -65,7 +67,8 @@ export function RideProgressGraph({
   steps,
   rows,
   ftp,
-  points,
+  trace,
+  traceLength,
   nowSeconds,
   current,
 }: RideProgressGraphProps) {
@@ -74,49 +77,29 @@ export function RideProgressGraph({
   const total = steps.reduce((sum, step) => sum + step.durationMs / 1000, 0);
   const nowX = xAt(nowSeconds, total);
 
-  const gradients: React.ReactNode[] = [];
-  const shapes = steps.map((step, index) => {
-    const row = rows[index];
-    const start = step.startMs / 1000;
-    const x = xAt(start, total);
-    // One unit less than its time, so two steps of one zone do not run together.
-    const end = Math.max(x + MIN, xAt(start + step.durationMs / 1000, total) - 1);
-    const zones = row?.zones ?? { start: 1, end: 1 };
-    if (step.startW === step.endW) {
-      const y = yAt(step.startW, ftp);
-      return (
-        <rect
-          key={index}
-          x={x}
-          y={y}
-          width={end - x}
-          height={PROGRESS.base - y}
-          rx={1}
-          style={{ fill: colour(zones.start) }}
-        />
-      );
-    }
-    const gradient = `${id}-ramp-${index}`;
-    gradients.push(
-      <linearGradient key={gradient} id={gradient} x1="0" x2="1">
-        <stop offset="0" style={{ stopColor: colour(zones.start) }} />
-        <stop offset="1" style={{ stopColor: colour(zones.end) }} />
-      </linearGradient>,
-    );
-    const yStart = yAt(step.startW, ftp);
-    const yEnd = yAt(step.endW, ftp);
-    return (
-      <polygon
-        key={index}
-        points={`${x},${PROGRESS.base} ${x},${yStart} ${end},${yEnd} ${end},${PROGRESS.base}`}
-        fill={`url(#${gradient})`}
-      />
-    );
-  });
-
-  const line = points
-    .map(([seconds, watts]) => `${xAt(seconds, total).toFixed(1)},${yAt(watts, ftp).toFixed(1)}`)
-    .join(" ");
+  // The steps change only when the ride does: they are drawn once, not every second.
+  const { gradients, shapes } = useMemo(
+    () => stepShapes(steps, rows, ftp, total, id),
+    [steps, rows, ftp, total, id],
+  );
+  // The line, a stretch for each run of measured seconds, only as fine as the plot.
+  const lines = useMemo(
+    () =>
+      traceLength > 1
+        ? trace
+            .outline(total, COLUMNS)
+            .filter((stretch) => stretch.length > 1)
+            .map((stretch) =>
+              stretch
+                .map(
+                  ([seconds, watts]) =>
+                    `${xAt(seconds, total).toFixed(1)},${yAt(watts, ftp).toFixed(1)}`,
+                )
+                .join(" "),
+            )
+        : [],
+    [trace, traceLength, total, ftp],
+  );
 
   const label =
     `Workout progress: ${formatDuration(Math.floor(nowSeconds))} of ` +
@@ -158,7 +141,9 @@ export function RideProgressGraph({
         {shapes}
       </g>
       <g clipPath={`url(#${id}-ahead)`}>{shapes}</g>
-      {points.length > 1 ? <polyline className={styles.power} points={line} /> : null}
+      {lines.map((line, index) => (
+        <polyline key={index} className={styles.power} points={line} />
+      ))}
       <line className={styles.now} x1={nowX} x2={nowX} y1={PROGRESS.top} y2={PROGRESS.base} />
       <circle className={styles.nowDot} cx={nowX} cy={PROGRESS.top} r={3} />
       <text
@@ -180,4 +165,59 @@ export function RideProgressGraph({
       </g>
     </svg>
   );
+}
+
+/**
+ * The shape of each step: a bar, or a slope whose colour goes from its start zone to its end
+ * zone. A shape never reaches past its own time, so a short step in a long workout is thin
+ * rather than drawn over the next ones; the gap between two shapes shrinks with them.
+ */
+function stepShapes(
+  steps: readonly RecordedStep[],
+  rows: readonly PlanRow[],
+  ftp: number,
+  total: number,
+  id: string,
+): { gradients: React.ReactNode[]; shapes: React.ReactNode[] } {
+  const gradients: React.ReactNode[] = [];
+  const shapes = steps.map((step, index) => {
+    const row = rows[index];
+    const start = step.startMs / 1000;
+    const x = xAt(start, total);
+    const until = xAt(start + step.durationMs / 1000, total);
+    // A gap of one unit, or a quarter of a narrow step, so two steps of one zone stay apart.
+    const end = until - Math.min(1, (until - x) / 4);
+    const zones = row?.zones ?? { start: 1, end: 1 };
+    if (step.startW === step.endW) {
+      const y = yAt(step.startW, ftp);
+      return (
+        <rect
+          key={index}
+          x={x}
+          y={y}
+          width={end - x}
+          height={PROGRESS.base - y}
+          rx={end - x >= 2 ? 1 : 0}
+          style={{ fill: colour(zones.start) }}
+        />
+      );
+    }
+    const gradient = `${id}-ramp-${index}`;
+    gradients.push(
+      <linearGradient key={gradient} id={gradient} x1="0" x2="1">
+        <stop offset="0" style={{ stopColor: colour(zones.start) }} />
+        <stop offset="1" style={{ stopColor: colour(zones.end) }} />
+      </linearGradient>,
+    );
+    const yStart = yAt(step.startW, ftp);
+    const yEnd = yAt(step.endW, ftp);
+    return (
+      <polygon
+        key={index}
+        points={`${x},${PROGRESS.base} ${x},${yStart} ${end},${yEnd} ${end},${PROGRESS.base}`}
+        fill={`url(#${gradient})`}
+      />
+    );
+  });
+  return { gradients, shapes };
 }

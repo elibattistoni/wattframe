@@ -178,8 +178,11 @@ test("the graph says how far the ride is, and draws the power ridden", async () 
   expect(graph.getAttribute("aria-label")).toBe(
     "Workout progress: 30:19 of 1:06:00 done. Now: 189 W, 12:00.",
   );
-  // The three seconds recorded and the state's own.
-  expect(graph.querySelector("polyline")?.getAttribute("points")?.split(" ")).toHaveLength(4);
+  // The seconds recorded (0 to 2 s: the lowest and the highest power of their column); the
+  // state's own, 30 minutes later, is not joined to them across the seconds not recorded.
+  const lines = graph.querySelectorAll("polyline");
+  expect(lines).toHaveLength(1);
+  expect(lines[0]?.getAttribute("points")?.split(" ")).toHaveLength(2);
   expect(graph.textContent).toContain("30:19");
 });
 
@@ -212,4 +215,28 @@ test("until the recording is read, the numbers are there and the list is empty",
   expect(within(blocks()).queryAllByRole("listitem")).toHaveLength(0);
   expect(screen.getByText("Block ends in").parentElement?.textContent).toBe("Block ends in7:41");
   expect(screen.queryByRole("img", { name: /Workout progress/ })).toBeNull();
+});
+
+test("a read still on its way when the step changes is kept, not read again", async () => {
+  let answer: (value: { ride: RecordedRide }) => void = () => undefined;
+  fake.readRideSoFar.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+  await renderRide(riding());
+  act(() => fake.onState?.(riding({ stepIndex: 4, stepLabel: "1", workoutMs: 1_820_000 })));
+
+  await act(async () => answer({ ride: recording() }));
+  expect(fake.readRideSoFar).toHaveBeenCalledTimes(1);
+  expect(within(blocks()).getAllByRole("listitem")).toHaveLength(8);
+});
+
+test("seconds the view did not see are read from the recording", async () => {
+  await renderRide(riding());
+  expect(fake.readRideSoFar).toHaveBeenCalledTimes(1);
+
+  // One second after another: nothing to read.
+  act(() => fake.onState?.(riding({ workoutMs: 1_820_000 })));
+  expect(fake.readRideSoFar).toHaveBeenCalledTimes(1);
+  // Ten seconds later (the phone was locked): the recording has them.
+  act(() => fake.onState?.(riding({ workoutMs: 1_830_000 })));
+  await act(() => Promise.resolve());
+  expect(fake.readRideSoFar).toHaveBeenCalledTimes(2);
 });
