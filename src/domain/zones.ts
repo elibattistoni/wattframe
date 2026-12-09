@@ -40,6 +40,15 @@ export function zoneRanges(ftp: number): ZoneRange[] {
   });
 }
 
+/**
+ * The zone a free ride's step is labelled with (`Z1` … `Z6`: a zone tile or a ±5 W step);
+ * null for any other label (`warm-up`, `cool-down`, a block's index in a plan).
+ */
+export function zoneOfLabel(label: string): ZoneId | null {
+  const match = /^Z([1-6])$/.exec(label);
+  return match ? (Number(match[1]) as ZoneId) : null;
+}
+
 /** "114–154", or "247+" for the last zone. */
 export function formatRange({ from, to }: ZoneRange): string {
   return to === null ? `${from}+` : `${from}–${to}`;

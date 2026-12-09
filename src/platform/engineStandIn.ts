@@ -499,6 +499,11 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
     }
   }
 
+  readRideSoFar(): Promise<{ ride: RecordedRide | null }> {
+    const ride = this.current();
+    return Promise.resolve({ ride: ride && structuredClone(ride.record) });
+  }
+
   /** The page went out of sight: a running ride goes on hold. */
   hold(): boolean {
     const ride = this.current();

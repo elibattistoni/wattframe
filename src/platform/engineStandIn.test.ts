@@ -354,6 +354,31 @@ test("a ride is recorded one row a second and listed once it ended", async () =>
   ]);
 });
 
+test("the ride being recorded is read so far: its steps and rows, no end", async () => {
+  expect((await standIn.readRideSoFar()).ride).toBeNull();
+  await standIn.startRide({ mode: "free", ftp: 240, target: { watts: 150, label: "Z2" } });
+  vi.advanceTimersByTime(2_000);
+  await standIn.changeTarget({ watts: 150, toWatts: 200, seconds: 3, label: "Z3" });
+  vi.advanceTimersByTime(1_000);
+
+  const ride = (await standIn.readRideSoFar()).ride;
+  expect(ride?.id).toBe("20261209-073005");
+  expect(ride?.end).toBeNull();
+  expect(ride?.steps.map((step) => [step.label, step.startMs, step.startW, step.endW])).toEqual([
+    ["Z2", 0, 150, 150],
+    ["Z3", 2_000, 150, 200],
+  ]);
+  expect(ride?.rows.stepIndex).toEqual([0, 0, 1]);
+
+  // A copy: what the stand-in records later does not change it.
+  vi.advanceTimersByTime(1_000);
+  expect(ride?.rows.stepIndex).toHaveLength(3);
+  expect((await standIn.readRideSoFar()).ride?.rows.stepIndex).toHaveLength(4);
+
+  await standIn.end();
+  expect((await standIn.readRideSoFar()).ride).toBeNull();
+});
+
 test("a discarded ride is not kept, and rides are listed newest first", async () => {
   await standIn.startRide(plan);
   vi.advanceTimersByTime(16_000);

@@ -10,6 +10,10 @@ import { modeName, PausedSheet, PauseOrEndSheet, rideTime } from "./RideSheets";
 import { useRideCommand } from "./useRideCommand";
 import { useTargetStep } from "./useTargetStep";
 import { followZone, inZoneMs, type ZoneClock } from "./zoneClock";
+import { choiceTarget, currentChoice, RAMP_LABELS, type RideChoice } from "./rideChoices";
+import { RideSoFar } from "./RideSoFar";
+import { RideTiles } from "./RideTiles";
+import { ZoneChangeSheet } from "./ZoneChangeSheet";
 import styles from "./RidingView.module.css";
 
 /** A measured value, or "—" when it is missing: never 0 for a value that did not come. */
@@ -26,7 +30,7 @@ function Measured({ value, unit }: { value: number | null; unit: string }) {
 /**
  * The Ride view while a ride exists (board 2 of "Ride v1"): the power very large, with the
  * target and its zone; heart rate, cadence, time in zone and ride time; the full-width
- * Pause; in free mode the ±5 W stepper under "Ride in".
+ * Pause; in free mode "Ride in" (the ±5 W stepper and the zone tiles).
  *
  * There is no End button: Pause opens "Pause or end?". A ride paused by the rider shows the
  * Paused sheet, which nothing dismisses. A ride on hold (the app was interrupted, or the
@@ -175,6 +179,7 @@ export function RidingView({ state }: { state: EngineState }) {
       </div>
 
       {state.mode === "free" && !hold && ftp !== null ? <RideIn state={state} ftp={ftp} /> : null}
+      {state.mode === "free" && ftp !== null ? <RideSoFar state={state} ftp={ftp} /> : null}
 
       {asking && running ? (
         <PauseOrEndSheet state={state} onClose={() => setAsking(false)} />
@@ -253,17 +258,35 @@ function HoldNotice({ state }: { state: EngineState }) {
 }
 
 /**
- * "Ride in" (free mode): the ±5 W stepper. A step that crosses a zone limit changes the
- * zone without asking; only the zone tiles (R0.2 slice 6) ask first.
+ * "Ride in" (free mode): the ±5 W stepper and the tiles. A step that crosses a zone limit
+ * changes the zone without asking; a tile asks first ("Change zone?"). When a warm-up or a
+ * cool-down has run its course, it says so: the engine holds its last power.
  */
 function RideIn({ state, ftp }: { state: EngineState; ftp: number }) {
   const title = useId();
   const target = useTargetStep(state, ftp);
+  const running = state.state === "running";
+  /** The tile whose "Change zone?" is open. */
+  const [asking, setAsking] = useState<RideChoice | null>(null);
+  // Like "Pause or end?", the sheet is for a running ride: a pause closes it.
+  if (asking !== null && !running) setAsking(null);
+
+  const rampRunning = state.stepRemainingMs !== null;
+  const current =
+    target.watts === null ? null : currentChoice(state.stepLabel, rampRunning, target.watts, ftp);
+  const rampDone =
+    !rampRunning &&
+    state.targetW !== null &&
+    (state.stepLabel === RAMP_LABELS["warm-up"] || state.stepLabel === RAMP_LABELS["cool-down"]);
+
   return (
     <section aria-labelledby={title} className={styles.rideIn}>
-      <h3 id={title} className={styles.label}>
-        Ride in
-      </h3>
+      <div className={styles.rideInHead}>
+        <h3 id={title} className={styles.label}>
+          Ride in
+        </h3>
+        <span className={styles.hint}>Swipe · tap to choose · confirm to apply</span>
+      </div>
       <div className={styles.stepper}>
         <StepButton
           label="Decrease target by 5 watts"
@@ -290,10 +313,40 @@ function RideIn({ state, ftp }: { state: EngineState; ftp: number }) {
           disabled={!target.canRaise}
         />
       </div>
+      <p role="status" className={styles.rampDone}>
+        {rampDone
+          ? `${state.stepLabel === RAMP_LABELS["warm-up"] ? "Warm-up" : "Cool-down"} done · holding ${state.targetW} W`
+          : null}
+      </p>
       {target.problem ? (
         <p role="alert" className={styles.problem}>
           {target.problem}
         </p>
+      ) : null}
+      {current !== null ? (
+        <RideTiles
+          current={current}
+          centre={asking ?? current}
+          ftp={ftp}
+          disabled={!running}
+          onChoose={(choice) => {
+            if (running) setAsking(choice);
+          }}
+        />
+      ) : null}
+      {asking !== null && current !== null && target.watts !== null && state.targetW !== null ? (
+        <ZoneChangeSheet
+          choice={asking}
+          from={{ choice: current, watts: target.watts }}
+          to={choiceTarget(asking, state.targetW, ftp)}
+          onConfirm={() =>
+            target.choose((fromW) => {
+              const { target: next, settlesAt } = choiceTarget(asking, fromW, ftp);
+              return { target: next, settlesAt };
+            })
+          }
+          onClose={() => setAsking(null)}
+        />
       ) : null}
     </section>
   );

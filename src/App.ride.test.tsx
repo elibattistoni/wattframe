@@ -14,6 +14,8 @@ vi.mock("./platform/engine", () => ({
   // The Completed list reads the recorded rides: there are none.
   engine: {
     listRides: () => Promise.resolve({ rides: [] }),
+    // "This ride so far": nothing ridden yet.
+    readRideSoFar: () => Promise.resolve({ ride: null }),
     addListener: () => Promise.resolve({ remove: () => Promise.resolve() }),
   },
   engineFollower: (onState: (state: EngineState) => void) => {

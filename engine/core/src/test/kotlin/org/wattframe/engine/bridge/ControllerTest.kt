@@ -521,6 +521,47 @@ class ControllerTest {
     }
 
     @Test
+    fun `the ride being recorded is read so far, its steps and whole rows with no end`() {
+        assertNull(rideOf(controller.handle("readRideSoFar", emptyMap()).body))
+
+        controller.start(free)
+        val open = controller.state()["rideId"] as String
+        time.advance(3_000)
+        controller.changeTarget(mapOf("watts" to 120, "toWatts" to 200, "seconds" to 3, "label" to "Z4"))
+        time.advance(2_000)
+
+        val reply = controller.handle("readRideSoFar", emptyMap())
+        assertTrue(reply.rideExists)
+        val ride = assertNotNull(rideOf(reply.body))
+        assertEquals(open, ride["id"])
+        assertEquals("free", ride["mode"])
+        assertNull(ride["end"])
+        assertEquals(emptyList<String>(), ride["unreadableFiles"])
+        @Suppress("UNCHECKED_CAST")
+        val steps = ride["steps"] as List<Map<String, Any?>>
+        assertEquals(listOf("Z2", "Z4"), steps.map { it["label"] })
+        assertEquals(listOf(120, 120), steps.map { it["startW"] })
+        assertEquals(listOf(120, 200), steps.map { it["endW"] })
+        @Suppress("UNCHECKED_CAST")
+        val rows = ride["rows"] as Map<String, List<Any?>>
+        val rowCount = rows.getValue("stepIndex").size
+        assertTrue(rowCount >= 5, "rows: $rowCount")
+        for ((column, values) in rows) assertEquals(rowCount, values.size, column)
+        assertEquals(setOf(0, 1), rows.getValue("stepIndex").toSet())
+
+        // A second later, a second more.
+        time.advance(1_000)
+        @Suppress("UNCHECKED_CAST")
+        val later = rideOf(controller.readRideSoFar())!!["rows"] as Map<String, List<Any?>>
+        assertEquals(rowCount + 1, later.getValue("stepIndex").size)
+
+        // Once it ended, there is no ride so far; the ride is read as a completed one.
+        controller.end()
+        assertNull(rideOf(controller.readRideSoFar()))
+        assertNotNull(rideOf(controller.readRide(mapOf("id" to open))))
+    }
+
+    @Test
     fun `a ride is read only by an id the engine makes`() {
         File(folder, "outside").mkdirs()
         for (id in listOf("../outside", "..", "", "sessions", "20261208-204512/..", "20261208-204512-1000")) {

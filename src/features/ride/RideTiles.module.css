@@ -1,0 +1,145 @@
+/* The "Ride in" tiles (board 2 of "Ride v1"): one looping row, the centre tile in the middle. */
+
+.row {
+  position: relative;
+  height: 68px;
+  margin: 0 calc(-1 * var(--gutter));
+  /*
+   * clip, not hidden: a hidden overflow can still be scrolled, and the browser scrolls it to
+   * show a tile that takes the focus, which would move the row off its centre.
+   */
+  overflow: clip;
+  /* A vertical swipe still scrolls the view; a horizontal one moves the row. */
+  touch-action: pan-y;
+  /* A mask uses only the alpha: any opaque colour does. */
+  mask-image: linear-gradient(
+    90deg,
+    transparent 0,
+    var(--color-bg) 12px,
+    var(--color-bg) calc(100% - 12px),
+    transparent
+  );
+}
+
+.track {
+  position: absolute;
+  inset: 0;
+}
+
+.tile {
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  width: 120px;
+  min-height: 64px;
+  padding: 6px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-button);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 220ms ease-out;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* While a finger moves the row, and for a tile that jumps to the other side, no animation. */
+.row[data-swiping] .tile,
+.tile[data-far] {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tile {
+    transition: none;
+  }
+}
+
+.tile[aria-checked="true"] {
+  padding: 5px;
+  border: 2px solid var(--color-chosen);
+  background: var(--color-selected-card);
+}
+
+.tile:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.tile:focus-visible {
+  outline-offset: 2px;
+}
+
+/* The zone square is 30 px on the tiles. */
+.tile > span:first-child {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+.words {
+  min-width: 0;
+}
+
+.name {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.detail {
+  display: block;
+  margin-top: 2px;
+  font: var(--text-field);
+  font-weight: 400;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dots {
+  margin-top: 2px;
+  display: flex;
+  justify-content: center;
+  gap: 5px;
+}
+
+.dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--color-border-strong);
+  transition: width 150ms ease-out;
+}
+
+.dot[data-on] {
+  width: 14px;
+  background: var(--color-text);
+}
+
+.dot[data-zone="1"] {
+  background: var(--zone-1);
+}
+.dot[data-zone="2"] {
+  background: var(--zone-2);
+}
+.dot[data-zone="3"] {
+  background: var(--zone-3);
+}
+.dot[data-zone="4"] {
+  background: var(--zone-4);
+}
+.dot[data-zone="5"] {
+  background: var(--zone-5);
+}
+.dot[data-zone="6"] {
+  background: var(--zone-6);
+}
