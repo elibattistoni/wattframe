@@ -60,3 +60,19 @@ test("workouts are ordered by their latest activity: last done, else created", (
   const twin = workout("d", recent.created);
   expect(byLatestActivity([recent, twin], new Map())).toEqual([twin, recent]);
 });
+
+test("a ridden workout is dated by its last ride, even one before it was created", () => {
+  // The phone's clock was put back: saved on 9 Dec, ridden on "7 Dec". The row says "Done
+  // 7 Dec", so it sorts there, after a workout created on 8 Dec.
+  const ridden = { id: A, created: "2026-12-09T08:00:00.000Z" };
+  const unridden = { id: B, created: "2026-12-08T08:00:00.000Z" };
+  const done = new Map([[A, { count: 1, lastWallMs: Date.parse("2026-12-07T08:00:00.000Z") }]]);
+  expect(byLatestActivity([ridden, unridden], done)).toEqual([unridden, ridden]);
+});
+
+test("a creation that is no date sorts last, and the others keep their order", () => {
+  const broken = { id: "x", created: "not a date" };
+  const older = { id: A, created: "2026-12-01T08:00:00.000Z" };
+  const newer = { id: B, created: "2026-12-05T08:00:00.000Z" };
+  expect(byLatestActivity([older, broken, newer], new Map())).toEqual([newer, older, broken]);
+});

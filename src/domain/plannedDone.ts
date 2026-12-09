@@ -38,11 +38,16 @@ export function doneCount(done: Done, now: Date = new Date()): string {
   return `Done ${done.count}× · last ${formatDay(new Date(done.lastWallMs).toISOString(), now)}`;
 }
 
-/** The instant of a workout's latest activity, in milliseconds: its last ride, else its creation. */
+/**
+ * The instant of a workout's latest activity, in milliseconds: its last ride, which the rows
+ * show, even if the phone's clock put it before the workout's creation; else its creation.
+ * A creation that is no date (storage refuses one) counts as the earliest of all.
+ */
 function latestActivity(workout: { id: string; created: string }, done: Map<string, Done>) {
-  const created = Date.parse(workout.created);
   const last = done.get(workout.id)?.lastWallMs;
-  return last === undefined ? created : Math.max(created, last);
+  if (last !== undefined) return last;
+  const created = Date.parse(workout.created);
+  return Number.isNaN(created) ? -Infinity : created;
 }
 
 /**
@@ -54,9 +59,12 @@ export function byLatestActivity<T extends { id: string; created: string }>(
   workouts: readonly T[],
   done: Map<string, Done>,
 ): T[] {
-  return [...workouts]
-    .reverse()
-    .map((workout) => ({ workout, at: latestActivity(workout, done) }))
-    .sort((a, b) => b.at - a.at)
-    .map(({ workout }) => workout);
+  return (
+    [...workouts]
+      .reverse()
+      .map((workout) => ({ workout, at: latestActivity(workout, done) }))
+      // Two instants that are equal, or both the earliest, keep the order of saving.
+      .sort((a, b) => (a.at === b.at ? 0 : b.at > a.at ? 1 : -1))
+      .map(({ workout }) => workout)
+  );
 }
