@@ -169,6 +169,12 @@ test("End and save lands on the ride's Completed view with its message", async (
   // ‹ Workouts: the Completed list, with the ride on it.
   await page.getByRole("button", { name: /Workouts/ }).tap();
   await expect(page.getByRole("tab", { name: "Completed 1", selected: true })).toBeVisible();
+  // The list reads the new ride again; its row then gets the focus.
+  await expect(
+    page
+      .getByRole("list", { name: "Completed workouts" })
+      .getByRole("button", { name: /Free ride/ }),
+  ).toBeFocused();
   await expect(mainNav(page)).toBeVisible();
 });
 

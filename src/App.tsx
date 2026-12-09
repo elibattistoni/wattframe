@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useReducer, useRef, useState } from "react";
 import styles from "./App.module.css";
-import { CompletedRidesProvider } from "./app/CompletedRidesContext";
+import { CompletedRidesProvider, useCompletedRides } from "./app/CompletedRidesContext";
 import { DraftProvider } from "./app/DraftContext";
 import { EngineProvider, useEngine } from "./app/EngineContext";
 import { initialNavState, navReducer, systemBack, type Destination } from "./app/navigation";
@@ -131,9 +131,13 @@ function Shell() {
   const viewRef = useRef<HTMLElement>(null);
   const shown = `${nav.destination}/${open?.id ?? ""}/${openRide ?? ""}`;
   const shownBefore = useRef(shown);
+  // The row to return to, when the list did not have it yet: a ride just saved is listed
+  // once the Completed list has read it again.
+  const rowPending = useRef<string | null>(null);
   useEffect(() => {
     if (shownBefore.current === shown) return;
     shownBefore.current = shown;
+    rowPending.current = null;
     const view = viewRef.current;
     if (view === null) return;
     const focusId = nav.focusWorkout
@@ -150,7 +154,24 @@ function Shell() {
     // A new view starts at its top, not where the list was scrolled to.
     view.scrollTop = 0;
     view.querySelector("h1")?.focus({ preventScroll: true });
+    rowPending.current = focusId;
   }, [shown, nav.focusWorkout, nav.focusRide]);
+
+  // When the Completed list has read the rides again, the row it lacked gets the focus, if
+  // the focus is still on the title the shell gave it.
+  const { completed } = useCompletedRides();
+  useEffect(() => {
+    const focusId = rowPending.current;
+    const view = viewRef.current;
+    if (focusId === null || view === null) return;
+    const row = view.querySelector<HTMLElement>(`[data-focus="${focusId}"]`);
+    if (row === null) return;
+    rowPending.current = null;
+    const active = document.activeElement;
+    if (active === null || active === document.body || active === view.querySelector("h1")) {
+      row.focus();
+    }
+  }, [completed]);
 
   return (
     <div className={styles.shell}>
