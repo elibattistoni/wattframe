@@ -173,3 +173,8 @@
   font-weight: 600;
   color: var(--color-text);
 }
+
+/* "Import" at the end of the FTP row, after the FTP and its pencil. */
+.import {
+  margin-left: auto;
+}

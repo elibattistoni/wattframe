@@ -1,0 +1,7 @@
+/* As the text of the confirmation sheets. */
+.text {
+  margin-top: calc(-1 * var(--space-1));
+  font: var(--text-body);
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}

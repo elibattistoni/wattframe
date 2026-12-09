@@ -11,6 +11,8 @@ interface ButtonProps {
    * and says "unavailable" to a screen reader; the code behind it ignores the press.
    */
   held?: boolean;
+  /** The name a screen reader hears, when the text shown is shorter (SmallButton). */
+  label?: string;
 }
 
 /** The primary action: one per view or sheet. */
@@ -52,12 +54,13 @@ export function DangerButton({ children, onClick, type = "button", disabled }: B
 }
 
 /** A small action next to a value, such as "Edit FTP". It looks 32 px tall and is 44 px to tap. */
-export function SmallButton({ children, onClick, held }: ButtonProps) {
+export function SmallButton({ children, onClick, held, label }: ButtonProps) {
   return (
     <button
       type="button"
       className={styles.small}
       onClick={onClick}
+      aria-label={label}
       aria-disabled={held || undefined}
     >
       <span>{children}</span>

@@ -136,6 +136,17 @@ export function PencilIcon(props: IconProps) {
   );
 }
 
+/** "Import": an arrow down onto a line. */
+export function ImportIcon(props: IconProps) {
+  return (
+    <Stroke {...props}>
+      <path d="M12 3v12" />
+      <path d="m7 10 5 5 5-5" />
+      <path d="M5 21h14" />
+    </Stroke>
+  );
+}
+
 /** The Sort button of a list: an arrow down beside lines that get shorter. */
 export function SortIcon(props: IconProps) {
   return (
