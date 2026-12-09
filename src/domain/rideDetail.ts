@@ -546,8 +546,9 @@ export function rideDetail(ride: RecordedRide, fallbackFtp: number): RideDetail 
   const { rows } = ride;
   const ridden = riddenRows(rows);
   const power = present(rows.powerW, ridden);
-  const lastMs = value(rows.workoutMs[rows.workoutMs.length - 1]) ?? 0;
-  const seconds = Math.round((ride.end?.workoutMs ?? lastMs) / 1000);
+  // A damaged end (missing, not a number, not after the start) gives way to the last row.
+  const lastMs = Math.max(0, value(rows.workoutMs[rows.workoutMs.length - 1]) ?? 0);
+  const seconds = Math.round((recordedEndMs(ride) ?? lastMs) / 1000);
   const zones = rideZoneTimes(rows, ftp);
   const powerStats = stats(power);
   const cadence = average(present(rows.cadenceRpm, ridden));

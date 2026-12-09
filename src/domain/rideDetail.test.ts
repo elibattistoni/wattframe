@@ -321,3 +321,22 @@ test("a damaged ride whose rows run past its recorded end: Blocks stop at the en
   ride.end.workoutMs = Number.NaN;
   expect(rideBlocks(ride, null, FTP).map(({ seconds }) => seconds)).toEqual([30, 30]);
 });
+
+test("a damaged end of the clock: the time ridden comes from the last row", () => {
+  const ride = recordedRide([{ seconds: 60, watts: 150 }], { ftp: FTP });
+  if (!ride.end) throw new Error("a recorded ride has an end");
+  for (const endMs of [-5_000_000, Number.NaN, Number.NEGATIVE_INFINITY]) {
+    ride.end.workoutMs = endMs;
+    const detail = rideDetail(ride, FTP);
+    expect(detail.seconds).toBe(60);
+    expect(detail.series.totalSeconds).toBe(60);
+  }
+});
+
+test("a negative clock in the last row and no usable end: no time ridden, not less", () => {
+  const ride = recordedRide([{ seconds: 10, watts: 150 }], { ftp: FTP });
+  if (!ride.end) throw new Error("a recorded ride has an end");
+  ride.end.workoutMs = Number.NaN;
+  ride.rows.workoutMs[ride.rows.workoutMs.length - 1] = -1e15;
+  expect(rideDetail(ride, FTP).seconds).toBe(0);
+});
