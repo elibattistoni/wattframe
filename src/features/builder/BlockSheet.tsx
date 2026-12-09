@@ -11,8 +11,6 @@ import {
   percentOfFtp,
   POWER_MAX,
   powerOf,
-  stepDown,
-  stepUp,
   zoneOfWatts,
   zoneStartWatts,
   type Block,
@@ -21,6 +19,7 @@ import { ZONES, type ZoneId } from "../../domain/zones";
 import { PrimaryButton, SecondaryButton } from "../../ui/Button";
 import { CheckIcon } from "../../ui/icons";
 import { Sheet } from "../../ui/Sheet";
+import { durationSteps } from "./durationSteps";
 import { StepperField } from "./StepperField";
 import styles from "./BlockSheet.module.css";
 
@@ -183,14 +182,11 @@ export function BlockSheet({
                 return typed === null ? null : clampDuration(typed);
               }}
               onChange={setSeconds}
-              down={{
-                label: `Decrease duration by ${DURATION_STEP} seconds`,
-                value: seconds > DURATION_MIN ? stepDown(seconds, DURATION_STEP) : null,
-              }}
-              up={{
-                label: `Increase duration by ${DURATION_STEP} seconds`,
-                value: seconds < DURATION_MAX ? stepUp(seconds, DURATION_STEP) : null,
-              }}
+              {...durationSteps(seconds, "duration", {
+                step: DURATION_STEP,
+                min: DURATION_MIN,
+                max: DURATION_MAX,
+              })}
               inputMode="decimal"
               disabled={saving}
             />

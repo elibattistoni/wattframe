@@ -170,14 +170,16 @@ test("imported durations off the steps step to the next multiple", async () => {
   const duration = () =>
     within(sheet()).getByRole<HTMLInputElement>("textbox", { name: "Duration" });
   expect(duration().value).toBe("7:13");
-  fireEvent.click(inSheet("Increase duration by 30 seconds"));
+  fireEvent.click(inSheet("Increase duration to 7:30"));
   expect(duration().value).toBe("7:30");
+  // On a step, the buttons move a whole step again.
+  expect(inSheet("Increase duration by 30 seconds")).toBeTruthy();
   fireEvent.click(inSheet("Cancel"));
   await noSheet();
 
   fireEvent.click(screen.getByRole("button", { name: /^Block 1 of 7:/ }));
   fireEvent.click(inSheet(/^Edit block/));
-  fireEvent.click(inSheet("Decrease duration by 30 seconds"));
+  fireEvent.click(inSheet("Decrease duration to 7:00"));
   expect(duration().value).toBe("7:00");
 });
 

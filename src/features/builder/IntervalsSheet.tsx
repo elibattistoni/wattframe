@@ -13,8 +13,6 @@ import {
   percentOfFtp,
   POWER_MAX,
   powerOf,
-  stepDown,
-  stepUp,
   REPEATS_MAX,
   REPEATS_MIN,
   wattsOf,
@@ -30,6 +28,7 @@ import { Sheet } from "../../ui/Sheet";
 import styles from "./BlockSheet.module.css";
 import { IntervalsPreview } from "./IntervalsPreview";
 import own from "./IntervalsSheet.module.css";
+import { durationSteps } from "./durationSteps";
 import { StepperField } from "./StepperField";
 
 /** One press of − or + changes a power by this many watts. */
@@ -147,14 +146,11 @@ function PartFields({ title, ftp, watts, seconds, onWatts, onSeconds, disabled }
             return typed === null ? null : clampIntervalDuration(typed);
           }}
           onChange={onSeconds}
-          down={{
-            label: `Decrease ${lower} duration by ${INTERVAL_STEP} seconds`,
-            value: seconds > INTERVAL_MIN ? stepDown(seconds, INTERVAL_STEP) : null,
-          }}
-          up={{
-            label: `Increase ${lower} duration by ${INTERVAL_STEP} seconds`,
-            value: seconds < INTERVAL_MAX ? stepUp(seconds, INTERVAL_STEP) : null,
-          }}
+          {...durationSteps(seconds, `${lower} duration`, {
+            step: INTERVAL_STEP,
+            min: INTERVAL_MIN,
+            max: INTERVAL_MAX,
+          })}
           inputMode="decimal"
           disabled={disabled}
         />
