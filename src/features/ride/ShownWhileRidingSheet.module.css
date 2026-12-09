@@ -1,0 +1,81 @@
+/* The Shown while riding sheet (board 4 of "Ride v1"). */
+
+.counter {
+  margin: -4px 0 0;
+  font: var(--text-field);
+  color: var(--color-text-muted);
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.row {
+  width: 100%;
+  min-height: var(--touch-button);
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: 14px;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* A fifth switch waits until one is turned off. */
+.row:disabled {
+  color: var(--color-text-muted);
+  cursor: default;
+}
+
+.label {
+  font-weight: 600;
+}
+
+.track {
+  flex: none;
+  width: 46px;
+  height: 28px;
+  padding: 3px;
+  display: flex;
+  align-items: center;
+  border-radius: 14px;
+  background: var(--color-border-bright);
+}
+
+.thumb {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--color-text);
+  transition: transform 120ms;
+}
+
+.row[aria-checked="true"] .track {
+  background: var(--color-positive);
+}
+
+.row[aria-checked="true"] .thumb {
+  transform: translateX(18px);
+  background: var(--color-on-primary);
+}
+
+.row:disabled .track {
+  opacity: 0.4;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thumb {
+    transition: none;
+  }
+}
