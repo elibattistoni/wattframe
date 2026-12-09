@@ -877,7 +877,10 @@ that cannot be read says so, with "Try again".
 - **"⋯"** opens Rename (the Rename sheet: the interface makes the new `info` with
   `infoWithName`, which keeps its other keys, and the kept summary's name is changed in
   place, after any read under way; if that write fails, each read puts the new name in until
-  one saves it) and Delete ride (asks first, then the Completed tab).
+  one saves it, and a later rename replaces it. **Known limit:** if the app is closed
+  before any save works, the kept summary keeps the old name, since the list matches
+  summaries by start and time ridden and the engine does not report a ride's name; the
+  ride's own view, which reads the recording, has the new one) and Delete ride (asks first, then the Completed tab).
 - **Plan-mode rides** use the same layout for now; the Blocks view of a plan comes later.
   "Ride again" and "Save as planned workout" come in R0.2 slice 14.
 

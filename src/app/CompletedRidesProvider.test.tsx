@@ -356,6 +356,62 @@ test("a new name the kept summary could not take is listed, and kept once the di
   expect(screen.getByText("Hills")).toBeTruthy();
 });
 
+test("a name saved after one that could not be is not overwritten by the older one", async () => {
+  const monday = ride(0, "Monday");
+  const engine = engineOf([monday]);
+  const store = memoryFileStore();
+  let target = monday;
+  let name = "First";
+  function Twice() {
+    const { renameRide } = useCompletedRides();
+    const [result, setResult] = useState("");
+    return (
+      <>
+        <button
+          type="button"
+          onClick={() => void renameRide(target, name).then(() => setResult(name))}
+        >
+          Rename
+        </button>
+        <p>renamed {result}</p>
+      </>
+    );
+  }
+  render(
+    <ProfileProvider store={store} initial={{ ftp: 250, name: null }}>
+      <CompletedRidesProvider store={store} source={engine.source}>
+        <Probe />
+        <Twice />
+      </CompletedRidesProvider>
+    </ProfileProvider>,
+  );
+  expect(await screen.findByText("Monday")).toBeTruthy();
+  await vi.waitFor(async () => expect((await loadRideSummaries(store)).size).toBe(1));
+
+  // The first name reaches the engine, but neither the rename nor the read after it can save
+  // the kept summaries.
+  const write = store.disk.write;
+  store.disk.write = () => Promise.reject(new Error("disk full"));
+  fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+  expect(await screen.findByText("renamed First")).toBeTruthy();
+  expect(await screen.findByText("First")).toBeTruthy();
+
+  // The disk works again; a second name is saved at once.
+  store.disk.write = write;
+  target = engine.rides[0] as RecordedRide;
+  name = "Second";
+  fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+  expect(await screen.findByText("renamed Second")).toBeTruthy();
+  expect(await screen.findByText("Second")).toBeTruthy();
+  act(() => engine.front());
+  await vi.waitFor(async () =>
+    expect((await loadRideSummaries(store)).get(monday.id)?.name).toBe("Second"),
+  );
+  await vi.waitFor(() => expect(engine.source.listRides.mock.calls.length).toBeGreaterThan(3));
+  expect(screen.getByText("Second")).toBeTruthy();
+  expect((await loadRideSummaries(store)).get(monday.id)?.name).toBe("Second");
+});
+
 test("a ride that is gone is not renamed", async () => {
   const monday = ride(0, "Monday");
   const engine = engineOf([]);

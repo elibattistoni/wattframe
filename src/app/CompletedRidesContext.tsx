@@ -155,11 +155,17 @@ export function CompletedRidesProvider({
         // The kept summary matches its ride by start and time ridden, not by name: it gets the
         // new one. After any read in progress, so that one cannot write the old name back.
         const named = rideName({ info, mode: ride.mode });
-        const change = lastRead.current.then(() => renameRideSummary(store, ride.id, named));
-        lastRead.current = change.catch(() => undefined);
-        // The kept summary would match its ride with the old name: the reads give it the new
-        // one until it is saved.
-        await change.catch(() => renamed.current.set(ride.id, named));
+        // The kept summary would match its ride with the old name: if it cannot be given the
+        // new one, the reads put it in until it is saved. A name given later replaces it, also
+        // when it is saved at once: an older pending name must never be put back over it.
+        const change = lastRead.current
+          .then(() => renameRideSummary(store, ride.id, named))
+          .then(
+            () => void renamed.current.delete(ride.id),
+            () => void renamed.current.set(ride.id, named),
+          );
+        lastRead.current = change;
+        await change;
       }
       reload();
       return done;
