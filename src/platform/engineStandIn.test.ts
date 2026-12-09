@@ -445,3 +445,81 @@ test("rides of one second are listed as the engine lists them: -10 after -9", as
     "20261205-080000",
   ]);
 });
+
+test("a completed ride's info is replaced, and only that record changes", async () => {
+  const first = recordedRide([{ seconds: 3, watts: 150 }], { name: "Free ride" });
+  const second = recordedRide([{ seconds: 3, watts: 150 }], {
+    startedWallMs: Date.UTC(2026, 11, 5, 8),
+    name: "Other",
+  });
+  const damaged = { id: "20261206-080000", rows: {} };
+  localStorage.setItem(STORE_KEY, JSON.stringify([first, damaged, second]));
+  const info = JSON.stringify({ version: 1, name: "Hills" });
+
+  expect(await standIn.setRideInfo({ id: first.id, info })).toEqual({ done: true });
+  expect((await standIn.readRide({ id: first.id })).ride?.info).toBe(info);
+  expect((await standIn.readRide({ id: second.id })).ride?.info).toBe(second.info);
+  // The damaged record is kept as it was, as the engine leaves a damaged folder alone.
+  expect(JSON.parse(localStorage.getItem(STORE_KEY) ?? "[]")[1]).toEqual(damaged);
+  expect(await standIn.setRideInfo({ id: "20200101-000000", info })).toEqual({ done: false });
+});
+
+test("the ride being recorded is neither renamed nor deleted", async () => {
+  const { state } = await standIn.startRide({ mode: "free", target: { watts: 150 } });
+  const id = state.rideId ?? "";
+  expect(await standIn.setRideInfo({ id, info: "{}" })).toEqual({ done: false });
+  expect(await standIn.deleteRide({ id })).toEqual({ done: false });
+  expect((await standIn.getState()).state).toBe("running");
+  await standIn.end();
+  expect((await standIn.readRide({ id })).ride?.info).toBeNull();
+});
+
+test("a completed ride is deleted, and one that is not there is gone already", async () => {
+  const first = recordedRide([{ seconds: 3, watts: 150 }]);
+  const second = recordedRide([{ seconds: 3, watts: 150 }], {
+    startedWallMs: Date.UTC(2026, 11, 5, 8),
+  });
+  const damaged = { id: "20261206-080000", rows: {} };
+  localStorage.setItem(STORE_KEY, JSON.stringify([first, damaged, second]));
+
+  expect(await standIn.deleteRide({ id: first.id })).toEqual({ done: true });
+  expect((await standIn.listRides()).rides.map((ride) => ride.id)).toEqual([second.id]);
+  expect(JSON.parse(localStorage.getItem(STORE_KEY) ?? "[]")).toEqual([damaged, second]);
+  expect(await standIn.deleteRide({ id: first.id })).toEqual({ done: true });
+});
+
+test("rename and delete take only the requests the phone takes", async () => {
+  const ride = recordedRide([{ seconds: 3, watts: 150 }]);
+  localStorage.setItem(STORE_KEY, JSON.stringify([ride]));
+  const bad = [
+    { id: "../x", info: "{}" },
+    { id: ride.id },
+    { id: ride.id, info: null },
+    { id: ride.id, info: 5 },
+    { id: ride.id, info: "x".repeat(64 * 1024 + 1) },
+  ];
+  for (const request of bad) {
+    await expect(
+      standIn.setRideInfo(request as unknown as { id: string; info: string }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  }
+  await expect(standIn.deleteRide({ id: "" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  expect((await standIn.readRide({ id: ride.id })).ride?.info).toBe(ride.info);
+});
+
+test("info that cannot be kept is refused, and the old info stays", async () => {
+  const ride = recordedRide([{ seconds: 3, watts: 150 }], { name: "Old" });
+  localStorage.setItem(STORE_KEY, JSON.stringify([ride]));
+  const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new Error("full");
+  });
+  try {
+    await expect(standIn.setRideInfo({ id: ride.id, info: "{}" })).rejects.toMatchObject({
+      code: "ENGINE_ERROR",
+    });
+    expect(await standIn.deleteRide({ id: ride.id })).toEqual({ done: false });
+  } finally {
+    setItem.mockRestore();
+  }
+  expect((await standIn.readRide({ id: ride.id })).ride?.info).toBe(ride.info);
+});

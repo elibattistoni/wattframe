@@ -160,14 +160,19 @@ function isRecordedRide(value: unknown): value is RecordedRide {
   });
 }
 
-/** The recorded rides kept in local storage. Anything that is not a list of rides reads as none. */
-function loadRides(): RecordedRide[] {
+/** What local storage holds, as it is: damaged records too. Anything but a list reads as none. */
+function loadStored(): unknown[] {
   try {
     const data: unknown = JSON.parse(localStorage.getItem(STORE_KEY) ?? "[]");
-    return Array.isArray(data) ? data.filter(isRecordedRide) : [];
+    return Array.isArray(data) ? data : [];
   } catch {
     return [];
   }
+}
+
+/** The recorded rides kept in local storage: each damaged record hides only itself. */
+function loadRides(): RecordedRide[] {
+  return loadStored().filter(isRecordedRide);
 }
 
 /** The number after the dash of a ride that started in the same second as another: 1 without. */
@@ -175,10 +180,10 @@ function sameSecondNumber(id: string): number {
   return id.length > 15 ? Number(id.slice(16)) : 1;
 }
 
-/** False if the rides could not be kept: the storage is full, or not allowed. */
-function saveRides(rides: readonly RecordedRide[]): boolean {
+/** False if the records could not be kept: the storage is full, or not allowed. */
+function saveStored(records: readonly unknown[]): boolean {
   try {
-    localStorage.setItem(STORE_KEY, JSON.stringify(rides));
+    localStorage.setItem(STORE_KEY, JSON.stringify(records));
     return true;
   } catch {
     return false;
@@ -187,6 +192,20 @@ function saveRides(rides: readonly RecordedRide[]): boolean {
 
 class BadRequest extends Error {
   readonly code = "BAD_REQUEST";
+}
+
+/** What the plugin rejects with when the phone's storage fails. */
+class EngineError extends Error {
+  readonly code = "ENGINE_ERROR";
+}
+
+/** `{ id }`: only a name the engine makes, as `Requests.rideId` checks it. */
+function rideIdOf(request: Record<string, unknown>): string {
+  const id = request.id;
+  if (!given(id)) throw new BadRequest("id is missing");
+  if (typeof id !== "string") throw new BadRequest("id is not text");
+  if (!RIDE_ID.test(id)) throw new BadRequest("id is not the name of a ride");
+  return id;
 }
 
 /** Durations are measured on this clock: it never jumps when the computer's time is changed. */
@@ -425,13 +444,52 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
 
   readRide(request: { id: string }): Promise<{ ride: RecordedRide | null }> {
     try {
-      const id = asObject(request, "request").id;
-      if (!given(id)) throw new BadRequest("id is missing");
-      if (typeof id !== "string") throw new BadRequest("id is not text");
-      if (!RIDE_ID.test(id)) throw new BadRequest("id is not the name of a ride");
+      const id = rideIdOf(asObject(request, "request"));
       this.current();
       const ride = this.recorded().find((item) => item.id === id) ?? null;
       return Promise.resolve({ ride: ride && structuredClone(ride) });
+    } catch (e) {
+      return Promise.reject(e);
+    }
+  }
+
+  setRideInfo(request: { id: string; info: string }): Promise<{ done: boolean }> {
+    try {
+      const req = asObject(request, "request");
+      const id = rideIdOf(req);
+      if (!given(req.info)) throw new BadRequest("info is missing");
+      const info = text(req.info, "info", MAX_INFO_BYTES) ?? "";
+      // The ride being recorded keeps the info it started with.
+      if (this.current()?.id === id) return Promise.resolve({ done: false });
+      const kept = this.unsaved.find((ride) => ride.id === id);
+      if (kept) {
+        kept.info = info;
+        return Promise.resolve({ done: true });
+      }
+      // Only that record changes: the others, damaged ones too, are written back as they were.
+      const stored = loadStored();
+      const index = stored.findIndex((item) => isRecordedRide(item) && item.id === id);
+      if (index < 0) return Promise.resolve({ done: false });
+      stored[index] = { ...(stored[index] as RecordedRide), info };
+      if (!saveStored(stored)) throw new EngineError("the ride's info could not be written");
+      return Promise.resolve({ done: true });
+    } catch (e) {
+      return Promise.reject(e);
+    }
+  }
+
+  deleteRide(request: { id: string }): Promise<{ done: boolean }> {
+    try {
+      const id = rideIdOf(asObject(request, "request"));
+      // The ride being recorded is discarded, not deleted.
+      if (this.current()?.id === id) return Promise.resolve({ done: false });
+      this.unsaved = this.unsaved.filter((ride) => ride.id !== id);
+      const stored = loadStored();
+      const left = stored.filter(
+        (item) => typeof item !== "object" || item === null || (item as { id?: unknown }).id !== id,
+      );
+      // Nothing there by that id: gone already. Storage that cannot be written: still whole.
+      return Promise.resolve({ done: left.length === stored.length || saveStored(left) });
     } catch (e) {
       return Promise.reject(e);
     }
@@ -546,7 +604,7 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
         writeErrors,
       };
       const record = { ...ride.record, end };
-      if (!saveRides([...loadRides(), record])) this.unsaved.push(record);
+      if (!saveStored([...loadStored(), record])) this.unsaved.push(record);
     }
     this.notifyListeners("rideEnded", ended, true);
     this.notifyListeners("update", this.state());
