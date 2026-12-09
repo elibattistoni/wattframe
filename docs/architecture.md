@@ -697,7 +697,10 @@ tabs, with the title "Choose a workout" and "‹ Ride" in the top bar (`Workouts
 `workoutPicked` (a tap on a row: `rideWorkout` is set and Pick mode ends), and `cancelPick`
 ("‹ Ride" and back). The Ride tab and any other destination end it too, and so does a ride
 that starts elsewhere (the shell then shows the ride). `rideWorkout` stays while the app is
-open; a workout that no longer exists counts as none chosen.
+open; a workout that no longer exists counts as none chosen. `rideAgain` ("Ride again" on a
+completed ride) goes to the Ride destination with a workout that need not be saved: the
+one kept with the ride. It takes the place of `rideWorkout` until another workout is
+chosen or started.
 
 **A completed ride's view** is the same: the Workouts destination with `openRide` set to the
 ride's id. `openRide` (from a Completed row), `closeRide` ("‹ Workouts" and back: the
@@ -1060,8 +1063,40 @@ that cannot be read says so, with "Try again".
   before any save works, the kept summary keeps the old name, since the list matches
   summaries by start and time ridden and the engine does not report a ride's name; the
   ride's own view, which reads the recording, has the new one) and Delete ride (asks first, then the Completed tab).
-- **Plan-mode rides** use the same layout for now; the Blocks view of a plan comes later.
-  "Ride again" and "Save as planned workout" come in R0.2 slice 14.
+- **Blocks** (plan-mode rides, board 9) take the place of Segments: one row per step the
+  ride reached (`rideBlocks`), in the order ridden, named from the workout kept with the
+  ride ("Warm-up", "Cool-down", or the zone's name; an interval's steps are "Work 1 of 3",
+  "Recovery 1 of 3"), with the step's target as planned. A row's time is the step's own on
+  the workout clock, cut at the ride's recorded end, not a count of rows: a row on the line
+  between two steps belongs to one of them, and counting would give a 10:00 block as 9:59.
+  Steps the ride never reached (it was ended early) are left out: every number of theirs
+  would be missing.
+- **Footer** (boards 9, 10, 14): "Ride again", pinned to the bottom like the Planned workout
+  view's Start. The ride's message ("Workout complete · saved in Completed") floats just
+  above it. Ride again opens the Ride ready view in plan mode (`rideAgain` in the navigation
+  state) with the workout `workoutOfRide` gives (`src/features/workouts/rideWorkout.ts`):
+  for a planned ride, the workout kept with it, with its own FTP if it had one and the id of
+  the planned workout it came from; for a free ride (or a planned ride that kept only its
+  name), its segments made into blocks (see below), following the Profile FTP. Its watts
+  are worked out at the FTP of the day, not at the FTP it was ridden at.
+- **"⋯", its first row:** "Open planned workout" while the planned workout the ride came from
+  still exists (`plannedWorkoutId` in its `info`), otherwise "Save as planned workout": the
+  same workout as Ride again goes into the Builder as a new workout named after the ride,
+  through `useLoadIntoBuilder` (`src/features/workouts/loadIntoBuilder.tsx`), the helper
+  Edit and Duplicate use too: it asks "Replace your blocks?" first when the Builder holds
+  blocks that are not a saved workout's own. A ride with nothing to make blocks from has
+  neither the button nor the action.
+- **A free ride's segments as blocks** (`rideToBlocks` in `src/domain/rideToWorkout.ts`,
+  the rule decided on 2026-12-07): it works from the targets ridden (`rideTargets`), never
+  the power. (1) A stretch under 30 s (a zone change's ramp, a short tap) passes through
+  into the next one, or the previous one if it is the last. (2) Steady stretches in a row in
+  the same zone whose targets are at most 10 W apart in all are joined, at their
+  time-weighted average rounded to 5 W. (3) Durations are rounded to 30 s, at least 30 s,
+  and the longest block takes the difference so the total is the time ridden rounded to
+  30 s. (4) Ramps stay ramps (warm-up if rising, cool-down if falling, or as tagged). (5) No
+  intervals are guessed. (6) Targets become shares of the ride's FTP, up to the Builder's
+  150 %. Within the Builder's limits too: a block over 3 h is split into even parts, and past
+  100 blocks the shortest is joined to its neighbour.
 
 ## Ride views
 
@@ -1097,17 +1132,21 @@ while one exists.
   chosen (or no FTP, since the watts come from it): "Choose a workout" with the three most
   recent planned workouts, newest first as the Planned list opens, and "All planned
   workouts"; Start is disabled and the hint says "Choose a workout to start." The design
-  shows when each was last done; a recorded ride does not say which planned workout it
-  was, so the rows say when it was created, as the Planned list does. Without any planned
+  shows when each was last done; rides recorded before R0.2 slice 14 do not say which
+  planned workout they were, so for now the rows say when it was created, as the Planned
+  list does (showing "Done" from the rides that do is a follow-up task). Without any planned
   workout the tab offers "Open the Builder"; with workouts but no FTP (a profile file that
   could not be read), "Set your FTP" (neither is on the design). Start workout starts the
   ride (`planStart.ts`): the engine gets `expand(blocks, workoutFtp(...))`, the FTP, and
-  `info` `{ "version": 1, "name", "workout": { "blocks", "ftp"? } }`: the name for the
+  `info` `{ "version": 1, "name", "workoutId"?, "workout": { "blocks", "ftp"? } }`: the
+  name for the
   Completed views, and the workout as built (its own FTP only if it has one), so a later
   view can show it or ride it again after the planned workout was edited or deleted
-  (`plannedBlocks` reads it back, checking each block). The engine refuses an `info` over
-  64 KB every time, so a workout whose blocks would pass it (hundreds of blocks) keeps only
-  its name: the ride starts, and its ramps are named by their watts. A name that alone
+  (`plannedBlocks` reads it back, checking each block). `workoutId` is the planned
+  workout's id, so the Completed view can open it while it exists (`plannedWorkoutId`
+  checks it is an id). The engine refuses an `info` over 64 KB every time, so a workout
+  whose blocks would pass it (hundreds of blocks) keeps only its name and id: the ride
+  starts, and its ramps are named by their watts. A name that alone
   would pass it (60 characters of combining marks) becomes "Planned workout".
 - **Starting:** while a start's answer is on its way, both tabs' Start ignore taps: the
   answer belongs to the start that was sent, so a refusal is never told under a workout
