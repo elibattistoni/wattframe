@@ -5,6 +5,7 @@ import { useWorkouts } from "../../app/WorkoutsContext";
 import type { Destination, WorkoutsTab } from "../../app/navigation";
 import { categoryOfWorkout, type Category } from "../../domain/category";
 import { formatDay, formatMinutes, formatRideDay } from "../../domain/dates";
+import { workoutFtp } from "../../domain/ftp";
 import { viewOf, type ListView, type SortOrder } from "../../domain/listOrder";
 import { totalSeconds, zoneStretches } from "../../domain/workout";
 import { ZONES } from "../../domain/zones";
@@ -171,10 +172,15 @@ export function WorkoutsView({
               />
               <FilteredList
                 label="Planned workouts"
-                items={planned.map((workout) => ({
-                  ...workout,
-                  category: categoryOfWorkout(workout.blocks, ftp),
-                }))}
+                items={planned.map((workout) => {
+                  // A workout with a custom FTP is shown at it, the others at the Profile's.
+                  const atFtp = workoutFtp(workout.ftp, ftp);
+                  return {
+                    ...workout,
+                    atFtp,
+                    category: categoryOfWorkout(workout.blocks, atFtp),
+                  };
+                })}
                 view={listViews.planned}
                 row={(workout) => (
                   <li key={workout.id}>
@@ -183,7 +189,7 @@ export function WorkoutsView({
                       category={workout.category}
                       duration={formatMinutes(totalSeconds(workout.blocks))}
                       // A ramp is drawn as the zones it passes through, as steps.
-                      shape={workout.blocks.flatMap((block) => zoneStretches(block, ftp))}
+                      shape={workout.blocks.flatMap((block) => zoneStretches(block, workout.atFtp))}
                       dates={[`Created ${formatDay(workout.created)}`]}
                       isNew={workout.id === savedWorkout}
                       onOpen={() => onOpenWorkout(workout.id)}

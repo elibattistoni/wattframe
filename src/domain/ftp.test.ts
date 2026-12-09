@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { clampFtp, ftpDigits, isValidFtp, parseFtp } from "./ftp";
+import { clampFtp, ftpDigits, isValidFtp, parseFtp, workoutFtp } from "./ftp";
 
 test("an FTP is a whole number from 50 to 600 W", () => {
   expect([50, 205, 600].every(isValidFtp)).toBe(true);
@@ -22,4 +22,9 @@ test("stepping stays inside the limits", () => {
   expect(clampFtp(49)).toBe(50);
   expect(clampFtp(601)).toBe(600);
   expect(clampFtp(205)).toBe(205);
+});
+
+test("a workout's watts come from its own FTP, or from the Profile's without one", () => {
+  expect(workoutFtp(220, 205)).toBe(220);
+  expect(workoutFtp(undefined, 205)).toBe(205);
 });

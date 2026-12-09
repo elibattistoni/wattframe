@@ -7,6 +7,7 @@ import { initialNavState, navReducer, systemBack, type Destination } from "./app
 import { ProfileProvider, useProfile } from "./app/ProfileContext";
 import { RideSettingsProvider } from "./app/RideSettingsContext";
 import { useWorkouts, WorkoutsProvider } from "./app/WorkoutsContext";
+import { workoutFtp } from "./domain/ftp";
 import { BuilderView } from "./features/builder/BuilderView";
 import { ProfileView } from "./features/profile/ProfileView";
 import { RideView } from "./features/ride/RideView";
@@ -190,7 +191,8 @@ function Shell() {
             // Another workout is another view: its sheets do not carry over.
             key={open.id}
             workout={open}
-            ftp={ftp}
+            // A workout with a custom FTP is shown at it; the others follow the Profile.
+            ftp={workoutFtp(open.ftp, ftp)}
             onOpenBuilder={() => go("builder")}
             onDeleted={() => dispatch({ type: "workoutDeleted" })}
             onStart={() => dispatch({ type: "startWorkout", id: open.id })}
