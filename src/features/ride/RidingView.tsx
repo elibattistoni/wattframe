@@ -11,6 +11,7 @@ import { useRideCommand } from "./useRideCommand";
 import { useTargetStep } from "./useTargetStep";
 import { followZone, inZoneMs, type ZoneClock } from "./zoneClock";
 import { choiceTarget, currentChoice, RAMP_LABELS, type RideChoice } from "./rideChoices";
+import { PlannedRide } from "./PlannedRide";
 import { RideSoFar } from "./RideSoFar";
 import { RideTiles } from "./RideTiles";
 import { ZoneChangeSheet } from "./ZoneChangeSheet";
@@ -28,7 +29,10 @@ function Measured({ value, unit }: { value: number | null; unit: string }) {
 }
 
 /**
- * The Ride view while a ride exists (board 2 of "Ride v1"): the power very large, with the
+ * The Ride view while a ride exists. In plan mode the workout takes the top of the view
+ * (`PlannedRide`, board 3); the buttons, the notices and the sheets are the same.
+ *
+ * In free mode (board 2 of "Ride v1"): the power very large, with the
  * target and its zone; heart rate, cadence, time in zone and ride time; the full-width
  * Pause; in free mode "Ride in" (the ±5 W stepper and the zone tiles).
  *
@@ -71,56 +75,66 @@ export function RidingView({ state }: { state: EngineState }) {
 
   return (
     <section className={styles.ride}>
-      <div className={styles.head}>
-        <h2 className={styles.title} tabIndex={-1}>
-          {modeName(state)}
-        </h2>
-        <span className={styles.recording}>
-          <span className={styles.dot} aria-hidden="true" />
-          Recording
-        </span>
-      </div>
+      {state.mode === "plan" ? (
+        <PlannedRide
+          state={state}
+          notice={hold ? <HoldNotice state={state} /> : null}
+          target={targetLine(state)}
+        />
+      ) : (
+        <>
+          <div className={styles.head}>
+            <h2 className={styles.title} tabIndex={-1}>
+              {modeName(state)}
+            </h2>
+            <span className={styles.recording}>
+              <span className={styles.dot} aria-hidden="true" />
+              Recording
+            </span>
+          </div>
 
-      {hold ? <HoldNotice state={state} /> : null}
+          {hold ? <HoldNotice state={state} /> : null}
 
-      <div className={styles.top}>
-        <dl className={styles.power}>
-          <dt className={styles.label}>Power</dt>
-          <dd>
-            <span className={styles.powerValue}>{state.powerW ?? "—"}</span>
-            {state.powerW === null ? null : <span className={styles.powerUnit}>W</span>}
-          </dd>
-        </dl>
-        <div className={styles.aside}>
-          <p className={styles.target}>{targetLine(state)}</p>
-          {zone && !hold ? <ZoneTag zone={zone} /> : null}
-        </div>
-      </div>
+          <div className={styles.top}>
+            <dl className={styles.power}>
+              <dt className={styles.label}>Power</dt>
+              <dd>
+                <span className={styles.powerValue}>{state.powerW ?? "—"}</span>
+                {state.powerW === null ? null : <span className={styles.powerUnit}>W</span>}
+              </dd>
+            </dl>
+            <div className={styles.aside}>
+              <p className={styles.target}>{targetLine(state)}</p>
+              {zone && !hold ? <ZoneTag zone={zone} /> : null}
+            </div>
+          </div>
 
-      <dl className={styles.metrics}>
-        <div>
-          <dt className={styles.label}>Heart rate</dt>
-          <dd className={styles.metric}>
-            <Measured value={state.heartRateBpm} unit="bpm" />
-          </dd>
-        </div>
-        <div>
-          <dt className={styles.label}>Cadence</dt>
-          <dd className={styles.metric}>
-            <Measured value={state.cadenceRpm} unit="rpm" />
-          </dd>
-        </div>
-        <div>
-          <dt className={styles.label}>In zone</dt>
-          <dd className={styles.metric}>
-            {nextClock ? formatDuration(Math.floor(inZoneMs(nextClock, state) / 1000)) : "—"}
-          </dd>
-        </div>
-        <div>
-          <dt className={styles.label}>Ride time</dt>
-          <dd className={styles.metric}>{rideTime(state)}</dd>
-        </div>
-      </dl>
+          <dl className={styles.metrics}>
+            <div>
+              <dt className={styles.label}>Heart rate</dt>
+              <dd className={styles.metric}>
+                <Measured value={state.heartRateBpm} unit="bpm" />
+              </dd>
+            </div>
+            <div>
+              <dt className={styles.label}>Cadence</dt>
+              <dd className={styles.metric}>
+                <Measured value={state.cadenceRpm} unit="rpm" />
+              </dd>
+            </div>
+            <div>
+              <dt className={styles.label}>In zone</dt>
+              <dd className={styles.metric}>
+                {nextClock ? formatDuration(Math.floor(inZoneMs(nextClock, state) / 1000)) : "—"}
+              </dd>
+            </div>
+            <div>
+              <dt className={styles.label}>Ride time</dt>
+              <dd className={styles.metric}>{rideTime(state)}</dd>
+            </div>
+          </dl>
+        </>
+      )}
 
       <div className={styles.actions}>
         {holdCommand.problem ? (

@@ -1,0 +1,33 @@
+/* The workout graph of the Ride view in plan mode (board 3 of "Ride v1"). */
+
+.graph {
+  display: block;
+}
+
+/* The part ridden is faded; the power ridden is drawn over it. */
+.done {
+  opacity: 0.35;
+}
+
+.power {
+  fill: none;
+  stroke: var(--color-text);
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+}
+
+.now {
+  stroke: var(--color-now);
+  stroke-width: 2;
+}
+
+.nowDot {
+  fill: var(--color-now);
+}
+
+.nowTime {
+  fill: var(--color-now);
+  font-size: 9.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}

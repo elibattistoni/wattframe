@@ -136,7 +136,9 @@ export function PlannedPanel({
       <div className={shared.startBar}>
         {/* Not on the design: a saved ride opens in its own view; this is when it could not be stored whole. */}
         <Message
-          text={saved === "partly" ? "The ride ended, but the phone could not store all of it" : null}
+          text={
+            saved === "partly" ? "The ride ended, but the phone could not store all of it" : null
+          }
           tone="problem"
           placement="bar"
         />
