@@ -273,7 +273,7 @@ async function restartOnRide(page: Page) {
 test("the view opens on the tab chosen last, also after a restart", async ({ page }) => {
   await openRide(page);
   await page.getByRole("tab", { name: "Planned workout" }).tap();
-  await expect(page.getByRole("heading", { name: "Planned workout" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Choose a workout" })).toBeVisible();
   // The choice is written in the background: the restart waits until it is on the phone.
   await expect.poll(() => savedMode(page)).toBe("plan");
 
