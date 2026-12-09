@@ -954,7 +954,8 @@ while one exists.
     or cool-down while that ramp runs, otherwise the zone of the target the stepper shows (so
     a zone change on its way already counts). Dots show the tile in the centre. A swipe only
     looks through the tiles; a tap on another tile opens "Change zone?". It is a radio group:
-    Tab reaches the marked tile, the arrow keys move along the row, Enter opens the sheet.
+    Tab reaches the marked tile, the arrow keys move along the row, Enter opens the sheet; a
+    tile that takes the focus out of sight (after a swipe) is brought to the centre.
     The loop moves the tiles that leave one side to the other, out of sight, so every tile is
     in the page once. The row clips its overflow (`overflow: clip`): a hidden overflow can
     still be scrolled, and the browser would scroll it to a focused tile.
@@ -972,8 +973,12 @@ while one exists.
   - **One queue for every change** (`useTargetStep.choose`): a tile's change waits for a
     ±5 W change on its way, replaces the taps waiting behind it (a tap is never sent after
     it, which would undo it), and is made when it is sent, from the engine's target then (the
-    answer of a tap just made can be newer than the state drawn). While its 3 s ramp runs,
-    − and + start from the zone's watts, not from where the ramp has got to.
+    answer of a tap just made can be newer than the state drawn). It leaves the waiting slot
+    when it is sent, so an answer only ever settles its own change. A pause or hold drops a
+    change that still waits (its sheet has closed), also when only a tap's answer shows it.
+    While its 3 s ramp runs, − and + start from the zone's watts, not from where the ramp has
+    got to; a view made again during the ramp (after a hold, or a reload) finds those watts
+    from the step's label (`Z<n>`, still ramping).
   - **When a warm-up or a cool-down ends** the engine holds its power on the same step
     (`stepRemainingMs` null): "Warm-up done · holding 154 W" shows under the stepper, in a
     live region that is always in the page (one added with its text is not read).
