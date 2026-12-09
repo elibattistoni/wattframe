@@ -3,6 +3,8 @@ package org.wattframe.engine.bridge
 import java.util.Locale
 import org.wattframe.engine.RideResult
 import org.wattframe.engine.Snapshot
+import org.wattframe.engine.recording.RideEntry
+import org.wattframe.engine.recording.Recording
 
 /**
  * Turns the engine's answers into what the interface receives: maps of numbers, text, true
@@ -42,6 +44,78 @@ object Results {
         "rideId" to rideId,
         "reason" to name(r.reason),
         "mode" to name(r.mode),
+        "endedWallMs" to r.endedWallMs,
+        "sessionMs" to r.sessionMs,
+        "workoutMs" to r.workoutMs,
+        "rows" to r.rows,
+        "missedSeconds" to r.missedSeconds,
+        "writeErrors" to r.logErrors,
+    )
+
+    /** A recorded ride as a list shows it. Its [RideEntry.end] must be there. */
+    fun rideEntry(entry: RideEntry): Map<String, Any?> = mapOf(
+        "id" to entry.header.id,
+        "mode" to name(entry.header.mode),
+        "startedWallMs" to entry.header.startedWallMs,
+        "source" to entry.header.source,
+        "ftp" to entry.header.ftpW,
+        "end" to entry.end?.let(::end),
+    )
+
+    /**
+     * A recorded ride, whole. The rows go as one list per column, in the order of the rows:
+     * a ride of an hour has 3,600 of them, and a column of numbers is far smaller in JSON
+     * than as many objects with their names repeated. A missing value stays null.
+     */
+    fun recording(r: Recording): Map<String, Any?> {
+        val rows = r.rows
+        return mapOf(
+            "id" to r.header.id,
+            "mode" to name(r.header.mode),
+            "startedWallMs" to r.header.startedWallMs,
+            "source" to r.header.source,
+            "ftp" to r.header.ftpW,
+            "info" to r.info,
+            "end" to r.end?.let(::end),
+            "steps" to r.steps.map {
+                mapOf(
+                    "index" to it.index,
+                    "startMs" to it.startMs,
+                    "durationMs" to it.step.durationMs,
+                    "startW" to it.step.startW,
+                    "endW" to it.step.endW,
+                    "label" to it.step.tag,
+                )
+            },
+            "rows" to mapOf(
+                "wallMs" to rows.map { it.wallMs },
+                "state" to rows.map { name(it.state) },
+                "holdReason" to rows.map { row -> row.holdReason?.let(::name) },
+                "workoutMs" to rows.map { it.workoutMs },
+                "stepIndex" to rows.map { it.stepIndex },
+                "targetW" to rows.map { it.targetW },
+                "appliedW" to rows.map { it.appliedW },
+                "powerW" to rows.map { it.powerW },
+                "cadenceRpm" to rows.map { it.cadenceRpm },
+                "heartRateBpm" to rows.map { it.heartRateBpm },
+            ),
+            "events" to r.events.map {
+                mapOf(
+                    "wallMs" to it.wallMs,
+                    "sessionMs" to it.sessionMs,
+                    "workoutMs" to it.workoutMs,
+                    "type" to it.type,
+                    "detail" to it.detail,
+                )
+            },
+            "droppedLines" to r.droppedLines,
+            "unreadableFiles" to r.unreadableFiles,
+        )
+    }
+
+    /** How a recorded ride ended: [rideEnded] without the ride's id and mode. */
+    private fun end(r: RideResult): Map<String, Any?> = mapOf(
+        "reason" to name(r.reason),
         "endedWallMs" to r.endedWallMs,
         "sessionMs" to r.sessionMs,
         "workoutMs" to r.workoutMs,

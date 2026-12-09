@@ -15,7 +15,7 @@ import org.wattframe.engine.bridge.RecordingFailed
  * The engine as the interface sees it (`src/platform/engine.ts`).
  *
  * Every method moves to the engine's thread (`Controller.handle`) and answers with the state
- * right after it. Events: `update` (the state, at least once a second during a ride) and
+ * right after it; `listRides` and `readRide` answer with the recorded rides. Events: `update` (the state, at least once a second during a ride) and
  * `rideEnded` (kept until the interface listens, so an end is not lost while the web view is
  * away). Answers and events go out on Capacitor's own plugin thread, where it keeps its
  * listeners: Capacitor does not lock them.
@@ -77,6 +77,12 @@ class WattFrameEnginePlugin : Plugin() {
 
     @PluginMethod
     fun changeTarget(call: PluginCall) = respond(call, "changeTarget")
+
+    @PluginMethod
+    fun listRides(call: PluginCall) = respond(call, "listRides")
+
+    @PluginMethod
+    fun readRide(call: PluginCall) = respond(call, "readRide")
 
     override fun handleOnStart() {
         host.run { controller -> if (attached(controller)) controller.appCameToFront() }

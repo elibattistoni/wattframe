@@ -101,6 +101,26 @@ class SessionStore internal constructor(private val root: File, private val sink
     }
 
     /**
+     * What a list of rides needs of one: its header and how it ended, read from its two small
+     * files only. Null as for [read]. [RideEntry.end] is null for a ride that did not end
+     * properly, and for one whose end file cannot be read whole.
+     */
+    fun entry(id: String): RideEntry? {
+        if (!isId(id) || rootIsLink()) return null
+        val dir = File(root, id)
+        if (!Disk.isDirectory(dir)) return null
+        fun load(name: String): String? =
+            try {
+                Disk.readText(File(dir, name))
+            } catch (e: IOException) {
+                null
+            }
+        val header = Format.parseHeader(load(Format.HEADER_FILE) ?: return null) ?: return null
+        val end = load(Format.END_FILE)?.let { Format.parseEnd(it, header.mode) }
+        return RideEntry(header, end)
+    }
+
+    /**
      * Reads a ride back. Null if there is no such ride, or its header cannot be read (a
      * folder left by a start that failed, or a recording from a newer version of the app).
      *

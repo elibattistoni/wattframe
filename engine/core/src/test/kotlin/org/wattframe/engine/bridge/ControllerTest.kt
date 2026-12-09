@@ -385,4 +385,149 @@ class ControllerTest {
         }
         assertEquals(listOf<String?>("user_end", "discarded", "user_end"), order)
     }
+
+    // ------------------------------------------------------ recorded rides (slice 8)
+
+    @Suppress("UNCHECKED_CAST")
+    private fun ridesOf(answer: Map<String, Any?>) = answer["rides"] as List<Map<String, Any?>>
+
+    @Suppress("UNCHECKED_CAST")
+    private fun rideOf(answer: Map<String, Any?>) = answer["ride"] as Map<String, Any?>?
+
+    @Suppress("UNCHECKED_CAST")
+    private fun endOf(ride: Map<String, Any?>) = ride["end"] as Map<String, Any?>
+
+    private val free = mapOf("mode" to "free", "ftp" to 240, "target" to mapOf("watts" to 120, "label" to "Z2"))
+
+    /** A ride of [request] that ends by End after [seconds]; returns its id. */
+    private fun rideAndEnd(request: Map<String, Any?>, seconds: Int): String {
+        assertEquals("started", controller.start(request)["result"])
+        val id = controller.state()["rideId"] as String
+        time.advance(seconds * 1_000L)
+        controller.end()
+        // The next ride starts in another second, so it gets a folder of its own.
+        time.advance(1_000)
+        return id
+    }
+
+    @Test
+    fun `completed rides are listed newest first, and only those`() {
+        assertEquals(emptyList(), ridesOf(controller.listRides()))
+
+        controller.start(plan)
+        val planned = controller.state()["rideId"] as String
+        time.advance(16_000)
+        time.advance(1_000)
+        val freeRide = rideAndEnd(free, 5)
+        // A ride whose discard could not remove it still says it was discarded.
+        val discarded = rideAndEnd(free, 2)
+        val end = File(File(root, discarded), "end.csv")
+        end.writeText(end.readText().replace("reason,user_end", "reason,discarded"))
+        // A ride that did not end properly: it has no end file.
+        val unfinished = rideAndEnd(free, 2)
+        File(File(root, unfinished), "end.csv").delete()
+        // The ride being recorded.
+        controller.start(free)
+        val open = controller.state()["rideId"] as String
+        time.advance(3_000)
+        assertEquals(listOf(planned, freeRide, discarded, unfinished, open), store.ids())
+
+        val rides = ridesOf(controller.listRides())
+        assertEquals(listOf(freeRide, planned), rides.map { it["id"] })
+        val (newest, oldest) = rides
+        assertEquals("free", newest["mode"])
+        assertEquals(240, newest["ftp"])
+        assertEquals("simulated", newest["source"])
+        assertEquals("user_end", endOf(newest)["reason"])
+        assertEquals(5_000L, endOf(newest)["workoutMs"])
+        assertEquals("plan", oldest["mode"])
+        assertEquals(250, oldest["ftp"])
+        assertEquals("complete", endOf(oldest)["reason"])
+        assertEquals(15_000L, endOf(oldest)["workoutMs"])
+        assertTrue((newest["startedWallMs"] as Long) > (oldest["startedWallMs"] as Long))
+
+        // Through the plugin's entry point: the ride still runs.
+        val reply = controller.handle("listRides", emptyMap())
+        assertEquals(rides, ridesOf(reply.body))
+        assertTrue(reply.rideExists)
+        // Once it ended, it is listed too.
+        controller.end()
+        assertEquals(open, ridesOf(controller.listRides()).first()["id"])
+    }
+
+    @Test
+    fun `a ride with an unreadable header is not listed`() {
+        val id = rideAndEnd(free, 3)
+        val header = File(File(root, id), "header.csv")
+        header.writeText(header.readText().replace("version,1", "version,2"))
+        assertEquals(emptyList(), ridesOf(controller.listRides()))
+        assertNull(rideOf(controller.readRide(mapOf("id" to id))))
+    }
+
+    @Test
+    fun `a recorded ride is read whole, its rows as columns`() {
+        controller.start(plan)
+        val id = controller.state()["rideId"] as String
+        time.advance(16_000)
+
+        val reply = controller.handle("readRide", mapOf("id" to id))
+        assertFalse(reply.rideExists)
+        val ride = assertNotNull(rideOf(reply.body))
+        assertEquals(id, ride["id"])
+        assertEquals("plan", ride["mode"])
+        assertEquals(250, ride["ftp"])
+        assertEquals("{\"name\":\"Short\"}", ride["info"])
+        assertEquals("complete", endOf(ride)["reason"])
+        assertEquals(0, ride["droppedLines"])
+        assertEquals(emptyList<String>(), ride["unreadableFiles"])
+
+        @Suppress("UNCHECKED_CAST")
+        val steps = ride["steps"] as List<Map<String, Any?>>
+        assertEquals(listOf("0", "1"), steps.map { it["label"] })
+        assertEquals(listOf(0L, 10_000L), steps.map { it["startMs"] })
+        assertEquals(listOf(10_000L, 5_000L), steps.map { it["durationMs"] })
+        assertEquals(listOf(150, 200), steps.map { it["startW"] })
+
+        @Suppress("UNCHECKED_CAST")
+        val rows = ride["rows"] as Map<String, List<Any?>>
+        val count = endOf(ride)["rows"] as Long
+        assertTrue(count >= 15)
+        for ((column, values) in rows) assertEquals(count, values.size.toLong(), column)
+        assertEquals(setOf("running"), rows.getValue("state").toSet())
+        assertEquals(setOf(null), rows.getValue("holdReason").toSet())
+        assertTrue(rows.getValue("powerW").any { it is Int && it > 0 })
+        assertEquals(150, rows.getValue("targetW").first())
+        assertEquals(200, rows.getValue("targetW").last())
+        @Suppress("UNCHECKED_CAST")
+        val workoutMs = rows.getValue("workoutMs") as List<Long>
+        assertEquals(workoutMs.sorted(), workoutMs)
+
+        @Suppress("UNCHECKED_CAST")
+        val events = ride["events"] as List<Map<String, Any?>>
+        assertTrue(events.isNotEmpty())
+        assertTrue(events.all { it["type"] is String && it["wallMs"] is Long })
+    }
+
+    @Test
+    fun `the ride being recorded and a ride that is not there read as none`() {
+        controller.start(free)
+        val open = controller.state()["rideId"] as String
+        time.advance(3_000)
+        assertNull(rideOf(controller.readRide(mapOf("id" to open))))
+        assertNull(rideOf(controller.readRide(mapOf("id" to "20200101-000000"))))
+        // Once it ended, it can be read.
+        controller.end()
+        assertEquals(open, assertNotNull(rideOf(controller.readRide(mapOf("id" to open))))["id"])
+    }
+
+    @Test
+    fun `a ride is read only by an id the engine makes`() {
+        File(folder, "outside").mkdirs()
+        for (id in listOf("../outside", "..", "", "sessions", "20261208-204512/..", "20261208-204512-1000")) {
+            assertFailsWith<BadRequest>(id) { controller.handle("readRide", mapOf("id" to id)) }
+        }
+        assertFailsWith<BadRequest> { controller.handle("readRide", emptyMap()) }
+        assertFailsWith<BadRequest> { controller.handle("readRide", mapOf("id" to 20261208)) }
+        assertFailsWith<BadRequest> { controller.handle("readRide", mapOf("id" to null)) }
+    }
 }
