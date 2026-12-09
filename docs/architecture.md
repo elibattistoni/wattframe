@@ -440,9 +440,12 @@ says there is no ride.
   folder is certainly not there: a folder that cannot be checked (e.g. the sessions folder
   cannot be searched) answers `done: false`, so the ride is not taken for deleted while it is
   still on disk. Both check the id as `readRide` does, and `info` is at most 64 KB as at the
-  start. The stand-in does the same in local storage, and keeps the stored records it cannot
-  read when it writes the others back; local storage that cannot be read, or holds something
-  other than a list, answers `done: false` to `deleteRide` and `discardInterrupted`.
+  start. The stand-in works in local storage and is less strict: `setRideInfo` changes only a
+  record it can read, but `deleteRide` removes every stored record with that id, whatever it
+  holds (an interrupted or damaged one too), and writes the other records back as they were. It
+  answers `done: false`, as the engine does, for the ride being recorded, and for local storage
+  that cannot be read or holds something other than a list (`discardInterrupted` too): then
+  nothing is removed, not even a ride kept only in memory.
 - **An interrupted ride is saved or discarded through the engine too.** `listInterrupted`
   lists the rides without an end, newest first, never the ride being recorded, with `end`
   null; the interface reads one whole with `readRide`. `finishInterrupted` and
