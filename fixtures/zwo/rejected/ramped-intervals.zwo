@@ -1,0 +1,5 @@
+<workout_file>
+  <workout>
+    <IntervalsT Repeat="3" OnDuration="300" OffDuration="120" PowerOnLow="0.9" PowerOnHigh="1.1" OffPower="0.5"/>
+  </workout>
+</workout_file>
