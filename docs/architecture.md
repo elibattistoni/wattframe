@@ -76,7 +76,8 @@ repeats }`: a work part then a recovery part, ridden `repeats` times. A round is
   hours (0:15 to 60:00 for a work or a recovery). The Builder's steppers and typed
   durations move in steps of 30 s (15 s inside intervals); an imported workout keeps its
   durations to the second, and a stepper then moves it to the next multiple of its step
-  (`stepDown`, `stepUp`: 7:13 goes to 7:00 or 7:30).
+  (`stepDown`, `stepUp`: 7:13 goes to 7:00 or 7:30), and its buttons then say where it goes
+  ("Increase duration to 7:30", `durationSteps.ts`).
 - **The zone is not stored.** It follows the watts, with the same limits as the zone list
   (`zoneOfWatts`).
 
@@ -772,7 +773,12 @@ lives above the views so it is still there after a change of tab.
   cool-down, `IntervalsT` an intervals block; `Ramp` is a warm-up when the power rises, a
   cool-down when it falls and a zone block when it stays the same. Every ramp goes from
   `PowerLow` to `PowerHigh`, a cool-down too: in .zwo files the two names say where the
-  ramp starts and ends. Element and attribute names are read in any case. Text events,
+  ramp starts and ends. Element and attribute names are read in any case, but an element
+  in a namespace is another format's and rejects the file, and so does a setting given twice
+  in two spellings (`Power` and `power`), attributes on `workout_file` or `workout`, or a
+  `sportType` or `durationType` that is not plain text. A duration or a number of rounds
+  must be whole as written (`60.000000000000001` is not). A reason quotes at most 20
+  characters of the file, and at most the first 1,000 characters of the name are read. Text events,
   cadence, author, description, tags and category are ignored. Anything else is a reason to
   reject the whole file: another block (`FreeRide`, `MaxEffort`), another attribute
   (`PowerOnLow`), a power above 150 % of the FTP, a duration outside the limits or in part
@@ -1268,6 +1274,6 @@ Measured with `npm run size` after `npm run build`.
 | 2026-12-09 | Slice 7: warm-up, cool-down      | 338.8 kB (108.0 kB) | 43.2 kB (7.7 kB) | 170.5 kB |
 | 2026-12-09 | Slice 9: workout FTP (+ R0.2)    | 354.7 kB (112.6 kB) | 50.8 kB (8.7 kB) | 170.5 kB |
 | 2026-12-09 | Slice 8: intervals (+ R0.2)      | 385.9 kB (122.0 kB) | 58.9 kB (9.9 kB) | 170.5 kB |
-| 2026-12-09 | Slice 11: import .zwo (+ R0.2)   | 408.6 kB (129.3 kB) | 66.6 kB (11 kB)  | 170.5 kB |
+| 2026-12-09 | Slice 11: import .zwo (+ R0.2)   | 409.5 kB (129.6 kB) | 66.6 kB (11 kB)  | 170.5 kB |
 
 The baseline is React itself plus the four font files. The debug APK is 9.1 MB.
