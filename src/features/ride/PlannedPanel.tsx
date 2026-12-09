@@ -50,6 +50,11 @@ interface PlannedPanelOwnProps extends PlannedPanelProps {
   saved?: "whole" | "partly" | null;
   /** The rider tapped Start: what the view said about the last ride is old news. */
   onStart?: () => void;
+  /**
+   * The tab is the one shown. Both tabs stay mounted: the hidden one does not read the
+   * completed rides for the recent workouts' "Done …".
+   */
+  shown?: boolean;
 }
 
 /**
@@ -65,6 +70,7 @@ export function PlannedPanel({
   onBuild,
   saved = null,
   onStart,
+  shown = true,
 }: PlannedPanelOwnProps) {
   const { profile, saveFtp } = useProfile();
   const { workouts } = useWorkouts();
@@ -142,6 +148,7 @@ export function PlannedPanel({
         />
       ) : (
         <NoneChosen
+          shown={shown}
           ftp={ftp}
           onChoose={chooseRecent}
           onPick={onPick}
@@ -226,6 +233,7 @@ function Chosen({ workout, ftp, onPick, titleRef }: ChosenProps) {
 }
 
 interface NoneChosenProps {
+  shown: boolean;
   ftp: number | null;
   onChoose: (id: string) => void;
   onPick: () => void;
@@ -234,12 +242,37 @@ interface NoneChosenProps {
   titleRef: React.Ref<HTMLHeadingElement>;
 }
 
-function NoneChosen({ ftp, onChoose, onPick, onBuild, onSetFtp, titleRef }: NoneChosenProps) {
+function NoneChosen({
+  shown,
+  ftp,
+  onChoose,
+  onPick,
+  onBuild,
+  onSetFtp,
+  titleRef,
+}: NoneChosenProps) {
   const { workouts } = useWorkouts();
-  // Null until the completed rides are read: the rows then say when each was created.
-  const done = useDoneByWorkout();
+  // Null until the completed rides are read: the rows then say when each was created. They
+  // are read only while the recent workouts can be seen.
+  const done = useDoneByWorkout({ follow: shown && ftp !== null && workouts.length > 0 });
   // Newest first, as the Planned list opens: by latest activity (last done, else created).
   const recent = byLatestActivity(workouts, done ?? new Map()).slice(0, RECENT);
+  const recentIds = recent.map((workout) => workout.id).join(" ");
+
+  // The rows can change when the rides are read: a workout ridden lately comes into the
+  // three. If the row that had the focus is gone with it, the focus goes to the title
+  // rather than to nowhere.
+  const sectionRef = useRef<HTMLElement>(null);
+  const focusedRow = useRef<string | null>(null);
+  useEffect(() => {
+    const id = focusedRow.current;
+    if (id === null || recentIds.split(" ").includes(id)) return;
+    focusedRow.current = null;
+    const active = document.activeElement;
+    if (active === null || active === document.body) {
+      sectionRef.current?.querySelector<HTMLElement>("h2")?.focus();
+    }
+  }, [recentIds]);
   const dateOf = (workout: Workout) => {
     if (done === null) return `Created ${formatDay(workout.created)}`;
     const ridden = done.get(workout.id);
@@ -247,7 +280,7 @@ function NoneChosen({ ftp, onChoose, onPick, onBuild, onSetFtp, titleRef }: None
   };
 
   return (
-    <section className={styles.none} aria-labelledby="ride-choose-title">
+    <section ref={sectionRef} className={styles.none} aria-labelledby="ride-choose-title">
       <h2 ref={titleRef} id="ride-choose-title" className={styles.chooseTitle} tabIndex={-1}>
         Choose a workout
       </h2>
@@ -279,7 +312,16 @@ function NoneChosen({ ftp, onChoose, onPick, onBuild, onSetFtp, titleRef }: None
               );
               return (
                 <li key={workout.id}>
-                  <button type="button" className={styles.row} onClick={() => onChoose(workout.id)}>
+                  <button
+                    type="button"
+                    className={styles.row}
+                    onClick={() => onChoose(workout.id)}
+                    onFocus={() => (focusedRow.current = workout.id)}
+                    // A row taken away may blur with no element to go to: it is still known.
+                    onBlur={(event) => {
+                      if (event.relatedTarget !== null) focusedRow.current = null;
+                    }}
+                  >
                     <span className={styles.rowText}>
                       <span className={styles.rowName}>{workout.name}</span>
                       <span className={styles.rowMeta}>

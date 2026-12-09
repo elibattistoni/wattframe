@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { StrictMode, useState } from "react";
-import { CompletedRidesProvider } from "../../app/CompletedRidesContext";
+import { CompletedRidesProvider, type CompletedSource } from "../../app/CompletedRidesContext";
 import { EngineProvider } from "../../app/EngineContext";
 import { ProfileProvider } from "../../app/ProfileContext";
 import { WorkoutsProvider } from "../../app/WorkoutsContext";
@@ -11,7 +11,8 @@ import { dispatchBack } from "../../platform/systemBack";
 import { memoryFileStore } from "../../storage/fileStore";
 import { noRides } from "../../test/noRides";
 import { defaultRideSettings, type RideSettings } from "../../storage/rideFile";
-import { recordedRide } from "../../test/recordedRide";
+import type { Workout } from "../../storage/workoutFiles";
+import { entryOf, recordedRide } from "../../test/recordedRide";
 import { RideView } from "./RideView";
 import { useTargetStep, type ChooseResult } from "./useTargetStep";
 
@@ -142,13 +143,15 @@ function renderRide({
   onSaved = undefined as ((rideId: string) => void) | undefined,
   /** Inside StrictMode, as in development (`main.tsx`). */
   strict = false,
+  workouts = [] as Workout[],
+  rides = noRides as CompletedSource,
 } = {}) {
   const store = memoryFileStore();
   const view = (
     <ProfileProvider store={store} initial={{ ftp, name: null }}>
-      <WorkoutsProvider store={store} initial={[]}>
+      <WorkoutsProvider store={store} initial={workouts}>
         <RideSettingsProvider store={store} initial={settings}>
-          <CompletedRidesProvider store={store} source={noRides}>
+          <CompletedRidesProvider store={store} source={rides}>
             <EngineProvider>
               <RideView onSaved={onSaved} plan={noPlan} />
             </EngineProvider>
@@ -1692,4 +1695,79 @@ test("the sliders icon is disabled when the ride is not running, and the focus g
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "Resume" }));
   engineSays(riding());
   expect(slidersButton().disabled).toBe(false);
+});
+
+/** A planned workout of one 10 min block, saved on the day of December given. */
+const plannedOn = (day: number, id: string): Workout => ({
+  id,
+  name: `Workout ${day}`,
+  created: new Date(Date.UTC(2026, 11, day, 8)).toISOString(),
+  blocks: [{ type: "steady", power: 0.6, seconds: 600 }],
+  tags: [],
+});
+
+/** The engine's completed rides, listed when [listed] resolves. */
+function heldRides(rides: ReturnType<typeof recordedRide>[]) {
+  let release: () => void = () => {};
+  const listed = new Promise<void>((done) => (release = done));
+  const source = {
+    ...noRides,
+    listRides: vi.fn(() => listed.then(() => ({ rides: rides.map(entryOf) }))),
+    readRide: vi.fn(({ id }: { id: string }) =>
+      Promise.resolve({ ride: rides.find((ride) => ride.id === id) ?? null }),
+    ),
+  } satisfies CompletedSource;
+  return { source, release };
+}
+
+test("the hidden Planned workout tab does not read the completed rides", async () => {
+  const { source, release } = heldRides([]);
+  release();
+  renderRide({ workouts: [plannedOn(1, "11111111-1111-4111-8111-111111111111")], rides: source });
+  await flush();
+  expect(source.listRides).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole("tab", { name: "Planned workout" }));
+  await flush();
+  expect(source.listRides).toHaveBeenCalledTimes(1);
+});
+
+test("a recent workout's row taken away by the rides read leaves the focus on the title", async () => {
+  const ids = [1, 2, 3, 4].map(
+    (n) =>
+      `${n}${n}${n}${n}${n}${n}${n}${n}-${n}${n}${n}${n}-4${n}${n}${n}-8${n}${n}${n}-${String(n).repeat(12)}`,
+  );
+  const [oldest] = ids as [string, string, string, string];
+  // Saved on 1, 2, 3 and 4 Dec: the three recent ones are 4, 3 and 2 Dec, until the rides
+  // say that the oldest was ridden on 8 Dec.
+  const workouts = ids.map((id, index) => plannedOn(index + 1, id));
+  const ridden = recordedRide([{ seconds: 60, watts: 150 }], {
+    mode: "plan",
+    startedWallMs: Date.UTC(2026, 11, 8, 8),
+    info: JSON.stringify({ version: 1, name: "Workout 1", workoutId: oldest }),
+  });
+  const { source, release } = heldRides([ridden]);
+  renderRide({ settings: { ...defaultRideSettings, mode: "plan" }, workouts, rides: source });
+
+  const recent = () =>
+    within(screen.getByRole("list", { name: "Recent planned workouts" })).getAllByRole("button");
+  expect(recent().map((row) => row.textContent)).toEqual([
+    expect.stringMatching(/^Workout 4/),
+    expect.stringMatching(/^Workout 3/),
+    expect.stringMatching(/^Workout 2/),
+  ]);
+  // The third row, Workout 2, has the focus.
+  const row = recent()[2] as HTMLButtonElement;
+  row.focus();
+  expect(document.activeElement).toBe(row);
+
+  release();
+  await flush();
+  await flush();
+  expect(recent().map((item) => item.textContent)).toEqual([
+    expect.stringMatching(/^Workout 1.*Done 8 Dec/),
+    expect.stringMatching(/^Workout 4.*Never done/),
+    expect.stringMatching(/^Workout 3.*Never done/),
+  ]);
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Choose a workout" }));
 });
