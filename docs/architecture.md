@@ -227,14 +227,18 @@ Rules, each with a test:
   new temporary file (anything left under its name is removed first, never written into),
   are put on the disk and renamed. A reader sees all of the file or none, and
   a header or end file without its last line feed or one of its keys is not read.
-- **Names survive a power cut too.** After a ride's folder and its files are created, after
-  a small file is renamed into place, after a ride is removed and when `sessions/` itself is
-  made, the folder that lists them is synced as well: on Linux, and so on Android, syncing a file does not put its name on the
-  disk. This cannot be checked on a computer; it is done as the documentation says.
+- **Names are put on the disk too, as best effort.** After a ride's folder and its files are
+  created, after a small file is renamed into place, after a ride is removed and when
+  `sessions/` itself is made, the folder that lists them is synced as well: on Linux, and so
+  on Android, syncing a file does not put its name on the disk. A folder sync that fails is
+  not reported, so after a power cut a name may still be lost: an `end.csv` (the ride then
+  reads as unfinished) or a removal (the ride is listed again). This cannot be checked on a
+  computer; it is done as the documentation says.
 - **A ride that cannot be recorded does not start**: `SessionStore.create` throws if the
   folder or its first files cannot be written, and leaves nothing behind.
 - **A ride is never seen half removed.** Deleting or discarding a ride first renames its
-  folder to a hidden name (`.removing-<id>`) in one step, then empties it. If the rename
+  folder to a hidden name of its own (`.removing-<id>`, then `-2`… if a leftover has it) in one
+  step, then empties it. If the rename
   fails, the ride is left whole; if emptying fails, what is left is removed at the next start
   of a ride. A ride being recorded cannot be deleted, and a recording acts on its
   folder only while its ride is open, so it never touches a new ride that got the same name.
@@ -246,6 +250,9 @@ Rules, each with a test:
 - **Symbolic links are never followed**: one in a ride's folder is read as an unreadable
   file, never written through, and removed itself when the ride is deleted. A link in place
   of `sessions/` itself is never used: no ride is listed, read, deleted or created through it.
+  These checks assume that only the app writes in its private storage, as Android ensures: a
+  ride being recorded writes by path, so another writer that swapped its folder during the
+  ride is not detected.
 - **A recording from a newer version is not read**, but it stays listed, so nothing removes
   it by mistake.
 
