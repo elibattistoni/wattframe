@@ -46,9 +46,15 @@ export function RidingView({ state }: { state: EngineState }) {
   const hold = state.state === "hold";
   const zone = ftp !== null && state.targetW !== null ? zoneOfWatts(state.targetW, ftp) : null;
 
+  // Energy and the average power in the zone are added up here: the engine does not give them.
+  const [totals, setTotals] = useState<RideTotals | null>(null);
+  // A state older than the last one seen (a read that raced an event) is not a new moment: it
+  // moves neither the zone clock nor the totals, or an earlier zone would undo the later one.
+  const stale = totals !== null && totals.rideId === state.rideId && state.workoutMs < totals.atMs;
+
   // "In zone" counts from when the target entered its zone: kept from one state to the next.
   const [clock, setClock] = useState<ZoneClock | null>(null);
-  const nextClock = ftp === null ? null : followZone(clock, state, ftp);
+  const nextClock = ftp === null ? null : stale ? clock : followZone(clock, state, ftp);
   if (nextClock !== clock) setClock(nextClock);
 
   // "Pause or end?" is for a running ride: once paused, the Paused sheet takes its place;
@@ -65,14 +71,18 @@ export function RidingView({ state }: { state: EngineState }) {
     if (stateBefore.current === state.state) return;
     stateBefore.current = state.state;
     const focused = document.activeElement;
-    if (focused === null || focused === document.body) {
+    // A button that was disabled meanwhile (the sliders icon, when the ride goes on hold) may
+    // still be the active element: the focus is as good as lost.
+    const lost =
+      focused === null ||
+      focused === document.body ||
+      (focused instanceof HTMLButtonElement && focused.disabled);
+    if (lost) {
       mainControl.current?.focus({ preventScroll: true });
     }
   }, [state.state]);
 
-  // Energy and the average power in the zone are added up here: the engine does not give them.
-  const [totals, setTotals] = useState<RideTotals | null>(null);
-  const nextTotals = followTotals(totals, state, nextClock?.sinceMs ?? null);
+  const nextTotals = stale ? totals : followTotals(totals, state, nextClock?.sinceMs ?? null);
   if (nextTotals !== totals) setTotals(nextTotals);
 
   /** "Shown while riding": a rider's choice of values, and the sheet that changes it. */
@@ -99,6 +109,7 @@ export function RidingView({ state }: { state: EngineState }) {
           className={styles.sliders}
           aria-label="Shown while riding"
           aria-haspopup="dialog"
+          disabled={!running}
           onClick={() => setChoosing(true)}
         >
           <SlidersIcon />

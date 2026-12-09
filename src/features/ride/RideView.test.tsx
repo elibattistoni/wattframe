@@ -1485,7 +1485,8 @@ test("“This ride so far” is not shown before a segment has ended, nor for an
 
 // "Shown while riding" (board 4 of "Ride v1"): the sliders icon and its sheet.
 
-const slidersButton = () => screen.getByRole("button", { name: "Shown while riding" });
+const slidersButton = () =>
+  screen.getByRole<HTMLButtonElement>("button", { name: "Shown while riding" });
 const metricSwitch = (name: string) =>
   within(screen.getByRole("dialog", { name: "Shown while riding" })).getByRole<HTMLButtonElement>(
     "switch",
@@ -1641,4 +1642,38 @@ test("a state older than the last one does not break the Ride view", () => {
   engineSays(riding({ workoutMs: 11_500 }));
 
   expect(shown("Energy")).toBe("0kJ");
+});
+
+test("a delayed state from an earlier zone does not undo the zone average or In zone", () => {
+  renderRide({
+    state: riding({ workoutMs: 9_000, targetW: 100, stepIndex: 0, stepElapsedMs: 9_000 }),
+    settings: { ...defaultRideSettings, metrics: ["avgPowerInZone"] },
+  });
+  // The target is in Z3 from 10 s (step 1); a ±5 W step at 11 s (step 2) stays in the zone.
+  const z3 = (workoutMs: number, stepIndex: number, stepElapsedMs: number, powerW: number) =>
+    riding({ workoutMs, targetW: 170, stepIndex, stepElapsedMs, powerW });
+  engineSays(z3(10_000, 1, 0, 100));
+  engineSays(z3(11_000, 2, 0, 100));
+
+  // A snapshot read before the change arrives late, then 300 W at 12 s.
+  engineSays(
+    riding({ workoutMs: 9_000, targetW: 100, stepIndex: 0, stepElapsedMs: 9_000, powerW: 90 }),
+  );
+  engineSays(z3(12_000, 2, 1_000, 300));
+
+  expect(shown("Average power in zone")).toBe("200W");
+  // Still counted from 10 s, not from the step at 11 s.
+  expect(shown("In zone")).toBe("0:02");
+});
+
+test("the sliders icon is disabled when the ride is not running, and the focus goes to Resume", () => {
+  renderRide({ state: riding() });
+  slidersButton().focus();
+
+  engineSays(riding({ state: "hold", holdReason: "interrupted" }));
+
+  expect(slidersButton().disabled).toBe(true);
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Resume" }));
+  engineSays(riding());
+  expect(slidersButton().disabled).toBe(false);
 });

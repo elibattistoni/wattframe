@@ -90,14 +90,20 @@ test("an older state of the same ride changes nothing: the same totals come back
   expect(followTotals(before, at(2000, 400), 0)).toBe(before);
 });
 
-test("a zone that restarts on an older state restarts the average and keeps the clock", () => {
+test("an older state never restarts the zone, even with another zone start", () => {
   const before = follow([at(0, 200), at(1000, 200), at(2000, 200)]);
-  const after = followTotals(before, at(1500, 400), 1800);
+
+  expect(followTotals(before, at(1500, 400), 1800)).toBe(before);
+});
+
+test("the same state with a new zone start restarts the average and keeps the clock", () => {
+  const before = follow([at(0, 200), at(1000, 200), at(2000, 200)]);
+  const after = followTotals(before, at(2000, 400), 2000);
 
   expect(after?.atMs).toBe(2000);
   expect(after?.zoneMs).toBe(0);
   expect(after?.rideWms).toBe(before?.rideWms);
-  expect(followTotals(after, at(1500, 400), 1800)).toBe(after);
+  expect(followTotals(after, at(2000, 400), 2000)).toBe(after);
 });
 
 test("a measured 0 W is 0 kJ; a missing power is still nothing", () => {

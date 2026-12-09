@@ -52,10 +52,10 @@ export function followTotals(
   }
   const zoneChanged = since !== totals.zoneSinceMs;
   const passed = state.workoutMs - totals.atMs;
-  // The same state again, or an older one (a read that raced an event): nothing happened. The
-  // totals must be the same object, or the view that follows them would render again, and
-  // again.
-  if (passed <= 0 && !zoneChanged) return totals;
+  // An older state (a read that raced an event) is not a new moment, and neither is the same
+  // state again unless its zone count started. The totals must be the same object, or the
+  // view that follows them would render again, and again.
+  if (passed < 0 || (passed === 0 && !zoneChanged)) return totals;
   const counted = passed > 0 && passed <= MAX_GAP_MS && state.powerW !== null;
   const watts = counted ? (state.powerW ?? 0) : 0;
   // The ride's energy takes the whole interval; the zone only the part after its count began.
