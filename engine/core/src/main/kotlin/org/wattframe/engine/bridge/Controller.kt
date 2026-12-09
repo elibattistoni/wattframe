@@ -109,8 +109,10 @@ class Controller(
 
     /**
      * One call of the plugin, by its method name: `getState` answers the state itself,
-     * `listRides`, `readRide` and `readRideSoFar` the recorded rides ([listRides], [readRide],
-     * [readRideSoFar]), `setRideInfo` and `deleteRide` `{ done }` ([setRideInfo], [deleteRide]),
+     * `listRides`, `readRide`, `readRideSoFar` and `listInterrupted` the recorded rides
+     * ([listRides], [readRide], [readRideSoFar], [listInterrupted]), `setRideInfo`, `deleteRide`,
+     * `finishInterrupted` and `discardInterrupted` `{ done }` ([setRideInfo], [deleteRide],
+     * [finishInterrupted], [discardInterrupted]),
      * every other method `{ done, state }` or `{ result, state }`.
      *
      * @throws BadRequest for an unknown method or a request that cannot be used.
@@ -134,6 +136,9 @@ class Controller(
             "readRideSoFar" -> return Reply(readRideSoFar(), rideExists(state()))
             "setRideInfo" -> return Reply(setRideInfo(data), rideExists(state()))
             "deleteRide" -> return Reply(deleteRide(data), rideExists(state()))
+            "listInterrupted" -> return Reply(listInterrupted(), rideExists(state()))
+            "finishInterrupted" -> return Reply(finishInterrupted(data), rideExists(state()))
+            "discardInterrupted" -> return Reply(discardInterrupted(data), rideExists(state()))
             else -> throw BadRequest("unknown method: $method")
         }
         @Suppress("UNCHECKED_CAST")
@@ -143,7 +148,7 @@ class Controller(
     /**
      * `{ rides }`: the completed rides, newest first, each as [Results.rideEntry]. A completed
      * ride ended properly and was not discarded; the ride being recorded is never one. A ride
-     * that did not end properly is not listed here (what to do with it comes later), nor one
+     * that did not end properly is not listed here ([listInterrupted] lists it), nor one
      * whose header cannot be read.
      */
     fun listRides(): Map<String, Any?> {
@@ -194,6 +199,47 @@ class Controller(
     fun deleteRide(request: Map<String, Any?>): Map<String, Any?> {
         val id = Requests.rideId(request)
         return mapOf("done" to (id != rideId && store.deleteRecorded(id)))
+    }
+
+    /**
+     * `{ rides }`: the rides that did not end properly (the app was stopped during them),
+     * newest first, each as [Results.rideEntry] with `end` null. The ride being recorded is
+     * never one. The interface offers to save or discard them at the next launch; it reads
+     * one whole with [readRide].
+     */
+    fun listInterrupted(): Map<String, Any?> {
+        val rides = store.interruptedIds().asReversed().mapNotNull { id ->
+            if (id == rideId) return@mapNotNull null
+            store.entry(id)?.let(Results::rideEntry)
+        }
+        return mapOf("rides" to rides)
+    }
+
+    /**
+     * `{ done }`: "Save what was recorded". Writes the end of a ride that did not end
+     * properly, from what its files hold ([SessionStore.finishInterrupted]); it is then a
+     * completed ride. True also if it had already ended and was kept. False if there is no
+     * such ride, it is the ride being recorded, or it was discarded.
+     *
+     * @throws BadRequest if the id is not the name of a ride.
+     * @throws java.io.IOException if the end file could not be written: the ride is as it was.
+     */
+    fun finishInterrupted(request: Map<String, Any?>): Map<String, Any?> {
+        val id = Requests.rideId(request)
+        return mapOf("done" to (id != rideId && store.finishInterrupted(id)))
+    }
+
+    /**
+     * `{ done }`: "Discard ride" for a ride that did not end properly. Removes only such a
+     * ride ([SessionStore.discardInterrupted]); a completed ride is deleted with [deleteRide].
+     * True also if there was no such ride. False if it is the ride being recorded, it ended,
+     * it is not a ride that can be read, or it could not be removed.
+     *
+     * @throws BadRequest if the id is not the name of a ride.
+     */
+    fun discardInterrupted(request: Map<String, Any?>): Map<String, Any?> {
+        val id = Requests.rideId(request)
+        return mapOf("done" to (id != rideId && store.discardInterrupted(id)))
     }
 
     /**

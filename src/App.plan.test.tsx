@@ -17,6 +17,7 @@ const fake = vi.hoisted(() => ({
 vi.mock("./platform/engine", () => ({
   engine: {
     listRides: () => Promise.resolve({ rides: [] }),
+    listInterrupted: () => Promise.resolve({ rides: [] }),
     addListener: () => Promise.resolve({ remove: () => Promise.resolve() }),
   },
   engineFollower: (onState: (state: EngineState) => void) => {

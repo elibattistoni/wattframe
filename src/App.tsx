@@ -10,6 +10,7 @@ import { useWorkouts, WorkoutsProvider } from "./app/WorkoutsContext";
 import { workoutFtp } from "./domain/ftp";
 import { BuilderView } from "./features/builder/BuilderView";
 import { ProfileView } from "./features/profile/ProfileView";
+import { InterruptedRides } from "./features/ride/InterruptedRideSheet";
 import { RideView } from "./features/ride/RideView";
 import { CompletedWorkoutView } from "./features/workouts/CompletedWorkoutView";
 import { PlannedWorkoutView } from "./features/workouts/PlannedWorkoutView";
@@ -245,7 +246,7 @@ function Shell() {
           />
         ) : nav.destination === "ride" ? (
           <RideView
-            onSaved={(id) => dispatch({ type: "rideSaved", id })}
+            onSaved={(id) => dispatch({ type: "rideSaved", id, how: "ended" })}
             plan={{
               workoutId: nav.rideWorkout,
               onPick: () => dispatch({ type: "pickWorkout" }),
@@ -268,6 +269,8 @@ function Shell() {
           ) : null}
         </div>
       ) : null}
+      {/* At launch: a ride the app's stop cut short, to save or discard (board 22). */}
+      <InterruptedRides onSaved={(id) => dispatch({ type: "rideSaved", id, how: "interrupted" })} />
       {/* A workout's or a ride's view fills the screen; its own footer holds its button. */}
       {open || openRide !== null || rideOn ? null : (
         <BottomBar current={nav.destination} onGo={go} />

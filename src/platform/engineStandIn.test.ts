@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { EngineState, RideEnded, StartRequest } from "./engine";
-import { recordedRide } from "../test/recordedRide";
+import { interruptedRide, recordedRide } from "../test/recordedRide";
 import { EngineStandIn, STORE_KEY } from "./engineStandIn";
 
 const plan: StartRequest = {
@@ -585,5 +585,143 @@ test("a plan step whose end is not whole watts in range is refused", async () =>
       steps: [{ start: 0, duration: 600, watts: 92, toWatts, block: 0 }],
     } as unknown as StartRequest;
     await expect(standIn.startRide(request)).rejects.toThrow();
+  }
+});
+
+test("interrupted rides are listed newest first, saved from what was recorded, or discarded", async () => {
+  const older = interruptedRide([{ seconds: 4, watts: 150 }], {
+    startedWallMs: Date.UTC(2026, 11, 3, 8),
+    name: "Older",
+  });
+  const completed = recordedRide([{ seconds: 3, watts: 150 }], {
+    startedWallMs: Date.UTC(2026, 11, 4, 8),
+  });
+  const newer = interruptedRide(
+    [
+      { seconds: 5, watts: 150 },
+      { seconds: 2, watts: 0, state: "paused" },
+    ],
+    { startedWallMs: Date.UTC(2026, 11, 5, 8), mode: "plan" },
+  );
+  const damaged = { id: "20261206-080000", end: null, rows: {} };
+  localStorage.setItem(STORE_KEY, JSON.stringify([older, completed, newer, damaged]));
+
+  const { rides } = await standIn.listInterrupted();
+  expect(rides).toEqual([
+    {
+      id: newer.id,
+      mode: "plan",
+      startedWallMs: newer.startedWallMs,
+      source: "simulated",
+      ftp: 250,
+      end: null,
+    },
+    expect.objectContaining({ id: older.id, end: null }),
+  ]);
+  expect((await standIn.listRides()).rides.map((ride) => ride.id)).toEqual([completed.id]);
+
+  expect(await standIn.finishInterrupted({ id: newer.id })).toEqual({ done: true });
+  const saved = (await standIn.readRide({ id: newer.id })).ride;
+  expect(saved?.end).toEqual({
+    reason: "interrupted",
+    endedWallMs: newer.startedWallMs + 7000,
+    // The first row comes one second after the start: 7 rows are 7 seconds.
+    sessionMs: 7000,
+    workoutMs: 5000,
+    rows: 7,
+    missedSeconds: 0,
+    writeErrors: 0,
+  });
+  expect(saved?.rows).toEqual(newer.rows);
+  expect((await standIn.listRides()).rides.map((ride) => ride.id)).toEqual([
+    newer.id,
+    completed.id,
+  ]);
+  expect((await standIn.listInterrupted()).rides.map((ride) => ride.id)).toEqual([older.id]);
+  // Saved already: Save again is not a failure, and changes nothing.
+  expect(await standIn.finishInterrupted({ id: newer.id })).toEqual({ done: true });
+  // A saved ride is not discarded this way.
+  expect(await standIn.discardInterrupted({ id: newer.id })).toEqual({ done: false });
+
+  expect(await standIn.discardInterrupted({ id: older.id })).toEqual({ done: true });
+  expect((await standIn.listInterrupted()).rides).toEqual([]);
+  expect(await standIn.discardInterrupted({ id: older.id })).toEqual({ done: true });
+  expect(await standIn.finishInterrupted({ id: older.id })).toEqual({ done: false });
+  // A record that cannot be read is left alone.
+  expect(await standIn.discardInterrupted({ id: damaged.id })).toEqual({ done: false });
+  expect(JSON.parse(localStorage.getItem(STORE_KEY) ?? "[]")).toContainEqual(damaged);
+});
+
+test("an interrupted ride's session is never shorter than its workout", async () => {
+  const onTime = interruptedRide([{ seconds: 3, watts: 150 }], {
+    startedWallMs: Date.UTC(2026, 11, 3, 8),
+  });
+  const late = interruptedRide([{ seconds: 3, watts: 150 }], {
+    startedWallMs: Date.UTC(2026, 11, 4, 8),
+  });
+  // The last tick came 250 ms late.
+  late.rows.workoutMs[2] = 3250;
+  localStorage.setItem(STORE_KEY, JSON.stringify([onTime, late]));
+
+  expect(await standIn.finishInterrupted({ id: onTime.id })).toEqual({ done: true });
+  expect(await standIn.finishInterrupted({ id: late.id })).toEqual({ done: true });
+  const ends = await Promise.all(
+    [onTime, late].map(async ({ id }) => (await standIn.readRide({ id })).ride?.end),
+  );
+  expect(ends.map((end) => [end?.sessionMs, end?.workoutMs])).toEqual([
+    [3000, 3000],
+    [3250, 3250],
+  ]);
+});
+
+test("an interrupted record with a time that is not a number is never offered, saved or discarded", async () => {
+  const badRow = interruptedRide([{ seconds: 3, watts: 150 }], {
+    startedWallMs: Date.UTC(2026, 11, 3, 8),
+  });
+  (badRow.rows.workoutMs as unknown[])[2] = "damaged";
+  const badEvent = {
+    ...interruptedRide([{ seconds: 3, watts: 150 }], { startedWallMs: Date.UTC(2026, 11, 4, 8) }),
+    events: [{ wallMs: 1, sessionMs: "x", workoutMs: 0, type: "session_start", detail: "" }],
+  };
+  const notAnEvent = {
+    ...interruptedRide([{ seconds: 3, watts: 150 }], { startedWallMs: Date.UTC(2026, 11, 5, 8) }),
+    events: [null],
+  };
+  const nullRow = interruptedRide([{ seconds: 3, watts: 150 }], {
+    startedWallMs: Date.UTC(2026, 11, 6, 8),
+  });
+  (nullRow.rows.workoutMs as unknown[])[2] = null;
+  const timelessEvent = {
+    ...interruptedRide([{ seconds: 3, watts: 150 }], { startedWallMs: Date.UTC(2026, 11, 7, 8) }),
+    events: [{ type: "session_start", detail: "" }],
+  };
+  const records = [badRow, badEvent, notAnEvent, nullRow, timelessEvent];
+  localStorage.setItem(STORE_KEY, JSON.stringify(records));
+  const before = localStorage.getItem(STORE_KEY);
+
+  expect((await standIn.listInterrupted()).rides).toEqual([]);
+  for (const { id } of records) {
+    expect(await standIn.finishInterrupted({ id })).toEqual({ done: false });
+    expect(await standIn.discardInterrupted({ id })).toEqual({ done: false });
+  }
+  expect(localStorage.getItem(STORE_KEY)).toBe(before);
+});
+
+test("the ride being recorded is never offered, saved or discarded as interrupted", async () => {
+  const { state } = await standIn.startRide({ mode: "free", target: { watts: 150 } });
+  const id = state.rideId ?? "";
+  await vi.advanceTimersByTimeAsync(3000);
+  expect((await standIn.listInterrupted()).rides).toEqual([]);
+  expect(await standIn.finishInterrupted({ id })).toEqual({ done: false });
+  expect(await standIn.discardInterrupted({ id })).toEqual({ done: false });
+  expect((await standIn.getState()).state).toBe("running");
+});
+
+test("interrupted rides take only the requests the phone takes", async () => {
+  for (const call of ["finishInterrupted", "discardInterrupted"] as const) {
+    for (const id of ["../x", "", "20261208-20451"]) {
+      await expect(standIn[call]({ id })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    }
+    await expect(standIn[call](null as never)).rejects.toMatchObject({ code: "BAD_REQUEST" });
   }
 });

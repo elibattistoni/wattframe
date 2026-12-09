@@ -18,7 +18,11 @@ export type RideState = "none" | "running" | "paused" | "hold";
 export type HoldReason = "trainer_disconnected" | "trainer_silent" | "interrupted";
 export type RideMode = "plan" | "free";
 export type LinkState = "idle" | "ready" | "reconnecting";
-export type EndReason = "complete" | "user_end" | "discarded";
+/**
+ * `interrupted`: the app was stopped during the ride and the rider saved what was recorded
+ * (`finishInterrupted`). Only a recorded ride's end has it: `rideEnded` never does.
+ */
+export type EndReason = "complete" | "user_end" | "discarded" | "interrupted";
 /** `not_in_front`: the app left the front before the start arrived; nothing was started. */
 export type StartResult =
   "started" | "already_riding" | "invalid_setup" | "trainer_not_ready" | "not_in_front";
@@ -130,6 +134,14 @@ export interface RideEntry {
   end: RecordedEnd;
 }
 
+/**
+ * A ride that did not end properly (the app was stopped during it), as `listInterrupted`
+ * gives it: read from its header only.
+ */
+export interface InterruptedEntry extends Omit<RideEntry, "end"> {
+  end: null;
+}
+
 /** A step of a recorded ride, and where it began on the workout clock. */
 export interface RecordedStep {
   index: number;
@@ -229,6 +241,25 @@ export interface WattFrameEnginePlugin {
    * then still whole).
    */
   deleteRide(request: { id: string }): Promise<{ done: boolean }>;
+  /**
+   * The rides that did not end properly (the app was stopped during them), newest first.
+   * The ride being recorded is never one. Read one whole with `readRide`.
+   */
+  listInterrupted(): Promise<{ rides: InterruptedEntry[] }>;
+  /**
+   * "Save what was recorded": writes the end of a ride that did not end properly, from what
+   * was recorded (reason `interrupted`); nothing recorded changes. It is then a completed
+   * ride. `done` is true also if it had already ended and was kept, false if there is no such
+   * ride, it is the ride being recorded, or it was discarded. Rejects (`ENGINE_ERROR`) if the
+   * end could not be written: the ride is then as it was.
+   */
+  finishInterrupted(request: { id: string }): Promise<{ done: boolean }>;
+  /**
+   * "Discard ride" for a ride that did not end properly: removes it. `done` is true also if
+   * there was no such ride, false if it is the ride being recorded, it ended (a completed
+   * ride is removed with `deleteRide`), or it could not be removed.
+   */
+  discardInterrupted(request: { id: string }): Promise<{ done: boolean }>;
   addListener(
     event: "update",
     listener: (state: EngineState) => void,

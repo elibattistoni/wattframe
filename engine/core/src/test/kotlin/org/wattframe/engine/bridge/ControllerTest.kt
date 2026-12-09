@@ -685,4 +685,80 @@ class ControllerTest {
         assertFailsWith<BadRequest> { controller.handle("deleteRide", emptyMap()) }
         assertTrue(File(folder, "outside").isDirectory)
     }
+
+    // ------------------------------------------------------ interrupted rides (slice 10)
+
+    /** A ride of [request] that the app's stop cut short after [seconds]: no end file. */
+    private fun interruptedRide(request: Map<String, Any?>, seconds: Int): String {
+        val id = rideAndEnd(request, seconds)
+        assertTrue(File(File(root, id), "end.csv").delete())
+        return id
+    }
+
+    @Test
+    fun `interrupted rides are listed newest first, then saved or discarded`() {
+        assertEquals(emptyList(), ridesOf(controller.listInterrupted()))
+        val older = interruptedRide(plan, 4)
+        val completed = rideAndEnd(free, 3)
+        val newer = interruptedRide(free, 6)
+
+        val reply = controller.handle("listInterrupted", emptyMap())
+        assertFalse(reply.rideExists)
+        val rides = ridesOf(reply.body)
+        assertEquals(listOf(newer, older), rides.map { it["id"] })
+        assertNull(rides[0]["end"])
+        assertEquals("free", rides[0]["mode"])
+        assertEquals(240, rides[0]["ftp"])
+        assertEquals("plan", rides[1]["mode"])
+        assertEquals(listOf(completed), ridesOf(controller.listRides()).map { it["id"] })
+
+        // Save what was recorded: it is a completed ride now.
+        assertEquals(mapOf("done" to true), controller.handle("finishInterrupted", mapOf("id" to older)).body)
+        assertEquals(listOf(newer), ridesOf(controller.listInterrupted()).map { it["id"] })
+        val listed = ridesOf(controller.listRides())
+        assertEquals(listOf(completed, older), listed.map { it["id"] })
+        assertEquals("interrupted", endOf(listed[1])["reason"])
+        assertEquals(4_000L, endOf(listed[1])["workoutMs"])
+        val ride = assertNotNull(rideOf(controller.readRide(mapOf("id" to older))))
+        assertEquals("interrupted", endOf(ride)["reason"])
+        assertEquals("{\"name\":\"Short\"}", ride["info"])
+
+        // Discard ride: it is gone.
+        assertEquals(mapOf("done" to true), controller.handle("discardInterrupted", mapOf("id" to newer)).body)
+        assertEquals(emptyList(), ridesOf(controller.listInterrupted()))
+        assertFalse(File(root, newer).exists())
+        assertEquals(mapOf("done" to true), controller.discardInterrupted(mapOf("id" to newer)))
+        // A saved ride is not discarded this way: it is deleted from the Completed view.
+        assertEquals(mapOf("done" to false), controller.discardInterrupted(mapOf("id" to older)))
+        assertTrue(File(root, older).isDirectory)
+    }
+
+    @Test
+    fun `the ride being recorded is never offered as interrupted`() {
+        controller.start(free)
+        val open = controller.state()["rideId"] as String
+        time.advance(3_000)
+        assertEquals(emptyList(), ridesOf(controller.listInterrupted()))
+        val finish = controller.handle("finishInterrupted", mapOf("id" to open))
+        assertEquals(mapOf("done" to false), finish.body)
+        assertTrue(finish.rideExists)
+        assertEquals(mapOf("done" to false), controller.discardInterrupted(mapOf("id" to open)))
+        assertTrue(File(root, open).isDirectory)
+        assertFalse(File(File(root, open), "end.csv").exists())
+        assertEquals("running", controller.state()["state"])
+        controller.end()
+        assertEquals("user_end", endOf(ridesOf(controller.listRides()).single())["reason"])
+    }
+
+    @Test
+    fun `interrupted rides are saved and discarded only by an id the engine makes`() {
+        File(folder, "outside").mkdirs()
+        for (method in listOf("finishInterrupted", "discardInterrupted")) {
+            for (id in listOf("../outside", "..", "", "sessions", "20261208-204512/..")) {
+                assertFailsWith<BadRequest>("$method $id") { controller.handle(method, mapOf("id" to id)) }
+            }
+            assertFailsWith<BadRequest>(method) { controller.handle(method, emptyMap()) }
+        }
+        assertTrue(File(folder, "outside").isDirectory)
+    }
 }

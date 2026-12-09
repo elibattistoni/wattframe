@@ -806,4 +806,318 @@ class RecordingTest {
         assertFalse(store.writeInfo(ride.id, "{\"name\":\"New\"}"))
         assertEquals("{}", File(File(moved, ride.id), Format.INFO_FILE).readText())
     }
+
+    // ------------------------------------------------------ interrupted rides (slice 10)
+
+    /** The store of the next launch: the process that recorded the ride is gone. */
+    private fun nextLaunch() = SessionStore(root)
+
+    private fun bytesOf(ride: Ride) =
+        listOf(Format.HEADER_FILE, Format.STEPS_FILE, Format.ROWS_FILE, Format.EVENTS_FILE)
+            .associateWith { file(ride, it).readBytes().toList() }
+
+    @Test
+    fun `an interrupted ride is finished from what its files hold, and nothing else is written`() {
+        val ride = start(RideMode.PLAN, listOf(steady(600, 100)), "{\"name\":\"Long\"}")
+        ride.bench.time.advance(10_000)
+        ride.bench.engine.pause()
+        ride.bench.time.advance(5_000)
+        ride.bench.engine.resume()
+        ride.bench.time.advance(7_000)
+        // The app is stopped here: nothing is closed.
+        val before = bytesOf(ride)
+
+        val store = nextLaunch()
+        assertEquals(listOf(ride.id), store.interruptedIds())
+        assertTrue(store.finishInterrupted(ride.id))
+        assertEquals(before, bytesOf(ride))
+        assertEquals(emptyList(), store.interruptedIds())
+
+        val read = assertNotNull(store.read(ride.id))
+        val end = assertNotNull(read.end)
+        val lastRow = ride.memory.rows.last()
+        assertEquals(EndReason.INTERRUPTED, end.reason)
+        assertEquals(RideMode.PLAN, end.mode)
+        assertEquals(maxOf(lastRow.wallMs, ride.memory.events.last().wallMs), end.endedWallMs)
+        assertEquals(lastRow.slot * 1000, end.sessionMs)
+        assertEquals(lastRow.workoutMs, end.workoutMs)
+        assertEquals(17_000L, end.workoutMs)
+        assertEquals(ride.memory.rows.size.toLong(), end.rows)
+        assertEquals(0L, end.missedSeconds)
+        assertEquals(0, end.logErrors)
+        assertEquals(emptyList(), read.unreadableFiles)
+        assertEquals(0, read.droppedLines)
+        assertEquals(ride.memory.rows, read.rows)
+        assertEquals("{\"name\":\"Long\"}", read.info)
+
+        // A second Save changes nothing and is not a failure.
+        val endBytes = file(ride, Format.END_FILE).readBytes()
+        assertTrue(store.finishInterrupted(ride.id))
+        assertTrue(endBytes.contentEquals(file(ride, Format.END_FILE).readBytes()))
+    }
+
+    @Test
+    fun `a ride cut in the middle of a row is finished up to its last whole row`() {
+        val ride = start(RideMode.FREE, listOf(steady(0, 120, "Z2")))
+        ride.bench.time.advance(8_000)
+        val rows = file(ride, Format.ROWS_FILE)
+        val whole = rows.readText()
+        // A power cut in the middle of the last line.
+        rows.writeText(whole.dropLast(whole.length - whole.dropLast(1).lastIndexOf('\n') - 1) +
+            whole.dropLast(1).substringAfterLast('\n').take(7))
+        val kept = whole.dropLast(1).substringBeforeLast('\n') + "\n"
+        assertTrue(rows.readText().startsWith(kept))
+
+        val store = nextLaunch()
+        assertTrue(store.finishInterrupted(ride.id))
+        val read = assertNotNull(store.read(ride.id))
+        val end = assertNotNull(read.end)
+        assertEquals(ride.memory.rows.dropLast(1), read.rows)
+        assertEquals(read.rows.size.toLong(), end.rows)
+        assertEquals(read.rows.last().workoutMs, end.workoutMs)
+        assertEquals(1, read.droppedLines)
+        // The rows the end counts are all in the file: nothing is reported lost.
+        assertEquals(emptyList(), read.unreadableFiles)
+    }
+
+    @Test
+    fun `seconds without a row in an interrupted ride are counted as missed`() {
+        val ride = start(RideMode.FREE, listOf(steady(0, 120, "Z2")))
+        ride.bench.time.advance(6_000)
+        val rows = file(ride, Format.ROWS_FILE)
+        val lines = rows.readLines().filter { it.isNotEmpty() }
+        // Two seconds were never written (the rows of slots 2 and 3).
+        rows.writeText((lines.take(3) + lines.drop(5)).joinToString("\n", postfix = "\n"))
+
+        val store = nextLaunch()
+        assertTrue(store.finishInterrupted(ride.id))
+        val end = assertNotNull(assertNotNull(store.read(ride.id)).end)
+        assertEquals(5L, end.rows)
+        assertEquals(2L, end.missedSeconds)
+    }
+
+    @Test
+    fun `an interrupted ride with no row yet ends at its start`() {
+        val log = store.create(RideMode.PLAN, 1_796_760_000_000, "simulated", 200, null)
+        val store = nextLaunch()
+        assertEquals(listOf(log.id), store.interruptedIds())
+        assertTrue(store.finishInterrupted(log.id))
+        val end = assertNotNull(assertNotNull(store.read(log.id)).end)
+        assertEquals(1_796_760_000_000, end.endedWallMs)
+        assertEquals(0L, end.rows)
+        assertEquals(0L, end.missedSeconds)
+        assertEquals(0L, end.workoutMs)
+    }
+
+    @Test
+    fun `the ride being recorded is not interrupted, and is neither finished nor discarded`() {
+        val ride = start(RideMode.FREE, listOf(steady(0, 120, "Z2")))
+        ride.bench.time.advance(3_000)
+        assertEquals(emptyList(), store.interruptedIds())
+        assertFalse(store.finishInterrupted(ride.id))
+        assertFalse(store.discardInterrupted(ride.id))
+        assertFalse(file(ride, Format.END_FILE).exists())
+        assertTrue(File(root, ride.id).isDirectory)
+        // The ride goes on and ends as usual.
+        ride.bench.engine.end()
+        assertEquals(EndReason.USER_END, assertNotNull(store.read(ride.id)).end?.reason)
+    }
+
+    @Test
+    fun `a ride that ended is neither finished again nor discarded as interrupted`() {
+        val ride = start(RideMode.PLAN, listOf(steady(3, 100)))
+        ride.bench.time.advance(3_000)
+        val end = file(ride, Format.END_FILE)
+        val text = end.readText()
+
+        assertEquals(emptyList(), store.interruptedIds())
+        // Saved already: Save says so, and writes nothing.
+        assertTrue(store.finishInterrupted(ride.id))
+        assertEquals(text, end.readText())
+        assertFalse(store.discardInterrupted(ride.id))
+        assertTrue(File(root, ride.id).isDirectory)
+
+        // A discard whose removal failed: it is not saved.
+        end.writeText(text.replace("reason,complete", "reason,discarded"))
+        assertFalse(store.finishInterrupted(ride.id))
+        assertFalse(store.discardInterrupted(ride.id))
+        assertTrue(end.readText().contains("reason,discarded"))
+    }
+
+    @Test
+    fun `an interrupted ride is discarded, and nothing else is`() {
+        val ride = start(RideMode.FREE, listOf(steady(0, 120, "Z2")))
+        ride.bench.time.advance(3_000)
+        File(folder, "outside").mkdirs()
+        val noHeader = File(root, "20200101-000000").also { it.mkdirs() }
+
+        val store = nextLaunch()
+        for (id in listOf("../outside", "..", "", "abc")) {
+            assertFalse(store.discardInterrupted(id), id)
+            assertFalse(store.finishInterrupted(id), id)
+        }
+        assertFalse(store.discardInterrupted(noHeader.name))
+        assertFalse(store.finishInterrupted(noHeader.name))
+        assertTrue(noHeader.isDirectory)
+        assertTrue(File(folder, "outside").isDirectory)
+
+        assertTrue(store.discardInterrupted(ride.id))
+        assertFalse(File(root, ride.id).exists())
+        assertEquals(emptyList(), store.ids())
+        // Again: it is gone either way. Saving it is not possible any more.
+        assertTrue(store.discardInterrupted(ride.id))
+        assertFalse(store.finishInterrupted(ride.id))
+    }
+
+    @Test
+    fun `a late tick never makes the session shorter than the workout`() {
+        val ride = start(RideMode.FREE, listOf(steady(0, 120, "Z2")))
+        ride.bench.time.advance(3_000)
+        val rows = file(ride, Format.ROWS_FILE)
+        val last = ride.memory.rows.last()
+        // The last tick came 250 ms late: its slot is a whole second, its workout time is not.
+        val late = last.copy(workoutMs = last.slot * 1000 + 250)
+        rows.writeText(ride.memory.rows.dropLast(1).plus(late).joinToString("") { Format.rowLine(it) + "\n" })
+        file(ride, Format.EVENTS_FILE).writeText(
+            ride.memory.events.filter { it.sessionMs < last.slot * 1000 }.joinToString("") { Format.eventLine(it) + "\n" },
+        )
+
+        val store = nextLaunch()
+        assertTrue(store.finishInterrupted(ride.id))
+        val end = assertNotNull(assertNotNull(store.read(ride.id)).end)
+        assertEquals(late.workoutMs, end.workoutMs)
+        assertEquals(late.workoutMs, end.sessionMs)
+        assertEquals(0L, end.missedSeconds)
+    }
+
+    @Test
+    fun `seconds missed after the last row are counted, from the gap event before it`() {
+        val ride = start(RideMode.FREE, listOf(steady(0, 120, "Z2")))
+        ride.bench.time.advance(1_000)
+        val first = ride.memory.rows.first()
+        // Stopped after the engine wrote tick_gap and before the row that follows it.
+        file(ride, Format.ROWS_FILE).writeText(Format.rowLine(first) + "\n")
+        val gap = RideEvent(first.wallMs + 6_000, 6_000, 6_000, Events.TICK_GAP, "missed=5 first_missing_slot=1")
+        file(ride, Format.EVENTS_FILE).appendText(Format.eventLine(gap) + "\n")
+
+        val store = nextLaunch()
+        assertTrue(store.finishInterrupted(ride.id))
+        val end = assertNotNull(assertNotNull(store.read(ride.id)).end)
+        assertEquals(1L, end.rows)
+        assertEquals(6_000L, end.sessionMs)
+        assertEquals(5L, end.missedSeconds)
+        assertEquals(gap.wallMs, end.endedWallMs)
+    }
+
+    @Test
+    fun `an end file that is there but cannot be read is never replaced or removed`() {
+        val ride = start(RideMode.PLAN, listOf(steady(3, 100)))
+        ride.bench.time.advance(3_000)
+        val end = file(ride, Format.END_FILE)
+        val whole = end.readText()
+        val damaged = listOf(
+            "cut off" to { end.writeText("version,1\nreason,comp") },
+            "a newer version" to { end.writeText(whole.replace("version,1", "version,2")) },
+            "an unknown reason" to { end.writeText(whole.replace("reason,complete", "reason,someday")) },
+            "not a plain file" to { end.delete(); end.mkdir(); File(end, "x").writeText("x") },
+        )
+        for ((what, damage) in damaged) {
+            damage()
+            val before = bytesOf(ride)
+            val store = nextLaunch()
+            assertNull(assertNotNull(store.entry(ride.id)).end, what)
+            assertEquals(emptyList(), store.interruptedIds(), what)
+            assertFalse(store.finishInterrupted(ride.id), what)
+            assertFalse(store.discardInterrupted(ride.id), what)
+            assertTrue(Files.exists(end.toPath()), what)
+            assertEquals(before, bytesOf(ride), what)
+            end.deleteRecursively()
+            end.writeText(whole)
+        }
+
+        // A whole end file that cannot be opened (not when the tests run as root).
+        assertTrue(end.setReadable(false))
+        try {
+            if (!end.canRead()) {
+                val store = nextLaunch()
+                assertEquals(emptyList(), store.interruptedIds())
+                assertFalse(store.finishInterrupted(ride.id))
+                assertFalse(store.discardInterrupted(ride.id))
+                assertTrue(File(root, ride.id).isDirectory)
+            }
+        } finally {
+            end.setReadable(true)
+        }
+        assertEquals(whole, end.readText())
+    }
+
+    @Test
+    fun `a recorded file that cannot be read now is not saved around, and Save can be tried again`() {
+        val ride = start(RideMode.FREE, listOf(steady(0, 120, "Z2")))
+        ride.bench.time.advance(3_000)
+        val rows = file(ride, Format.ROWS_FILE)
+        val store = nextLaunch()
+
+        // Not when the tests run as root: root reads it all the same.
+        assertTrue(rows.setReadable(false))
+        try {
+            if (!rows.canRead()) {
+                assertFailsWith<IOException> { store.finishInterrupted(ride.id) }
+                assertFalse(file(ride, Format.END_FILE).exists())
+            }
+        } finally {
+            rows.setReadable(true)
+        }
+        assertEquals(listOf(ride.id), store.interruptedIds())
+        assertTrue(store.finishInterrupted(ride.id))
+        assertEquals(ride.memory.rows.size.toLong(), assertNotNull(store.read(ride.id)).end?.rows)
+    }
+
+    @Test
+    fun `a recorded file that is missing is saved around`() {
+        val ride = start(RideMode.FREE, listOf(steady(0, 120, "Z2")))
+        ride.bench.time.advance(3_000)
+        assertTrue(file(ride, Format.ROWS_FILE).delete())
+
+        val store = nextLaunch()
+        assertTrue(store.finishInterrupted(ride.id))
+        val read = assertNotNull(store.read(ride.id))
+        assertEquals(0L, read.end?.rows)
+        assertEquals(listOf(Format.ROWS_FILE), read.unreadableFiles)
+    }
+
+    @Test
+    fun `a ride whose folder cannot be checked is not discarded, nor reported gone`() {
+        val ride = start(RideMode.FREE, listOf(steady(0, 120, "Z2")))
+        ride.bench.time.advance(3_000)
+        val store = nextLaunch()
+
+        // The sessions folder cannot be searched (not when the tests run as root).
+        assertTrue(root.setExecutable(false))
+        try {
+            if (!File(root, ride.id).exists()) {
+                assertFalse(store.discardInterrupted(ride.id))
+            }
+        } finally {
+            root.setExecutable(true)
+        }
+        assertTrue(File(root, ride.id).isDirectory)
+        assertEquals(listOf(ride.id), store.interruptedIds())
+    }
+
+    @Test
+    fun `an end file that cannot be written leaves the interrupted ride as it was`() {
+        val ride = start(RideMode.FREE, listOf(steady(0, 120, "Z2")))
+        ride.bench.time.advance(3_000)
+        // Something in the way of the end file's temporary file: it cannot be written.
+        val tmp = File(File(root, ride.id), Format.END_FILE + ".tmp")
+        assertTrue(tmp.mkdir())
+        File(tmp, "x").writeText("x")
+
+        val store = nextLaunch()
+        assertEquals(listOf(ride.id), store.interruptedIds())
+        assertFailsWith<IOException> { store.finishInterrupted(ride.id) }
+        assertEquals(listOf(ride.id), store.interruptedIds())
+        assertEquals(ride.memory.rows, assertNotNull(store.read(ride.id)).rows)
+    }
 }

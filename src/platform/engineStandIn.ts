@@ -10,6 +10,7 @@ import type {
   RecordedStep,
   RideEnded,
   RideEntry,
+  InterruptedEntry,
   RideMode,
   RideState,
   StartAnswer,
@@ -36,6 +37,11 @@ import type {
  * and were not discarded in the browser's local storage (`STORE_KEY`), so they are still
  * there after a reload, as on the phone. The browser tests put recorded rides there before
  * the page loads. That storage is the stand-in's own disk: the app never reads it.
+ *
+ * A ride is kept only once it ends, so a reload during a ride loses it rather than leaving
+ * it interrupted. The browser tests put an interrupted ride (one with `end: null`) in the
+ * storage instead; `listInterrupted`, `finishInterrupted` and `discardInterrupted` then
+ * treat it as the engine treats a folder without an end file.
  */
 
 const TICK_MS = 1000;
@@ -118,7 +124,7 @@ const ROW_COLUMNS = [
   "heartRateBpm",
 ] as const satisfies readonly (keyof RecordedRows)[];
 
-const END_REASONS: readonly unknown[] = ["complete", "user_end", "discarded"];
+const END_REASONS: readonly unknown[] = ["complete", "user_end", "discarded", "interrupted"];
 const isNumber = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value);
 
@@ -178,6 +184,47 @@ function loadRides(): RecordedRide[] {
 /** The number after the dash of a ride that started in the same second as another: 1 without. */
 function sameSecondNumber(id: string): number {
   return id.length > 15 ? Number(id.slice(16)) : 1;
+}
+
+/**
+ * How an interrupted ride ended, from what was recorded, as `SessionStore.interruptedEnd`
+ * works it out: at its last row or event (or its start), the session never shorter than the
+ * workout. The stand-in records one row every second, the first one second after the start,
+ * so none is missed. Null if a value it needs is not a number (a damaged record): nothing can
+ * be worked out, and the record is left as it is.
+ */
+function interruptedEnd(ride: RecordedRide): NonNullable<RecordedRide["end"]> | null {
+  const count = ride.rows.wallMs.length;
+  const lastEvent: unknown = ride.events.at(-1);
+  if (lastEvent !== undefined && (typeof lastEvent !== "object" || lastEvent === null)) return null;
+  const event = lastEvent as
+    Partial<Record<"wallMs" | "sessionMs" | "workoutMs", unknown>> | undefined;
+  // 0 only where there is no row, or no event: a row or event there must have its times.
+  const hasRow = count > 0;
+  const lastRowWall: unknown = hasRow ? ride.rows.wallMs.at(-1) : 0;
+  const lastRowWorkout: unknown = hasRow ? ride.rows.workoutMs.at(-1) : 0;
+  const eventWall = event ? event.wallMs : 0;
+  const eventSession = event ? event.sessionMs : 0;
+  const eventWorkout = event ? event.workoutMs : 0;
+  if (
+    !isNumber(lastRowWall) ||
+    !isNumber(lastRowWorkout) ||
+    !isNumber(eventWall) ||
+    !isNumber(eventSession) ||
+    !isNumber(eventWorkout)
+  ) {
+    return null;
+  }
+  const workoutMs = Math.max(lastRowWorkout, eventWorkout);
+  return {
+    reason: "interrupted",
+    endedWallMs: Math.max(ride.startedWallMs, lastRowWall, eventWall),
+    sessionMs: Math.max(count * TICK_MS, eventSession, workoutMs),
+    workoutMs,
+    rows: count,
+    missedSeconds: 0,
+    writeErrors: 0,
+  };
 }
 
 /** False if the records could not be kept: the storage is full, or not allowed. */
@@ -494,6 +541,70 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
       );
       // Nothing there by that id: gone already. Storage that cannot be written: still whole.
       return Promise.resolve({ done: left.length === stored.length || saveStored(left) });
+    } catch (e) {
+      return Promise.reject(e);
+    }
+  }
+
+  listInterrupted(): Promise<{ rides: InterruptedEntry[] }> {
+    const open = this.current()?.id;
+    const rides = this.recorded()
+      // A record whose end cannot be worked out is never offered: Save could not keep it.
+      .filter((ride) => ride.end === null && ride.id !== open && interruptedEnd(ride) !== null)
+      .sort(
+        (a, b) =>
+          b.startedWallMs - a.startedWallMs || sameSecondNumber(b.id) - sameSecondNumber(a.id),
+      )
+      .map(({ id, mode, startedWallMs, source, ftp }) => ({
+        id,
+        mode,
+        startedWallMs,
+        source,
+        ftp,
+        end: null,
+      }));
+    return Promise.resolve({ rides });
+  }
+
+  finishInterrupted(request: { id: string }): Promise<{ done: boolean }> {
+    try {
+      const id = rideIdOf(asObject(request, "request"));
+      if (this.current()?.id === id) return Promise.resolve({ done: false });
+      const kept = this.unsaved.find((ride) => ride.id === id);
+      if (kept) return Promise.resolve({ done: kept.end?.reason !== "discarded" });
+      const stored = loadStored();
+      const index = stored.findIndex((item) => isRecordedRide(item) && item.id === id);
+      if (index < 0) return Promise.resolve({ done: false });
+      const ride = stored[index] as RecordedRide;
+      if (ride.end !== null) return Promise.resolve({ done: ride.end.reason !== "discarded" });
+      const end = interruptedEnd(ride);
+      if (end === null) return Promise.resolve({ done: false });
+      stored[index] = { ...ride, end };
+      if (!saveStored(stored)) throw new EngineError("the ride's end could not be written");
+      return Promise.resolve({ done: true });
+    } catch (e) {
+      return Promise.reject(e);
+    }
+  }
+
+  discardInterrupted(request: { id: string }): Promise<{ done: boolean }> {
+    try {
+      const id = rideIdOf(asObject(request, "request"));
+      if (this.current()?.id === id) return Promise.resolve({ done: false });
+      // A ride kept only in memory has ended: it is never an interrupted one.
+      if (this.unsaved.some((ride) => ride.id === id)) return Promise.resolve({ done: false });
+      const stored = loadStored();
+      const hasId = (item: unknown) =>
+        typeof item === "object" && item !== null && (item as { id?: unknown }).id === id;
+      const record = stored.find(hasId);
+      // Nothing there by that id: gone already.
+      if (record === undefined) return Promise.resolve({ done: true });
+      // A record that cannot be read, a ride that ended, or one whose end cannot be worked
+      // out (never offered) is left alone.
+      if (!isRecordedRide(record) || record.end !== null || interruptedEnd(record) === null) {
+        return Promise.resolve({ done: false });
+      }
+      return Promise.resolve({ done: saveStored(stored.filter((item) => !hasId(item))) });
     } catch (e) {
       return Promise.reject(e);
     }

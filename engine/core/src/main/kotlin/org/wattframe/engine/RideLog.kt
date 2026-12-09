@@ -32,6 +32,13 @@ enum class EndReason {
 
     /** The rider chose "Discard ride". */
     DISCARDED,
+
+    /**
+     * The app was stopped during the ride, and at the next launch the rider chose "Save what
+     * was recorded". The engine never ends a ride this way: only
+     * `SessionStore.finishInterrupted` writes it, from what the ride's files hold.
+     */
+    INTERRUPTED,
 }
 
 /**

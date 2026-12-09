@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { LAST_RESORT_FTP, useCompletedRides } from "../../app/CompletedRidesContext";
 import { useProfile } from "../../app/ProfileContext";
+import type { SavedHow } from "../../app/navigation";
 import { formatRideDay, formatTimeOfDay } from "../../domain/dates";
 import { infoWithName, rideDetail, type RideDetail, type Segment } from "../../domain/rideDetail";
 import { rideName } from "../../domain/rideSummary";
@@ -21,8 +22,11 @@ import styles from "./CompletedWorkoutView.module.css";
 interface CompletedWorkoutViewProps {
   /** The ride's id, as the engine lists it. */
   id: string;
-  /** The ride was just saved by "End and save": the view says so. */
-  justSaved: boolean;
+  /**
+   * The ride was just saved, by "End and save" or by "Save what was recorded" after an
+   * interruption: the view says so. Null when it was opened from the list.
+   */
+  justSaved: SavedHow | null;
   /** The ride is not there any more (deleted elsewhere): the view has nothing to show. */
   onGone: () => void;
   /** After Delete ride: the Completed list shows. */
@@ -231,7 +235,16 @@ export function CompletedWorkoutView({
         ) : null}
       </div>
 
-      <Message text={justSaved ? "Workout complete" : null} detail="saved in Completed" />
+      <Message
+        text={
+          justSaved === "ended"
+            ? "Workout complete"
+            : justSaved === "interrupted"
+              ? "Ride saved"
+              : null
+        }
+        detail={justSaved === "interrupted" ? "in Completed" : "saved in Completed"}
+      />
 
       {open === "actions" ? (
         <RideActionsSheet

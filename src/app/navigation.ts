@@ -28,8 +28,11 @@ export interface NavState {
   openRide: string | null;
   /** The row of the Completed list that gets the focus when the list shows again. */
   focusRide: string | null;
-  /** The open ride was just saved by "End and save": its view says so. */
-  rideJustSaved: boolean;
+  /**
+   * The open ride was just saved, and how: "ended" by End and save, "interrupted" by "Save
+   * what was recorded" at launch. Its view says so. Null otherwise.
+   */
+  rideJustSaved: SavedHow | null;
   /**
    * The planned workout chosen for the Ride ready view's "Planned workout" tab, by id: with
    * "Start workout" on its own view, or picked in Pick mode. One that is no longer there
@@ -50,6 +53,9 @@ export interface NavState {
   pickListView: ListView;
 }
 
+/** How a ride that was just saved was saved: its Completed view says it differently. */
+export type SavedHow = "ended" | "interrupted";
+
 export type NavAction =
   | { type: "go"; destination: Destination }
   | { type: "showWorkoutsTab"; tab: WorkoutsTab }
@@ -61,8 +67,11 @@ export type NavAction =
   | { type: "openRide"; id: string }
   | { type: "closeRide" }
   | { type: "rideDeleted" }
-  /** A ride ended with "End and save": its view opens, with the message. */
-  | { type: "rideSaved"; id: string }
+  /**
+   * A ride was saved: by "End and save", or by "Save what was recorded" on the Interrupted
+   * ride sheet. Its view opens, with the message.
+   */
+  | { type: "rideSaved"; id: string; how: SavedHow }
   | { type: "setListView"; tab: WorkoutsTab; view: ListView }
   /** "Pick another" or "All planned workouts" on the Ride ready view. */
   | { type: "pickWorkout" }
@@ -83,7 +92,7 @@ export const initialNavState: NavState = {
   rideWorkout: null,
   openRide: null,
   focusRide: null,
-  rideJustSaved: false,
+  rideJustSaved: null,
   picking: false,
   listViews: { planned: DEFAULT_LIST_VIEW, completed: DEFAULT_LIST_VIEW },
   pickListView: DEFAULT_LIST_VIEW,
@@ -96,7 +105,7 @@ const closed = {
   focusWorkout: null,
   openRide: null,
   focusRide: null,
-  rideJustSaved: false,
+  rideJustSaved: null,
   picking: false,
 } as const;
 
@@ -161,7 +170,7 @@ export function navReducer(state: NavState, action: NavAction): NavState {
         destination: "workouts",
         workoutsTab: "completed",
         openRide: action.id,
-        rideJustSaved: true,
+        rideJustSaved: action.how,
         listViews: {
           ...state.listViews,
           completed: { ...state.listViews.completed, category: null },
