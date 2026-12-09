@@ -2,6 +2,7 @@ package org.wattframe.engine.android
 
 import android.util.Log
 import android.view.WindowManager
+import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
@@ -13,9 +14,11 @@ import org.wattframe.engine.bridge.RecordingFailed
 /**
  * The engine as the interface sees it (`src/platform/engine.ts`).
  *
- * Every method moves to the engine's thread and answers there with the state right after
- * it. Events: `update` (the state, at least once a second during a ride) and `rideEnded`
- * (kept until the interface listens, so an end is not lost while the web view is away).
+ * Every method moves to the engine's thread (`Controller.handle`) and answers with the state
+ * right after it. Events: `update` (the state, at least once a second during a ride) and
+ * `rideEnded` (kept until the interface listens, so an end is not lost while the web view is
+ * away). Answers and events go out on Capacitor's own plugin thread, where it keeps its
+ * listeners: Capacitor does not lock them.
  *
  * The app leaving the front puts a running ride on hold: without a foreground service
  * (R0.3) nothing keeps the engine running in the background. While a ride exists, the
@@ -37,79 +40,85 @@ class WattFrameEnginePlugin : Plugin() {
         host = EngineHost.get(context)
         output = object : Controller.Output {
             override fun update(state: Map<String, Any?>) {
-                keepScreenOn(state)
-                notifyListeners(UPDATE, Json.toObject(state))
+                keepScreenOn(state["state"] != "none")
+                publish(UPDATE, Json.toObject(state), retain = false)
             }
 
             override fun rideEnded(result: Map<String, Any?>) {
-                notifyListeners(RIDE_ENDED, Json.toObject(result), true)
+                publish(RIDE_ENDED, Json.toObject(result), retain = true)
             }
         }
         host.run { controller ->
             controller.output = output
-            keepScreenOn(controller.state())
+            keepScreenOn(controller.handle(GET_STATE, emptyMap()).rideExists)
         }
     }
 
     @PluginMethod
-    fun getState(call: PluginCall) = answer(call) { it.state() }
+    fun getState(call: PluginCall) = respond(call, GET_STATE)
 
     @PluginMethod
-    fun startRide(call: PluginCall) {
-        val request = Json.toMap(call.data)
-        answer(call) { it.start(request) }
-    }
+    fun startRide(call: PluginCall) = respond(call, "startRide")
 
     @PluginMethod
-    fun pause(call: PluginCall) = answer(call) { it.pause() }
+    fun pause(call: PluginCall) = respond(call, "pause")
 
     @PluginMethod
-    fun resume(call: PluginCall) = answer(call) { it.resume() }
+    fun resume(call: PluginCall) = respond(call, "resume")
 
     @PluginMethod
-    fun end(call: PluginCall) = answer(call) { it.end() }
+    fun end(call: PluginCall) = respond(call, "end")
 
     @PluginMethod
-    fun discard(call: PluginCall) = answer(call) { it.discard() }
+    fun discard(call: PluginCall) = respond(call, "discard")
 
     @PluginMethod
-    fun changeTarget(call: PluginCall) {
-        val target = Json.toMap(call.data)
-        answer(call) { it.changeTarget(target) }
+    fun changeTarget(call: PluginCall) = respond(call, "changeTarget")
+
+    override fun handleOnStart() {
+        host.run { controller -> controller.appCameToFront() }
     }
 
     override fun handleOnStop() {
-        host.run { controller -> keepScreenOn(controller.appLeftFront().state()) }
+        host.run { controller ->
+            val after = controller.appLeftFront()
+            @Suppress("UNCHECKED_CAST")
+            keepScreenOn((after["state"] as Map<String, Any?>)["state"] != "none")
+        }
     }
 
     override fun handleOnDestroy() {
         host.run { controller -> if (controller.output === output) controller.output = null }
     }
 
-    private fun answer(call: PluginCall, action: (Controller) -> Map<String, Any?>) {
+    /** Runs [method] on the engine's thread and answers on Capacitor's thread. */
+    private fun respond(call: PluginCall, method: String) {
+        val data = Json.toMap(call.data)
         host.run { controller ->
             try {
-                val answer = action(controller)
-                keepScreenOn(answer.state())
-                call.resolve(Json.toObject(answer))
+                val reply = controller.handle(method, data)
+                keepScreenOn(reply.rideExists)
+                val body = Json.toObject(reply.body)
+                bridge.execute { call.resolve(body) }
             } catch (e: BadRequest) {
-                call.reject(e.message, "BAD_REQUEST")
+                bridge.execute { call.reject(e.message, "BAD_REQUEST") }
             } catch (e: RecordingFailed) {
                 Log.w(TAG, "a ride could not be recorded", e)
-                call.reject(e.message, "RECORDING_FAILED", e)
+                bridge.execute { call.reject(e.message, "RECORDING_FAILED", e) }
             } catch (e: Exception) {
                 Log.e(TAG, "the engine failed", e)
-                call.reject(e.message ?: "the engine failed", "ENGINE_ERROR", e)
+                bridge.execute { call.reject(e.message ?: "the engine failed", "ENGINE_ERROR", e) }
             }
         }
     }
 
-    @Suppress("UNCHECKED_CAST")
-    private fun Map<String, Any?>.state(): Map<String, Any?> = this["state"] as Map<String, Any?>
+    /** Sends an event on Capacitor's thread, where it adds and removes listeners. */
+    private fun publish(event: String, data: JSObject, retain: Boolean) {
+        bridge.execute { notifyListeners(event, data, retain) }
+    }
 
     /** The screen stays on while a ride exists. Called on the engine's thread. */
-    private fun keepScreenOn(state: Map<String, Any?>) {
-        val on = state["state"] != "none"
+    private fun keepScreenOn(on: Boolean) {
         if (on == screenKeptOn) return
         screenKeptOn = on
         val activity = activity ?: return
@@ -121,6 +130,7 @@ class WattFrameEnginePlugin : Plugin() {
 
     private companion object {
         const val TAG = "WattFrameEngine"
+        const val GET_STATE = "getState"
         const val UPDATE = "update"
         const val RIDE_ENDED = "rideEnded"
     }
