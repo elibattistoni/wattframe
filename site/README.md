@@ -87,8 +87,10 @@ Placeholders in the pages: `{{url.<name>}}` for an address, `{{download.label}}`
   site's own styles, fonts and images, and no scripts. The browser checks fail on any request to
   another origin. Keep it that way: no font service, no trackers.
 - **Draft texts.** Every text of the product and Join pages comes from the board and is a draft
-  until the owner approves it. The Privacy and Contact texts were approved by the owner on
-  2026-12-08.
+  until the owner approves it. The Contact text was approved by the owner on 2026-12-08; the
+  Privacy text, revised after two reviews (PR 34), on 2026-12-09. Still open on the Privacy page:
+  the transfer safeguard for Namecheap's email forwarding (Notion task "Privacy page: name the
+  transfer safeguard for Namecheap email forwarding").
 - **Keep the privacy policy true.** It describes what the app and the website do with data and
   makes promises (the testers group is deleted after the test, messages within 12 months). Update
   the page, and its "last updated" date, before the app or the website handles data differently,
