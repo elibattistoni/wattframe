@@ -77,3 +77,18 @@ test("nothing arrives after stop, not even an answer already on its way", async 
   await flush();
   expect(seen).toEqual([]);
 });
+
+test("an older read never replaces a newer update", async () => {
+  let answer: (state: Partial<EngineState>) => void = () => {};
+  native.getState.mockImplementationOnce(
+    () => new Promise<Partial<EngineState>>((resolve) => (answer = resolve)),
+  );
+  const seen: Partial<EngineState>[] = [];
+  const stop = followEngine((state) => seen.push(state));
+  // The read is on its way; an update arrives first, then the read's older answer.
+  native.updates[0]?.({ state: "running" });
+  answer({ state: "none" });
+  await flush();
+  expect(seen).toEqual([{ state: "running" }]);
+  stop();
+});

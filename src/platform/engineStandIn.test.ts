@@ -16,7 +16,10 @@ let updates: EngineState[];
 let ended: RideEnded[];
 
 beforeEach(async () => {
-  vi.useFakeTimers({ now: Date.UTC(2026, 11, 9, 7, 30, 5) });
+  vi.useFakeTimers({
+    now: Date.UTC(2026, 11, 9, 7, 30, 5),
+    toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout", "Date", "performance"],
+  });
   standIn = new EngineStandIn();
   updates = [];
   ended = [];
@@ -162,4 +165,90 @@ test("the requests the phone refuses are refused here too", async () => {
   expect((await standIn.getState()).state).toBe("none");
   await standIn.startRide({ mode: "free", target: { watts: 100 } });
   await expect(standIn.changeTarget({ watts: -1 })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+});
+
+// ------------------------------------------------------------ review round 1
+
+test("a plan that ends by itself sends a last update that says there is no ride", async () => {
+  await standIn.startRide(plan);
+  vi.advanceTimersByTime(15_000);
+  expect(ended).toHaveLength(1);
+  expect(updates.at(-1)?.state).toBe("none");
+});
+
+test("a command just after a plan's end finds it ended, and does not fail", async () => {
+  await standIn.startRide(plan);
+  vi.advanceTimersByTime(14_000);
+  // Past the end, before the next second's tick.
+  const now = performance.now();
+  const spy = vi.spyOn(performance, "now").mockReturnValue(now + 1_500);
+  const answer = await standIn.pause();
+  spy.mockRestore();
+  expect(answer.done).toBe(false);
+  expect(answer.state.state).toBe("none");
+  expect(ended.map((end) => end.reason)).toEqual(["complete"]);
+});
+
+test("the computer's clock moving back does not move a ride's times back", async () => {
+  await standIn.startRide(plan);
+  vi.advanceTimersByTime(3_000);
+  vi.setSystemTime(Date.now() - 60_000);
+  await standIn.pause();
+  const state = await standIn.getState();
+  expect(state.workoutMs).toBe(3_000);
+  expect(state.sessionMs).toBe(3_000);
+});
+
+test("null counts as not given, as on the phone, and shapes are checked before use", async () => {
+  const free = await standIn.startRide({
+    mode: "free",
+    target: { watts: 100, toWatts: null, seconds: null, label: null },
+    ftp: null,
+    info: null,
+  } as unknown as StartRequest);
+  expect(free.result).toBe("started");
+  await standIn.discard();
+
+  const bad: unknown[] = [
+    { mode: "free" },
+    { mode: "free", target: null },
+    { mode: "plan", steps: [null] },
+    { mode: "plan", steps: [{ start: 0, duration: 10, watts: 100, block: 2_147_483_648 }] },
+    {
+      mode: "plan",
+      steps: Array.from({ length: 2001 }, (_, i) => ({
+        start: i * 10,
+        duration: 10,
+        watts: 100,
+        block: i,
+      })),
+    },
+    {
+      mode: "plan",
+      steps: [
+        { start: 0, duration: 86_400, watts: 100, block: 0 },
+        { start: 86_400, duration: 30, watts: 100, block: 1 },
+      ],
+    },
+    { mode: "free", target: { watts: 100 }, info: "x".repeat(64 * 1024 + 1) },
+    null,
+  ];
+  for (const request of bad) {
+    await expect(standIn.startRide(request as StartRequest)).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+    });
+  }
+});
+
+test("out of sight nothing starts or continues a ride", async () => {
+  const hidden = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  expect((await standIn.startRide(plan)).result).toBe("not_in_front");
+  hidden.mockReturnValue("visible");
+  await standIn.startRide(plan);
+  hidden.mockReturnValue("hidden");
+  document.dispatchEvent(new Event("visibilitychange"));
+  expect((await standIn.resume()).done).toBe(false);
+  hidden.mockReturnValue("visible");
+  expect((await standIn.resume()).done).toBe(true);
+  hidden.mockRestore();
 });

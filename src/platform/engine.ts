@@ -19,7 +19,9 @@ export type HoldReason = "trainer_disconnected" | "trainer_silent" | "interrupte
 export type RideMode = "plan" | "free";
 export type LinkState = "idle" | "ready" | "reconnecting";
 export type EndReason = "complete" | "user_end" | "discarded";
-export type StartResult = "started" | "already_riding" | "invalid_setup" | "trainer_not_ready";
+/** `not_in_front`: the app left the front before the start arrived; nothing was started. */
+export type StartResult =
+  "started" | "already_riding" | "invalid_setup" | "trainer_not_ready" | "not_in_front";
 
 /** Everything the interface needs to draw a ride, at one moment. Times in milliseconds. */
 export interface EngineState {
@@ -141,11 +143,17 @@ export const engine = registerPlugin<WattFrameEnginePlugin>("WattFrameEngine", {
  */
 export function followEngine(onState: (state: EngineState) => void): () => void {
   let following = true;
+  // Counts the states received. A read whose answer arrives after a newer state is dropped,
+  // so an older state never replaces a newer one.
+  let received = 0;
   const handles: Promise<PluginListenerHandle>[] = [];
   const read = () => {
+    const asked = received;
     engine.getState().then(
       (state) => {
-        if (following) onState(state);
+        if (!following || received !== asked) return;
+        received++;
+        onState(state);
       },
       () => {
         // The next update or the next return to the front reads it again.
@@ -155,7 +163,9 @@ export function followEngine(onState: (state: EngineState) => void): () => void 
 
   handles.push(
     engine.addListener("update", (state) => {
-      if (following) onState(state);
+      if (!following) return;
+      received++;
+      onState(state);
     }),
   );
   if (Capacitor.isNativePlatform()) {
