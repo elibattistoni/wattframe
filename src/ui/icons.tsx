@@ -145,6 +145,56 @@ export function ChevronRightIcon(props: IconProps) {
   );
 }
 
+/** A link back to the view this one was opened from. */
+export function ChevronLeftIcon(props: IconProps) {
+  return (
+    <Stroke {...props}>
+      <path d="m15 18-6-6 6-6" />
+    </Stroke>
+  );
+}
+
+/** Rename: the letter T. */
+export function TextIcon(props: IconProps) {
+  return (
+    <Stroke {...props}>
+      <path d="M4 7V5h16v2" />
+      <path d="M12 5v14" />
+      <path d="M9 19h6" />
+    </Stroke>
+  );
+}
+
+/** Duplicate: two sheets. */
+export function CopyIcon(props: IconProps) {
+  return (
+    <Stroke {...props}>
+      <rect x="9" y="9" width="12" height="12" rx="2" />
+      <path d="M5 15V5a2 2 0 0 1 2-2h10" />
+    </Stroke>
+  );
+}
+
+/** More actions: three dots. */
+export function MoreIcon({ size = 18 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <circle cx="5" cy="12" r="1.8" />
+      <circle cx="12" cy="12" r="1.8" />
+      <circle cx="19" cy="12" r="1.8" />
+    </svg>
+  );
+}
+
+/** Start: a filled triangle. */
+export function PlayIcon({ size = 18 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M7 4.5v15l13-7.5z" />
+    </svg>
+  );
+}
+
 /** "becomes": between an old value and a new one. */
 export function ArrowRightIcon(props: IconProps) {
   return (

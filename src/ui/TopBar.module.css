@@ -18,3 +18,28 @@
   font-weight: 700;
   letter-spacing: -0.01em;
 }
+
+/* The back link sits closer to the edge than the name, as on the board. */
+.withBack {
+  padding-left: var(--space-1);
+}
+
+.back {
+  height: var(--touch-min);
+  padding: 0 var(--space-3) 0 var(--space-1);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: var(--text-label);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.back:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
