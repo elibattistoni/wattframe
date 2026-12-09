@@ -99,10 +99,12 @@ const NO_TARGET: Record<string, string> = {
   maxeffort: "a max effort block",
 };
 
-/** "0.75", "600", "600.0": a number written plainly, or null. */
+/** "0.75", "600", "600.0": a number written plainly, or null. Hundreds of digits are null too. */
 function plainNumber(text: string): number | null {
   const trimmed = text.trim();
-  return /^\d+(\.\d+)?$/.test(trimmed) ? Number(trimmed) : null;
+  if (!/^\d+(\.\d+)?$/.test(trimmed)) return null;
+  const value = Number(trimmed);
+  return Number.isFinite(value) ? value : null;
 }
 
 /**

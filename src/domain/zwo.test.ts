@@ -205,3 +205,13 @@ test("text from the file is shown and kept short", () => {
     workout: { name: "Ü".repeat(60) },
   });
 });
+
+test("a number too large to hold is unreadable, not Infinity", () => {
+  const huge = "9".repeat(400);
+  expect(reason(parseZwo(file(`<SteadyState Duration="${huge}" Power="0.5"/>`), "x"))).toBe(
+    `Block 1 has Duration="${"9".repeat(20)}…", which WattFrame can't read.`,
+  );
+  expect(reason(parseZwo(file(`<SteadyState Duration="60" Power="${huge}"/>`), "x"))).toBe(
+    `Block 1 has Power="${"9".repeat(20)}…", which WattFrame can't read.`,
+  );
+});
