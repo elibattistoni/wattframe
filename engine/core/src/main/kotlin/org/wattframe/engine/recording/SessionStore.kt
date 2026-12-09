@@ -26,8 +26,16 @@ class SessionStore internal constructor(private val root: File, private val sink
     private val open = HashSet<String>()
 
     /**
+     * Every id this store has given out. A ride that was discarded or deleted has no folder
+     * left, but its id is never given out again: the interface tells rides apart by id, and
+     * a ride it saw end must never seem to come back (see `engineFollower`).
+     */
+    private val issued = HashSet<String>()
+
+    /**
      * Makes the folder of a new ride and returns where the engine records it. The ride's id
-     * is its start time in UTC, as `20261208-204512`.
+     * is its start time in UTC, as `20261208-204512`; `-2`, `-3`… follow it if that id is
+     * taken, by a folder or by a ride this store started before.
      *
      * [info] is whatever the interface wants to keep with the ride (the workout as it was
      * built, the zones, a name). It is stored as given and never read here.
@@ -50,15 +58,18 @@ class SessionStore internal constructor(private val root: File, private val sink
         var attempt = 1
         while (true) {
             try {
-                Files.createDirectory(dir.toPath())
-                break
+                if (id !in issued) {
+                    Files.createDirectory(dir.toPath())
+                    break
+                }
             } catch (e: FileAlreadyExistsException) {
-                // Two rides started in the same second.
-                if (++attempt > MAX_SAME_SECOND) throw IOException("no free folder for $base")
-                id = "$base-$attempt"
-                dir = File(root, id)
+                // Two rides started in the same second: the next name is tried below.
             }
+            if (++attempt > MAX_SAME_SECOND) throw IOException("no free folder for $base")
+            id = "$base-$attempt"
+            dir = File(root, id)
         }
+        issued.add(id)
 
         val header = RideHeader(id, mode, startedWallMs, source, ftpW)
         val opened = ArrayList<LineSink>()

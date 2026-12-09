@@ -441,10 +441,25 @@ class RecordingTest {
     }
 
     @Test
+    fun `a discarded ride's id is never given out again by the same store`() {
+        val first = store.create(RideMode.PLAN, 1_796_760_000_000, "simulated", 200, null)
+        first.discard()
+        val second = store.create(RideMode.PLAN, 1_796_760_000_400, "simulated", 200, null)
+        assertEquals("${first.id}-2", second.id)
+        // A completed ride that is deleted keeps its id too.
+        second.close(RideResult(EndReason.USER_END, RideMode.PLAN, 1_796_760_000_600, 200, 200, 0, 0, 0))
+        assertTrue(store.deleteRecorded(second.id))
+        val third = store.create(RideMode.PLAN, 1_796_760_000_800, "simulated", 200, null)
+        assertEquals("${first.id}-3", third.id)
+        assertEquals(listOf(third.id), store.ids())
+    }
+
+    @Test
     fun `a discard that comes too late leaves a new ride with the same name alone`() {
         val first = store.create(RideMode.PLAN, 1_796_760_000_000, "simulated", 200, null)
         first.discard()
-        val second = store.create(RideMode.PLAN, 1_796_760_000_000, "simulated", 200, null)
+        // Only another store (the next launch) gives the same id out again.
+        val second = nextLaunch().create(RideMode.PLAN, 1_796_760_000_000, "simulated", 200, null)
         assertEquals(first.id, second.id)
 
         // A second discard of the first ride, and a discard after a ride was closed, do nothing.

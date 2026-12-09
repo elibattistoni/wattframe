@@ -35,6 +35,26 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
+test("a discarded or deleted ride's id is never given out again", async () => {
+  const first = (await standIn.startRide(plan)).state.rideId;
+  await standIn.discard();
+  const second = (await standIn.startRide(plan)).state.rideId;
+  expect(first).toBe("20261209-073005");
+  expect(second).toBe("20261209-073005-2");
+  await standIn.end();
+  expect((await standIn.deleteRide({ id: second ?? "" })).done).toBe(true);
+  expect((await standIn.startRide(plan)).state.rideId).toBe("20261209-073005-3");
+});
+
+test("past 100 rides in one second there is no name left, and nothing starts", async () => {
+  for (let n = 1; n <= 100; n++) {
+    expect((await standIn.startRide(plan)).result).toBe("started");
+    await standIn.discard();
+  }
+  await expect(standIn.startRide(plan)).rejects.toMatchObject({ code: "RECORDING_FAILED" });
+  expect((await standIn.getState()).state).toBe("none");
+});
+
 test("a planned ride runs one second at a time and ends by itself after its last step", async () => {
   const answer = await standIn.startRide(plan);
   expect(answer.result).toBe("started");

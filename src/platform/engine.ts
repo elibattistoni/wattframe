@@ -301,17 +301,44 @@ export interface EngineFollower {
   read: () => void;
 }
 
+/**
+ * When the engine made [state], compared with [last], as far as what they say can tell:
+ * - `before` or `after`: the same ride, with a lower or a higher `sessionMs`. That clock never
+ *   stops (unlike `workoutMs`, which stands still while paused or on hold), so it orders any
+ *   two states of one ride.
+ * - `before`: a ride that [last] says has ended. The engine sets `lastEnded` before the update
+ *   that says there is no ride, a ride never comes back once ended, and an id is never given
+ *   out twice while the app runs.
+ * - `after`: a state that says the ride of [last] has ended, with no ride or with the next.
+ * - null: anything else (no ride, another ride, an equal clock). The order they began in
+ *   decides.
+ */
+function madeWhen(state: EngineState, last: EngineState): "before" | "after" | null {
+  if (typeof last.rideId === "string" && state.lastEnded?.rideId === last.rideId) return "after";
+  const ride = state.rideId;
+  if (typeof ride !== "string") return null;
+  if (ride === last.lastEnded?.rideId) return "before";
+  if (ride !== last.rideId || state.sessionMs === last.sessionMs) return null;
+  return state.sessionMs < last.sessionMs ? "before" : "after";
+}
+
 /** `followEngine`, with a way to read the state again. */
 export function engineFollower(onState: (state: EngineState) => void): EngineFollower {
   let following = true;
-  // Every read and every update gets a number, in the order they began. A state is passed on
-  // only if nothing that began after it has been passed on: an older state never replaces a
-  // newer one, and of two reads the later one wins.
+  // Every read and every update gets a number, in the order they began. Where what the states
+  // say cannot order them (see `madeWhen`), a state is passed on only if nothing that began
+  // after it has been passed on: of two reads the later one wins. Where it can, it decides:
+  // an update made before a read's answer may cross it on the bridge and arrive after it, and
+  // an answer made after an update may arrive after it although its read began first.
   let begun = 0;
   let shown = 0;
+  let last: EngineState | null = null;
   const show = (order: number, state: EngineState) => {
-    if (!following || order < shown) return;
-    shown = order;
+    if (!following) return;
+    const made = last === null ? null : madeWhen(state, last);
+    if (made === "before" || (made === null && order < shown)) return;
+    shown = Math.max(shown, order);
+    last = state;
     onState(state);
   };
   const handles: Promise<PluginListenerHandle>[] = [];
