@@ -1242,6 +1242,19 @@ test("the answer of a zone change sent before a pause never stands for one confi
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
+test("a view that first sees a zone change's 3 s (after a hold, or made again) starts from the zone's watts", async () => {
+  renderRide({
+    state: riding({ stepIndex: 1, stepLabel: "Z4", targetW: 180, stepRemainingMs: 2000 }),
+  });
+  expect(stepperValue()).toBe("200 WTarget · 98% FTP");
+  expect(tile(/Threshold/).getAttribute("aria-checked")).toBe("true");
+
+  fake.changeTarget.mockResolvedValueOnce(done(riding({ stepIndex: 2, targetW: 205 })));
+  fireEvent.click(plus());
+  await flush();
+  expect(fake.changeTarget).toHaveBeenLastCalledWith({ watts: 205, label: "Z4" });
+});
+
 test("the warm-up tile asks first and starts the start's warm-up; the cool-down ramps down", async () => {
   renderRide({ state: riding() });
   fireEvent.click(tile(/Warm-up/));

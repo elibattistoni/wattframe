@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useEngine } from "../../app/EngineContext";
-import { maxWatts, zoneOfWatts } from "../../domain/workout";
+import { maxWatts, zoneOfWatts, zoneStartWatts } from "../../domain/workout";
+import { zoneOfLabel } from "../../domain/zones";
 import { engine, type EngineState, type FreeTarget } from "../../platform/engine";
 
 /** One tap of − or +. */
@@ -123,7 +124,12 @@ export function useTargetStep(state: EngineState, ftp: number) {
       (state.stepIndex === ramp.stepIndex && state.stepRemainingMs === null));
   if (rampOver) setRamp(null);
   /** The target + and − start from when nothing is asked for. */
-  const base = ramp !== null && !rampOver ? ramp.toW : state.targetW;
+  // A zone change's 3 s ramp (a step labelled Z1 … Z6 that still ramps) goes to that zone's
+  // watts: a view that first sees it (made again after a hold, or after a reload) knows
+  // where it goes from the engine's state alone.
+  const zone = state.stepRemainingMs !== null ? zoneOfLabel(state.stepLabel) : null;
+  const zoneRampTo = zone === null ? null : zoneStartWatts(zone, ftp);
+  const base = ramp !== null && !rampOver ? ramp.toW : (zoneRampTo ?? state.targetW);
 
   const canStep = state.state === "running" && state.targetW !== null;
   const shown = asked ?? base;
