@@ -405,9 +405,12 @@ front the phone does not sleep, and riding in the background has to revisit them
 workout, `ride.json` and `ride-summaries.json`. Recorded rides are in `sessions/`, written
 by the engine (see "Recorded rides" above).
 
-`draft.json` holds `{ version, blocks, editing }`: the workout in the Builder and, while it
-edits a planned workout, that workout's id. `editing` was added without raising the version:
-a file without it is a new workout, and an id the app cannot use is dropped, not the blocks.
+`draft.json` holds `{ version, blocks, editing, ftp }`: the workout in the Builder, while it
+edits a planned workout that workout's id, and its own FTP if it has one (see "Zones and
+FTP"). `editing` and `ftp` were added without raising the version: a file without them is a
+new workout that follows the Profile FTP, and an id or an FTP the app cannot use is dropped,
+not the blocks (the Builder then follows the Profile FTP, and its FTP row says so).
+`saveDraft` refuses an FTP outside the limits rather than write one that would be dropped.
 It is written after every change, and an emptied Builder is written as an empty list. All
 the files but the ride summaries are read before the app is shown (`src/app/Startup.tsx`),
 so no view has a loading state; the Completed list, which asks the engine, is the one
@@ -415,11 +418,13 @@ exception.
 
 **Planned workouts** (`src/storage/workoutFiles.ts`):
 
-- `workout-<id>.json` holds `{ version, id, name, created, blocks, tags }`. The id is a
-  random UUID made when the workout is saved first; `created` is an instant in ISO form;
+- `workout-<id>.json` holds `{ version, id, name, created, blocks, ftp, tags }`. The id is
+  a random UUID made when the workout is saved first; `created` is an instant in ISO form;
   `tags` is an empty list until tags exist, so adding them will not need a new version.
-  The workout has no FTP of its own yet (slice 9): its watts, zones and category come from
-  the Profile FTP.
+  `ftp` is the workout's own FTP, absent when it follows the Profile FTP. It was added
+  without raising the version: files saved before it have none and follow the Profile, as
+  they did. An `ftp` that is not a whole number from 50 to 600 makes the file unusable (kept
+  aside like any other): dropping it would quietly give the workout other watts.
 - `workouts.json` holds `{ version, ids }`: which workouts exist, in the order they were
   saved. The list comes from this file, never from listing the folder, which Android can
   report as empty when it failed to read it. A line that is not an id, or repeats one, is
@@ -605,6 +610,19 @@ is left out.
 The FTP is a whole number from 50 to 600 W (`src/domain/ftp.ts`). The app never makes up an
 FTP: until the rider sets one, views say so.
 
+**Profile FTP and workout FTP.** The Profile FTP is the rider's. A planned workout follows it,
+or has a **custom FTP** of its own, set in the Builder's Workout FTP sheet and saved with it.
+Blocks keep their power as shares of the FTP, so nothing is converted: the FTP in use only
+turns the shares into watts. `workoutFtp(own, profile)` (`src/domain/ftp.ts`) gives that FTP,
+and every view of a planned workout uses it: the Builder (zones, graph, block sheets, the
+suggested name, the Save sheet), the Planned list (category and thumbnail) and the planned
+workout view. A planned ride must expand the blocks with it too. When the Profile FTP
+changes, the workouts that follow it get new watts and those with a custom FTP keep theirs,
+as the Edit FTP sheet says. A custom FTP equal to the Profile FTP is still custom: it stays
+when the Profile changes. **The same workout** is the same blocks at the same FTP
+(`samePlan`): "Cancel edit" without asking, "Replace your blocks?" and saving the same
+blocks again all compare both, so a change of FTP alone is a change that can be lost.
+
 **First launch.** While no FTP is saved, the Planned tab shows a welcome with one step, "Set
 your FTP", in place of the workout list (`src/features/workouts/FirstLaunch.tsx`). The step
 opens the same sheet as Profile's "Edit FTP", in its first-time form. There is no separate
@@ -618,6 +636,16 @@ lives above the views so it is still there after a change of tab.
 - **What is shown is what is saved,** as for the profile: a change is written to
   `draft.json` first and shown when the write is done. Every change starts in a sheet (or
   on "Undo"), which stays locked while the write runs and says so if it fails.
+- **Workout FTP** (`WorkoutFtpSheet.tsx`, board Sheet-FTP): the pencil after the FTP in the
+  FTP row opens it, once the Profile has an FTP. Two choices: "Profile FTP" ("Follows your
+  Profile", with its watts) or "Custom, only for this workout", with − / + and a field that
+  start from the FTP the workout is at. The six zones show old → new ("Zones in this
+  workout at 220 W", the same list as the Edit FTP sheet, `ZoneChanges.tsx`). "Apply 220 W"
+  writes the choice to the draft (`saveFtp` in `DraftContext.tsx`) and the Builder redraws
+  at that FTP; the Profile FTP does not change. The field shows only with "Custom" chosen
+  (the board draws only that state), and a number out of the limits says what to type.
+  Edit and Duplicate bring a workout's own FTP into the Builder; saving writes it with the
+  workout; an emptied Builder follows the Profile again.
 - **Adding a block:** the dashed slot, or "Add block before / after" from a block's
   actions, opens the block types (`AddBlockSheet.tsx`: Warm-up, the six zones, Cool-down, in
   the order a workout has them), then the block's details. Without an FTP there are no
@@ -767,7 +795,7 @@ the Workouts view have them, above the rows, as the design draws them.
 the screen: the top bar shows "‹ Workouts" and there is no bottom bar.
 
 - **What it shows:** the name with "⋯", the category, the duration and the FTP its watts
-  are at (the Profile FTP until workouts have their own, slice 9), "Created 5 Dec", the
+  are at (its own FTP, or the Profile's if it follows it), "Created 5 Dec", the
   graph, the time in each zone, and the blocks. "Start workout" stays at the bottom while
   the view scrolls under it.
 - **The graph** (`ProfileGraph.tsx`, geometry in `profileGeometry.ts`) is the Builder's
@@ -1033,5 +1061,6 @@ Measured with `npm run size` after `npm run build`.
 | 2026-12-09 | Slice 6: workout view, edit      | 302.9 kB (96.1 kB)  | 35.4 kB (6.7 kB) | 170.5 kB |
 | 2026-12-09 | Slice 10: chips, Sort (+ R0.2)   | 331 kB (105.7 kB)   | 41.6 kB (7.5 kB) | 170.5 kB |
 | 2026-12-09 | Slice 7: warm-up, cool-down      | 338.8 kB (108.0 kB) | 43.2 kB (7.7 kB) | 170.5 kB |
+| 2026-12-09 | Slice 9: workout FTP (+ R0.2)    | 354.7 kB (112.6 kB) | 50.8 kB (8.7 kB) | 170.5 kB |
 
 The baseline is React itself plus the four font files. The debug APK is 9.1 MB.
