@@ -135,6 +135,23 @@ export function maxRepeats(work: number, recovery: number): number {
   return Math.min(REPEATS_MAX, Math.floor(DURATION_MAX / (work + recovery)));
 }
 
+/** Rounds to a whole step of 15 s and keeps it inside the limits of a work or a recovery. */
+export function clampIntervalDuration(seconds: number): number {
+  const steps = Math.round(seconds / INTERVAL_STEP) * INTERVAL_STEP;
+  return Math.min(INTERVAL_MAX, Math.max(INTERVAL_MIN, steps));
+}
+
+/** A new intervals block: 5 rounds of 3:00 of work and 3:00 of recovery, as on the board. */
+export const INTERVALS_DEFAULT = {
+  work: { zone: 5, seconds: 3 * 60 },
+  recovery: { zone: 1, seconds: 3 * 60 },
+  repeats: 5,
+} as const satisfies {
+  work: { zone: ZoneId; seconds: number };
+  recovery: { zone: ZoneId; seconds: number };
+  repeats: number;
+};
+
 /**
  * A new warm-up or cool-down, as shares of the FTP. The warm-up is the design's 45 % → 75 %
  * (92 → 154 W at 205 W), the same as the warm-up of a free ride; the cool-down is the
@@ -196,6 +213,20 @@ export function zoneStartWatts(zone: ZoneId, ftp: number): number {
   const to = Math.min(range.to ?? maxWatts(ftp), maxWatts(ftp));
   const near = Math.round((ZONE_START[zone] * ftp) / 5) * 5;
   return Math.min(to, Math.max(range.from, near));
+}
+
+/** A new intervals block at an FTP: each part at the power a tap on its zone gives. */
+export function newIntervals(ftp: number): IntervalsBlock {
+  const { work, recovery, repeats } = INTERVALS_DEFAULT;
+  return {
+    type: "intervals",
+    work: { power: powerOf(zoneStartWatts(work.zone, ftp), ftp), seconds: work.seconds },
+    recovery: {
+      power: powerOf(zoneStartWatts(recovery.zone, ftp), ftp),
+      seconds: recovery.seconds,
+    },
+    repeats,
+  };
 }
 
 /** Rounds to a whole step and keeps it inside the limits. */

@@ -4,16 +4,19 @@ import { timeInZones } from "./timeInZones";
 import {
   blockKind,
   blockSeconds,
+  clampIntervalDuration,
   endPower,
   expand,
   isBlock,
   keptBlock,
   maxRepeats,
+  newIntervals,
   powerOf,
   RAMP_DEFAULT,
   sameBlocks,
   startPower,
   totalSeconds,
+  wattsOf,
   zoneStretches,
   type Block,
   type IntervalsBlock,
@@ -158,4 +161,20 @@ test("two workouts with intervals are the same only with the same rounds", () =>
   expect(sameBlocks([threeByTwelve], [intervals([189, 705], [103, 240], 3)])).toBe(false);
   expect(sameBlocks([threeByTwelve], [steady(189, 2880)])).toBe(false);
   expect(sameBlocks([steady(189, 2880)], [threeByTwelve])).toBe(false);
+});
+
+test("new intervals: 5 rounds of 3:00 at the power a tap on Z5, then on Z1, gives", () => {
+  const block = newIntervals(FTP);
+  expect(wattsOf(block.work.power, FTP)).toBe(230);
+  expect(wattsOf(block.recovery.power, FTP)).toBe(105);
+  expect([block.work.seconds, block.recovery.seconds, block.repeats]).toEqual([180, 180, 5]);
+  expect(isBlock(block)).toBe(true);
+});
+
+test("a work or a recovery is rounded to 15 s and kept from 0:15 to 60:00", () => {
+  expect(clampIntervalDuration(20)).toBe(15);
+  expect(clampIntervalDuration(23)).toBe(30);
+  expect(clampIntervalDuration(0)).toBe(15);
+  expect(clampIntervalDuration(4500)).toBe(3600);
+  expect(clampIntervalDuration(705)).toBe(705);
 });

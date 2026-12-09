@@ -1,0 +1,33 @@
+/* The same box as the ramp's preview: a dark box with 12 px of room around the drawing. */
+.preview {
+  padding: var(--space-3);
+  border-radius: var(--radius-button);
+  background: var(--color-bg);
+}
+
+.drawing {
+  display: block;
+}
+
+.base {
+  stroke: var(--color-border-strong);
+}
+
+.bar[data-zone="1"] {
+  fill: var(--zone-1);
+}
+.bar[data-zone="2"] {
+  fill: var(--zone-2);
+}
+.bar[data-zone="3"] {
+  fill: var(--zone-3);
+}
+.bar[data-zone="4"] {
+  fill: var(--zone-4);
+}
+.bar[data-zone="5"] {
+  fill: var(--zone-5);
+}
+.bar[data-zone="6"] {
+  fill: var(--zone-6);
+}

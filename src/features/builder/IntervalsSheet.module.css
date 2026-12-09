@@ -1,0 +1,25 @@
+/* The work and the recovery: each a dark card, as on the board (Sheet-Intervals). */
+.card {
+  margin: 0;
+  min-width: 0;
+  padding: 10px 12px 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-bg);
+}
+
+.cardHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+/* Power and Duration inside a card: lighter than the card's own title. */
+.field {
+  font-weight: 500;
+  color: var(--color-text-secondary);
+}
