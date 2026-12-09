@@ -290,19 +290,27 @@ src/platform/engine.ts ──▶ WattFrameEnginePlugin ──▶ EngineHost ─�
 | event `update`         | The state changed: at least once a second during a ride         | the state           |
 | event `rideEnded`      | A ride ended: by itself, by End or by Discard; once             | how it ended        |
 
+The state's `lastEnded` repeats the last `rideEnded`, and an end comes before the update that
+says there is no ride.
+
 - **Every call answers with the state right after it**, so the interface never waits for an
   event. `followEngine` reads the state at once, takes every update and reads again when the
-  app comes back to the front: updates sent while Android paused the web view are lost.
+  app comes back to the front: updates sent while Android paused the web view are lost. A
+  read whose answer is older than a state already passed on is dropped. A view that missed a
+  `rideEnded` (the web view was paused, or the activity was made again) finds it in
+  `lastEnded`.
 - **Requests are checked in `engine/core`** (`bridge/Requests.kt`), before anything is done:
   whole numbers in range, a known mode, at most 2,000 steps and 24 hours of plan, an `info` of
-  at most 64 KB, and steps that start where the step before ends (the
+  at most 64 KB, a free target's `label` of at most 100 bytes, and steps that start where the step before ends (the
   plugin turns `{ start, duration, watts, block }` into `Step(duration × 1000, watts, watts,
 "<block>")`). A refused call has `error.code` `BAD_REQUEST`; `RECORDING_FAILED` means the
   ride's folder could not be written and the ride did not start; `ENGINE_ERROR` is anything
   else.
 - **One engine per process, on its own thread** (`EngineHost`, a `HandlerThread`). It
   outlives the activity and the web view: a new plugin finds the ride that is running, and
-  gets the ends of rides that ended while no plugin was attached. Every call runs there
+  gets the ends of rides that ended while no plugin was attached, oldest first. Only the
+  attached plugin acts: calls and lifecycle callbacks still queued for an activity that is
+  gone are ignored. Every call runs there
   through one entry point, `Controller.handle`; answers and events go back on Capacitor's
   own plugin thread, where Capacitor keeps its listeners without locking them. The
   clock is `elapsedRealtime`; the timers are `Handler` timers.
