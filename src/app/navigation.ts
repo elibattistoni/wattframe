@@ -1,4 +1,5 @@
 import { DEFAULT_LIST_VIEW, type ListView } from "../domain/listOrder";
+import type { RideWorkout } from "../features/ride/planStart";
 
 /** The four destinations of the bottom bar. */
 export type Destination = "workouts" | "builder" | "ride" | "profile";
@@ -40,6 +41,12 @@ export interface NavState {
    */
   rideWorkout: string | null;
   /**
+   * The workout "Ride again" took from a completed ride, for the "Planned workout" tab: the
+   * structure kept with the ride, which may no longer be (or never was) a planned workout.
+   * It takes the place of `rideWorkout` until another workout is chosen.
+   */
+  rideAgain: RideWorkout | null;
+  /**
    * Pick mode: the Planned list is shown to choose the workout of the Ride ready view. The
    * destination stays Ride, so the Ride tab of the bottom bar stays active.
    */
@@ -64,6 +71,8 @@ export type NavAction =
   | { type: "closeWorkout" }
   | { type: "workoutDeleted" }
   | { type: "startWorkout"; id: string }
+  /** "Ride again" on a completed ride's view: the Ride ready view, with what it rode. */
+  | { type: "rideAgain"; workout: RideWorkout }
   | { type: "openRide"; id: string }
   | { type: "closeRide" }
   | { type: "rideDeleted" }
@@ -90,6 +99,7 @@ export const initialNavState: NavState = {
   openWorkout: null,
   focusWorkout: null,
   rideWorkout: null,
+  rideAgain: null,
   openRide: null,
   focusRide: null,
   rideJustSaved: null,
@@ -152,7 +162,15 @@ export function navReducer(state: NavState, action: NavAction): NavState {
     case "workoutDeleted":
       return { ...state, openWorkout: null, focusWorkout: null };
     case "startWorkout":
-      return { ...state, ...closed, destination: "ride", rideWorkout: action.id };
+      return { ...state, ...closed, destination: "ride", rideWorkout: action.id, rideAgain: null };
+    case "rideAgain":
+      return {
+        ...state,
+        ...closed,
+        destination: "ride",
+        rideWorkout: null,
+        rideAgain: action.workout,
+      };
     case "openRide":
       return {
         ...state,
@@ -189,7 +207,7 @@ export function navReducer(state: NavState, action: NavAction): NavState {
     case "pickWorkout":
       return { ...state, ...closed, destination: "ride", picking: true };
     case "workoutPicked":
-      return { ...state, picking: false, rideWorkout: action.id };
+      return { ...state, picking: false, rideWorkout: action.id, rideAgain: null };
     case "cancelPick":
       return state.picking ? { ...state, picking: false } : state;
     case "setPickListView":

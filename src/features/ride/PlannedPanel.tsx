@@ -7,13 +7,12 @@ import { formatDay, formatMinutes } from "../../domain/dates";
 import { workoutFtp } from "../../domain/ftp";
 import { totalSeconds } from "../../domain/workout";
 import { ZONES } from "../../domain/zones";
-import type { Workout } from "../../storage/workoutFiles";
 import { SecondaryButton } from "../../ui/Button";
 import { ChevronRightIcon } from "../../ui/icons";
 import { Message } from "../../ui/Message";
 import { EditFtpSheet } from "../profile/EditFtpSheet";
 import { ProfileGraph } from "../workouts/ProfileGraph";
-import { planRequest, START_REFUSED, startFailed } from "./planStart";
+import { planRequest, START_REFUSED, startFailed, type RideWorkout } from "./planStart";
 import { PlayIcon } from "./rideIcons";
 import shared from "./RideReadyView.module.css";
 import styles from "./PlannedPanel.module.css";
@@ -21,9 +20,17 @@ import styles from "./PlannedPanel.module.css";
 /** How many workouts "Choose a workout" offers. */
 const RECENT = 3;
 
+/** The key of a problem told for the workout of "Ride again": no workout id looks like it. */
+const RIDE_AGAIN = "ride-again";
+
 export interface PlannedPanelProps {
   /** The workout chosen for this tab, by id. One that is no longer there counts as none. */
   workoutId: string | null;
+  /**
+   * The workout "Ride again" took from a completed ride: shown and ridden in place of the
+   * chosen one, until another is chosen.
+   */
+  rideAgain?: RideWorkout | null;
   /** "Pick another" and "All planned workouts": the Planned list in Pick mode. */
   onPick: () => void;
   /** A tap on one of the recent workouts. */
@@ -49,6 +56,7 @@ interface PlannedPanelOwnProps extends PlannedPanelProps {
  */
 export function PlannedPanel({
   workoutId,
+  rideAgain = null,
   onPick,
   onChoose,
   onBuild,
@@ -59,7 +67,12 @@ export function PlannedPanel({
   const { workouts } = useWorkouts();
   const { state, refresh, startRide, starting } = useEngine();
   const { ftp } = profile;
-  const chosen = ftp === null ? undefined : workouts.find((workout) => workout.id === workoutId);
+  const chosen: RideWorkout | undefined =
+    ftp === null ? undefined : (rideAgain ?? workouts.find((workout) => workout.id === workoutId));
+  // What a problem is told for: the chosen workout. One from "Ride again" is no planned
+  // workout of the list, and the only one of its kind at a time.
+  const chosenKey =
+    chosen === undefined ? null : chosen === rideAgain ? RIDE_AGAIN : (chosen.id ?? RIDE_AGAIN);
   // Why the last start did not happen, for the workout it was for: choosing another one
   // makes it old news.
   const [problem, setProblem] = useState<{ id: string; text: string } | null>(null);
@@ -68,8 +81,9 @@ export function PlannedPanel({
   async function start() {
     // While a start is on its way a tap does nothing: its answer belongs to the workout it
     // was sent for, maybe not the one chosen now (EngineProvider still sends one start).
-    if (starting || !chosen || ftp === null || !trainerReady) return;
+    if (starting || !chosen || chosenKey === null || ftp === null || !trainerReady) return;
     const workout = chosen;
+    const key = chosenKey;
     setProblem(null);
     onStart?.();
     try {
@@ -77,12 +91,13 @@ export function PlannedPanel({
       // A ride that was already running is shown, not started again. Either way the view
       // follows the engine: it reads the state now rather than wait for an update.
       if (result === "started" || result === "already_riding") refresh();
-      else setProblem({ id: workout.id, text: START_REFUSED[result] });
+      else setProblem({ id: key, text: START_REFUSED[result] });
     } catch (error) {
-      setProblem({ id: workout.id, text: startFailed(error) });
+      setProblem({ id: key, text: startFailed(error) });
     }
   }
-  const shownProblem = chosen && problem?.id === chosen.id ? problem.text : null;
+  const shownProblem =
+    chosenKey !== null && problem !== null && problem.id === chosenKey ? problem.text : null;
   const [settingFtp, setSettingFtp] = useState(false);
 
   // Saving the FTP replaces "Set your FTP", the button that opened the sheet, with the
@@ -175,7 +190,7 @@ export function PlannedPanel({
 }
 
 interface ChosenProps {
-  workout: Workout;
+  workout: RideWorkout;
   /** The FTP its watts come from. */
   ftp: number;
   onPick: () => void;
