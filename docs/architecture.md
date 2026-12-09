@@ -287,6 +287,8 @@ src/platform/engine.ts ──▶ WattFrameEnginePlugin ──▶ EngineHost ─�
 | `pause()`, `resume()`  | The rider's Pause and Resume (Resume also ends a hold)          | `{ done, state }`   |
 | `end()`, `discard()`   | "End and save", "Discard ride"                                  | `{ done, state }`   |
 | `changeTarget(target)` | Free mode: `{ watts }`, or a ramp `{ watts, toWatts, seconds }` | `{ done, state }`   |
+| `listRides()`          | The completed rides, newest first                               | `{ rides }`         |
+| `readRide({ id })`     | One recorded ride, whole                                        | `{ ride }` or null  |
 | event `update`         | The state changed: at least once a second during a ride         | the state           |
 | event `rideEnded`      | A ride ended: by itself, by End or by Discard; once             | how it ended        |
 
@@ -327,9 +329,25 @@ says there is no ride.
   engine's outward rules in a simple form (one second at a time, Pause and hold stop the
   workout clock, a plan ends by itself, a free ramp holds its last power), refuses the same
   bad requests (null counts as not given, as on the phone), measures durations on a clock
-  that never jumps, refuses to start or resume while the page is out of sight, and records
-  nothing. Capacitor loads it only in a browser (`registerPlugin`'s
-  `web`), so it is a separate chunk that the phone never runs.
+  that never jumps, and refuses to start or resume while the page is out of sight. It
+  records each ride one row a second and keeps the ones that ended and were not discarded in
+  the browser's local storage (`wattframe.standIn.rides`), read on every call as the engine
+  reads its folder: they survive a reload, and the browser tests put recorded rides there
+  before the page opens (`src/test/recordedRide.ts` makes them). That storage is the
+  stand-in's disk; the app never reads it. Capacitor loads the stand-in only in a browser
+  (`registerPlugin`'s `web`), so it is a separate chunk that the phone never runs.
+- **Recorded rides reach the interface through two calls.** `listRides` reads only each
+  ride's header and end file (`SessionStore.entry`), so it stays quick with many rides. It
+  lists a ride that ended properly and was not discarded (a discard whose removal failed
+  leaves an end file that says so); the ride being recorded and a ride without an end file
+  (slice 10) are never listed. `readRide` gives the whole recording: header, `info`, steps,
+  events, `end` (null if the ride did not end properly), `droppedLines`, `unreadableFiles`,
+  and the rows as one list per column (`rows.powerW[i]` is row `i`'s power), which is far
+  smaller in JSON than an object per second. It answers null for the ride being recorded
+  and for an id with no ride; an id that is not of the engine's form is refused
+  (`BAD_REQUEST`), so it can never point out of `sessions/`. The plugin turns lists into
+  JSON arrays itself (`Json.kt`): `JSONObject.put` would write any other object as the text
+  of its `toString()`.
 
 Decisions:
 
@@ -358,13 +376,14 @@ front the phone does not sleep, and riding in the background has to revisit them
 ## Storage
 
 **JSON files in the app's private folder**, written through `@capacitor/filesystem`:
-`profile.json`, `draft.json`, `workouts.json` and one `workout-<id>.json` per planned
-workout. Recorded rides are in `sessions/`, written by the engine (see "Recorded rides"
+`profile.json`, `draft.json`, `workouts.json`, one `workout-<id>.json` per planned
+workout and `ride-summaries.json`. Recorded rides are in `sessions/`, written by the engine (see "Recorded rides"
 above).
 
 `draft.json` holds `{ version, blocks }`: the workout in the Builder. It is written after
-every change, and an emptied Builder is written as an empty list. All the files are read
-before the app is shown (`src/app/Startup.tsx`), so no view has a loading state.
+every change, and an emptied Builder is written as an empty list. All the files but the
+ride summaries are read before the app is shown (`src/app/Startup.tsx`), so no view has a
+loading state; the Completed list, which asks the engine, is the one exception.
 
 **Planned workouts** (`src/storage/workoutFiles.ts`):
 
@@ -403,6 +422,16 @@ before the app is shown (`src/app/Startup.tsx`), so no view has a loading state.
 - **One file per workout**, so a damaged file costs one workout, not the list. The files
   sit beside the others, not in a `workouts/` folder: the file store renames files within
   one folder, and a folder would have to be created first.
+
+**Ride summaries** (`src/storage/rideSummaries.ts`): `ride-summaries.json` holds
+`{ version, rides }`, what the Completed list shows of each ride (name, start, category,
+time ridden, thumbnail, whether something of it could not be read). It is only a copy, so
+that the list does not read every recording whole each time it opens (an hour is 3,600
+rows): a summary is worked out from `readRide` once, for a ride that has none, and the file
+is written again without the rides that are gone. A summary that cannot be used, a file of
+another version (raise `SUMMARY_VERSION` when the rule or the thumbnail changes) or a read or
+write that fails costs only time. A ride recorded without an FTP follows the rider's FTP,
+so its summary is never kept.
 
 `profile.json` holds `{ version, ftp, name }`. The name was added without raising the
 version: a file without it reads as "no name". A name is optional, trimmed and at most 40
@@ -610,6 +639,38 @@ holds them above the views, written first and shown after, like the profile and 
   spread over four or five zones), the zone with the most time decides, the higher one of
   two equal: the design's rule does not cover that case.
 - Without an FTP the Planned tab still shows the welcome, also when workouts are saved.
+
+## Completed workouts list
+
+The Completed tab lists the recorded rides (`CompletedRidesContext.tsx`). The engine lists
+them (`listRides`), and each row comes from the ride's summary (see "Storage", ride
+summaries), worked out by `src/domain/rideSummary.ts`.
+
+- **When:** every time the Workouts view opens, since rides are recorded and removed in other
+  views. While they are read the tab shows nothing and no count, rather than the Empty
+  state for a moment; a phone answers in a moment. If the engine cannot list them, the tab
+  says so, with "Try again". A ride that cannot be read is left out that time and read again
+  the next.
+- **Order:** newest first, by start time. Filter chips and the Sort sheet come with the
+  Planned list's (R0.1 slice 10).
+- **A row** is the Planned list's `WorkoutRow`: the thumbnail, the name, the category with
+  its dot, the time ridden in whole minutes (pauses and holds do not count) and the day it
+  was ridden, "Thu 4 Dec" (`formatRideDay`, with the year when it is not the current one).
+  Rows cannot be opened yet: the Completed workout view comes in slice 7.
+- **Name:** the `name` the Ride views store in the ride's `info` (`{ version: 1, name }`);
+  without one, "Free ride" or "Planned workout".
+- **Power:** zones, category and thumbnail use **3-second power**: each second ridden
+  averaged with the two ridden seconds before it. A second counts as ridden while the ride
+  runs and the trainer measured power: paused, held and unmeasured seconds are left out,
+  never counted as 0.
+- **Category:** the Planned list's rule (`categoryOf`) on the seconds of 3-second power in
+  each zone, at the FTP the ride was ridden at (it keeps it when the rider's FTP changes).
+  A ride recorded without an FTP uses the rider's FTP now.
+- **Thumbnail:** the ridden seconds cut into at most 28 stretches of equal time, each in the
+  zone of its average 3-second power, drawn as the Planned list draws a workout.
+- **A damaged ride** (dropped lines or unreadable files) is listed like any other: the list
+  has no place for a mark in the design, and the Completed workout view (slice 7) will say
+  what is missing.
 
 ## Sheets
 
