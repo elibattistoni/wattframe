@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { useState } from "react";
+import { StrictMode, useState } from "react";
 import { EngineProvider } from "../../app/EngineContext";
 import { ProfileProvider } from "../../app/ProfileContext";
 import { RideSettingsProvider } from "../../app/RideSettingsContext";
@@ -1253,6 +1253,36 @@ test("a view that first sees a zone change's 3 s (after a hold, or made again) s
   fireEvent.click(plus());
   await flush();
   expect(fake.changeTarget).toHaveBeenLastCalledWith({ watts: 205, label: "Z4" });
+});
+
+test("in Strict Mode the sheet still closes on a change done or refused, and restarts after a failure", async () => {
+  const store = memoryFileStore();
+  render(
+    <StrictMode>
+      <ProfileProvider store={store} initial={{ ftp: 205, name: null }}>
+        <RideSettingsProvider store={store} initial={{ mode: "free" }}>
+          <EngineProvider>
+            <RideView />
+          </EngineProvider>
+        </RideSettingsProvider>
+      </ProfileProvider>
+    </StrictMode>,
+  );
+  engineSays(riding());
+
+  fireEvent.click(tile(/Threshold/));
+  fake.changeTarget.mockRejectedValueOnce(new Error("engine"));
+  fireEvent.click(switchButton());
+  await flush();
+  expect(within(zoneSheet()).getByRole("alert")).toBeTruthy();
+  expect((switchButton() as HTMLButtonElement).disabled).toBe(false);
+
+  fake.changeTarget.mockResolvedValueOnce(
+    done(riding({ stepIndex: 1, stepLabel: "Z4", targetW: 170, stepRemainingMs: 3000 })),
+  );
+  fireEvent.click(switchButton());
+  await flush();
+  expect(screen.queryByRole("dialog")).toBeNull();
 });
 
 test("the warm-up tile asks first and starts the start's warm-up; the cool-down ramps down", async () => {

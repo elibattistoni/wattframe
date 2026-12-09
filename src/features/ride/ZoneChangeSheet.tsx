@@ -36,12 +36,13 @@ export function ZoneChangeSheet({ choice, from, to, onConfirm, onClose }: ZoneCh
   const [startedAt, setStartedAt] = useState(() => performance.now());
   const [now, setNow] = useState(startedAt);
   const present = useRef(true);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    // Set again on each start: Strict Mode runs the cleanup once before the sheet is used.
+    present.current = true;
+    return () => {
       present.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
 
   const timeOut = useEffectEvent(() => {
     if (!busy) onClose();
