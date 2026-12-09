@@ -25,3 +25,11 @@ decimals: 1.15 × 50 is 57.5 on paper, 57.49999999999999 in both languages, and 
 
 `src/domain/workout.test.ts` checks every file here. A change to the format changes both
 sides in the same pull request.
+
+## .zwo files
+
+`zwo/` holds .zwo workout files written for this project, for the import
+(`src/domain/zwo.ts`): `zwo/imported/` the files that import, `zwo/rejected/` one file per
+reason to reject one. `src/domain/zwo.test.ts` pins what each file gives;
+`src/features/builder/ImportZwo.test.tsx` and `e2e/import.spec.ts` import them in the
+Builder.

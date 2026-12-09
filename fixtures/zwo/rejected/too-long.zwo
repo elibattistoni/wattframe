@@ -1,0 +1,13 @@
+<workout_file>
+  <workout>
+    <SteadyState Duration="10800" Power="0.5"/>
+    <SteadyState Duration="10800" Power="0.5"/>
+    <SteadyState Duration="10800" Power="0.5"/>
+    <SteadyState Duration="10800" Power="0.5"/>
+    <SteadyState Duration="10800" Power="0.5"/>
+    <SteadyState Duration="10800" Power="0.5"/>
+    <SteadyState Duration="10800" Power="0.5"/>
+    <SteadyState Duration="10800" Power="0.5"/>
+    <SteadyState Duration="30" Power="0.5"/>
+  </workout>
+</workout_file>

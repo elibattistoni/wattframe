@@ -1,0 +1,6 @@
+<workout_file>
+  <durationType>distance</durationType>
+  <workout>
+    <SteadyState Duration="5000" Power="0.7"/>
+  </workout>
+</workout_file>

@@ -23,11 +23,12 @@ import {
   type RampType,
 } from "../../domain/workout";
 import { suggestName } from "../../domain/workoutName";
+import { parseZwo, zwoSizeProblem, type ImportedWorkout, type ZwoResult } from "../../domain/zwo";
 import { formatRange, zoneRanges, type ZoneId } from "../../domain/zones";
 import { emptyDraft } from "../../storage/draftFile";
 import { PrimaryButton, SmallButton } from "../../ui/Button";
 import { ConfirmSheet } from "../../ui/ConfirmSheet";
-import { PencilIcon } from "../../ui/icons";
+import { ImportIcon, PencilIcon } from "../../ui/icons";
 import { Message } from "../../ui/Message";
 import { ZoneBadge } from "../../ui/ZoneBadge";
 import { EditFtpSheet } from "../profile/EditFtpSheet";
@@ -36,6 +37,7 @@ import { BlockActionsSheet } from "./BlockActionsSheet";
 import { BlockSheet } from "./BlockSheet";
 import styles from "./BuilderView.module.css";
 import { ClearSheet } from "./ClearSheet";
+import { ImportFailedSheet } from "./ImportFailedSheet";
 import { IntervalsSheet } from "./IntervalsSheet";
 import { RampSheet } from "./RampSheet";
 import { SaveChangesSheet } from "./SaveChangesSheet";
@@ -55,7 +57,28 @@ type Open =
   | { sheet: "actions"; index: number }
   | { sheet: "clear" }
   | { sheet: "save" }
-  | { sheet: "discard" };
+  | { sheet: "discard" }
+  /** A workout read from a file, waiting for "Replace your blocks?". */
+  | { sheet: "replace"; read: number; file: string; imported: ImportedWorkout }
+  | { sheet: "importFailed"; file: string; reason: string };
+
+/** "The 4 blocks", "The block": what "Replace your blocks?" would lose. */
+function replacedBlocks(count: number): string {
+  return count === 1 ? "The block" : `The ${count} blocks`;
+}
+
+/** Reads a chosen file as a workout: never rejects, a problem comes back as the reason. */
+async function readWorkoutFile(file: File) {
+  const tooBig = zwoSizeProblem(file.size);
+  if (tooBig !== null) return { ok: false, reason: tooBig } as const;
+  let text: string;
+  try {
+    text = await file.text();
+  } catch {
+    return { ok: false, reason: "The phone could not read the file." } as const;
+  }
+  return parseZwo(text, file.name);
+}
 
 interface BuilderViewProps {
   /** The workout was saved as a planned workout, under this id. */
@@ -71,7 +94,7 @@ interface BuilderViewProps {
  */
 export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
   const { profile, saveFtp } = useProfile();
-  const { workouts, saveWorkout } = useWorkouts();
+  const { workouts, saveWorkout, confirmed } = useWorkouts();
   const {
     draft,
     saveBlocks,
@@ -94,6 +117,22 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
   const focusNext = useRef<string | null>(null);
   /** True from the moment the FTP sheet saved until it closed. */
   const ftpSaved = useRef(false);
+  /** The phone's file picker: a file field the Import button opens. */
+  const fileInput = useRef<HTMLInputElement>(null);
+  /** Counts the files chosen: a read that ends after a newer one, or after the Builder was left, is dropped. */
+  const lastRead = useRef(0);
+  // Counted when the Builder leaves the screen, not later: React removes it first and runs
+  // passive cleanups afterwards, and a read ending in between must not reach the draft.
+  useLayoutEffect(() => () => void (lastRead.current += 1), []);
+  /**
+   * A file that was read and waits for the Builder to be free: no sheet open, nothing being
+   * written. It is then decided on the blocks the Builder holds at that moment.
+   */
+  const [readFile, setReadFile] = useState<{
+    read: number;
+    file: string;
+    result: ZwoResult;
+  } | null>(null);
 
   const profileFtp = profile.ftp;
   // The FTP the watts come from: the workout's own, or the Profile's. Without a Profile FTP
@@ -168,6 +207,61 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
     void emptyAfterSave();
     onSaved(id);
   }
+
+  /** Opens the phone's file picker. Not while the workout is being written, as `show`. */
+  function pickFile() {
+    const input = fileInput.current;
+    if (saving || open !== null || input === null) return;
+    // Emptied first, so that the same file chosen again is read again.
+    input.value = "";
+    input.click();
+  }
+
+  /** Puts an imported workout in the Builder: a new workout, following the Profile FTP. */
+  const putImported = (imported: ImportedWorkout) =>
+    replaceDraft({ blocks: imported.blocks, name: imported.name });
+
+  async function importFile(file: File) {
+    const read = ++lastRead.current;
+    // A question or a message about an older file is no longer the one that matters.
+    setOpen((now) => (now?.sheet === "replace" || now?.sheet === "importFailed" ? null : now));
+    const result = await readWorkoutFile(file);
+    // Another file was chosen meanwhile, or the Builder was left: this one is dropped.
+    if (read === lastRead.current) setReadFile({ read, file: file.name, result });
+  }
+
+  // While the file was read the rider may have opened a sheet or changed a block, so the
+  // file waits until the Builder is free, and the question is about the blocks left then.
+  useEffect(() => {
+    if (readFile === null || open !== null || saving) return;
+    // The read ended outside React, earlier; this is the moment it meets a free Builder.
+    // Only this file is taken: a newer one that arrived meanwhile stays waiting.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setReadFile((waiting) => (waiting === readFile ? null : waiting));
+    if (readFile.read !== lastRead.current) return;
+    const { read, file, result } = readFile;
+    if (!result.ok) {
+      setOpen({ sheet: "importFailed", file, reason: result.reason });
+      return;
+    }
+    // As for Edit and Duplicate: ask unless the blocks are lost to nothing, because the
+    // Builder is empty or a planned workout holds the same ones. After a failed write a
+    // listed copy proves nothing until the list is read again.
+    const unsaved =
+      draft.blocks.length > 0 && !(confirmed && workouts.some((each) => samePlan(each, draft)));
+    if (unsaved) {
+      setOpen({ sheet: "replace", read, file, imported: result.workout });
+      return;
+    }
+    const { blocks: imported, name } = result.workout;
+    replaceDraft({ blocks: imported, name }).catch(() =>
+      setOpen({
+        sheet: "importFailed",
+        file,
+        reason: "The phone could not keep it in the Builder. Try again.",
+      }),
+    );
+  }, [readFile, open, saving, draft, confirmed, workouts, replaceDraft]);
 
   async function emptyAgain() {
     if (await emptyAfterSave()) focusNext.current = "slot";
@@ -269,8 +363,32 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
                 <PencilIcon size={15} />
               </span>
             </button>
+            {/* "Import .zwo" on the wide boards; a narrow phone shows "Import". */}
+            <div className={styles.import}>
+              <SmallButton onClick={pickFile} held={saving} label="Import a .zwo file">
+                <ImportIcon size={14} />
+                Import
+              </SmallButton>
+            </div>
           </>
         )}
+        {/*
+         * The file picker. No `accept` filter: Android has no type for .zwo files, and
+         * Capacitor's web view fails to open a picker for an extension it cannot map. The
+         * file is checked once it is read.
+         */}
+        <input
+          ref={fileInput}
+          type="file"
+          hidden
+          tabIndex={-1}
+          aria-hidden="true"
+          data-testid="import-file"
+          onChange={(event) => {
+            const file = event.currentTarget.files?.[0];
+            if (file !== undefined) void importFile(file);
+          }}
+        />
       </div>
 
       {ftp === null ? null : (
@@ -347,14 +465,35 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
 
       {open?.sheet === "save" && ftp !== null && !original ? (
         <SaveWorkoutSheet
-          // Blocks that were saved before keep the name they were saved under.
-          suggested={savedName ?? suggestName(blocks, ftp)}
+          // Blocks that were saved before keep the name they were saved under; imported
+          // ones start with the name they came with.
+          suggested={savedName ?? draft.name ?? suggestName(blocks, ftp)}
           duration={formatDuration(total)}
           blocks={blocks.length}
           ftp={ftp}
           onSave={saveNew}
           onClose={() => setOpen(null)}
         />
+      ) : null}
+
+      {open?.sheet === "replace" ? (
+        <ConfirmSheet
+          title="Replace your blocks?"
+          subtitle={`Importing “${open.file}”`}
+          text={`${replacedBlocks(blocks.length)} in the Builder ${blocks.length === 1 ? "is" : "are"} replaced by the imported workout. This can't be undone.`}
+          cancelLabel="Cancel"
+          confirmLabel="Replace"
+          failure="The Builder could not be changed."
+          onConfirm={async () => {
+            // A newer file was chosen while this question was open: it is not imported.
+            if (open.read === lastRead.current) await putImported(open.imported);
+          }}
+          onClose={() => setOpen(null)}
+        />
+      ) : null}
+
+      {open?.sheet === "importFailed" ? (
+        <ImportFailedSheet file={open.file} reason={open.reason} onClose={() => setOpen(null)} />
       ) : null}
 
       {open?.sheet === "ftp" ? (

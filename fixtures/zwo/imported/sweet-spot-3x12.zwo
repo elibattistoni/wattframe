@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Written for WattFrame's tests: the canvas's "Sweet Spot 3×12" as a .zwo file. -->
+<workout_file>
+  <author>WattFrame tests</author>
+  <name>Sweet Spot 3×12</name>
+  <description>Three rounds of twelve minutes just under threshold.</description>
+  <sportType>bike</sportType>
+  <tags>
+    <tag name="sweet spot"/>
+  </tags>
+  <workout>
+    <Warmup Duration="600" PowerLow="0.45" PowerHigh="0.75" Cadence="90">
+      <textevent timeoffset="10" message="Easy start"/>
+    </Warmup>
+    <IntervalsT Repeat="3" OnDuration="720" OffDuration="240" OnPower="0.92" OffPower="0.5" Cadence="90" CadenceResting="85"/>
+    <Cooldown Duration="480" PowerLow="0.65" PowerHigh="0.4"/>
+  </workout>
+</workout_file>

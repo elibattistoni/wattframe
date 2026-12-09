@@ -68,7 +68,7 @@ test("a draft that could not be read back is refused, and the saved one stays", 
 
   for (const bad of [
     { type: "steady", power: 308 / 205, seconds: 600 },
-    { type: "steady", power: 0.66, seconds: 45 },
+    { type: "steady", power: 0.66, seconds: 45.5 },
     { type: "steady", power: Number.NaN, seconds: 600 },
   ] as Block[]) {
     await expect(saveDraft(store, { blocks: [...good, bad] })).rejects.toThrow();
@@ -175,7 +175,7 @@ test("a draft with intervals outside the limits is not used", async () => {
       blocks: [
         {
           type: "intervals",
-          work: { power: 0.9, seconds: 20 },
+          work: { power: 0.9, seconds: 14 },
           recovery: { power: 0.5, seconds: 60 },
           repeats: 3,
         },
@@ -183,4 +183,21 @@ test("a draft with intervals outside the limits is not used", async () => {
     }),
   });
   expect(await loadDraft(store)).toEqual({ blocks: [] });
+});
+
+test("an imported workout's name is kept with the draft; a name the app would not save is dropped", async () => {
+  const store = memoryFileStore();
+  const blocks: Block[] = [{ type: "steady", power: 0.66, seconds: 433 }];
+  await saveDraft(store, { blocks, name: "Sweet Spot 3×12" });
+  expect(await loadDraft(store)).toEqual({ blocks, name: "Sweet Spot 3×12" });
+
+  // Refused rather than written: it would be dropped on reading.
+  await expect(saveDraft(store, { blocks, name: " padded " })).rejects.toThrow();
+  await expect(saveDraft(store, { blocks, name: "x".repeat(61) })).rejects.toThrow();
+
+  // A file written by hand keeps its blocks without the name.
+  const handWritten = memoryFileStore({
+    "draft.json": JSON.stringify({ version: 1, blocks, name: "" }),
+  });
+  expect(await loadDraft(handWritten)).toEqual({ blocks });
 });
