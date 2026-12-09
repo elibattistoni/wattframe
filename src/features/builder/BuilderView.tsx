@@ -59,7 +59,7 @@ type Open =
   | { sheet: "save" }
   | { sheet: "discard" }
   /** A workout read from a file, waiting for "Replace your blocks?". */
-  | { sheet: "replace"; file: string; imported: ImportedWorkout }
+  | { sheet: "replace"; read: number; file: string; imported: ImportedWorkout }
   | { sheet: "importFailed"; file: string; reason: string };
 
 /** "The 4 blocks", "The block": what "Replace your blocks?" would lose. */
@@ -223,6 +223,8 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
 
   async function importFile(file: File) {
     const read = ++lastRead.current;
+    // A question or a message about an older file is no longer the one that matters.
+    setOpen((now) => (now?.sheet === "replace" || now?.sheet === "importFailed" ? null : now));
     const result = await readWorkoutFile(file);
     // Another file was chosen meanwhile, or the Builder was left: this one is dropped.
     if (read === lastRead.current) setReadFile({ read, file: file.name, result });
@@ -233,10 +235,11 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
   useEffect(() => {
     if (readFile === null || open !== null || saving) return;
     // The read ended outside React, earlier; this is the moment it meets a free Builder.
+    // Only this file is taken: a newer one that arrived meanwhile stays waiting.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setReadFile(null);
+    setReadFile((waiting) => (waiting === readFile ? null : waiting));
     if (readFile.read !== lastRead.current) return;
-    const { file, result } = readFile;
+    const { read, file, result } = readFile;
     if (!result.ok) {
       setOpen({ sheet: "importFailed", file, reason: result.reason });
       return;
@@ -247,7 +250,7 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
     const unsaved =
       draft.blocks.length > 0 && !(confirmed && workouts.some((each) => samePlan(each, draft)));
     if (unsaved) {
-      setOpen({ sheet: "replace", file, imported: result.workout });
+      setOpen({ sheet: "replace", read, file, imported: result.workout });
       return;
     }
     const { blocks: imported, name } = result.workout;
@@ -481,7 +484,10 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
           cancelLabel="Cancel"
           confirmLabel="Replace"
           failure="The Builder could not be changed."
-          onConfirm={() => putImported(open.imported)}
+          onConfirm={async () => {
+            // A newer file was chosen while this question was open: it is not imported.
+            if (open.read === lastRead.current) await putImported(open.imported);
+          }}
           onClose={() => setOpen(null)}
         />
       ) : null}

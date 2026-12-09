@@ -272,3 +272,18 @@ test("a read that ends after leaving the Builder changes nothing", async () => {
   expect(await screen.findByRole("button", { name: "Add first block" })).toBeTruthy();
   expect(screen.queryByRole("dialog")).toBeNull();
 });
+
+test("choosing a newer file closes the question about an older one", async () => {
+  const store = await openBuilder({ draft: { blocks: twoBlocks } });
+  const finishFirst = chooseSlowly("first.zwo");
+  finishFirst(zwo("imported/no-name.zwo"));
+  expect(await screen.findByText("Importing “first.zwo”")).toBeTruthy();
+
+  // The second picker was opened before the question appeared; its file arrives now.
+  const finishSecond = chooseSlowly("second.zwo");
+  await noSheet();
+  finishSecond(zwo("imported/sweet-spot-3x12.zwo"));
+  expect(await screen.findByText("Importing “second.zwo”")).toBeTruthy();
+  fireEvent.click(inSheet("Replace"));
+  await waitFor(() => expect(draftOf(store).name).toBe("Sweet Spot 3×12"));
+});

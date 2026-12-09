@@ -773,6 +773,8 @@ lives above the views so it is still there after a change of tab.
   free, and is then decided on the blocks it holds. A read is dropped when another file was
   chosen meanwhile or the Builder was left; leaving is counted in a layout-effect cleanup,
   because React removes the view before it runs passive cleanups after a system Back.
+  Choosing a file closes a "Replace your blocks?" or "can't be imported" sheet about an
+  older one, and Replace imports only the latest file chosen.
 - **What an import reads.** `SteadyState` is a zone block, `Warmup` a warm-up, `Cooldown` a
   cool-down, `IntervalsT` an intervals block; `Ramp` is a warm-up when the power rises, a
   cool-down when it falls and a zone block when it stays the same. Every ramp goes from
