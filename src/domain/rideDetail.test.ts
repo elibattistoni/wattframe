@@ -192,6 +192,28 @@ test("a free ramp held at its last power is a ramp, then a steady segment", () =
   ]);
 });
 
+test("the 3 s ramp of a zone change counts as the zone it goes to", () => {
+  const ride = recordedRide(
+    [
+      { seconds: 30, watts: 170, target: { watts: 170, label: "Z3" } },
+      { seconds: 30, watts: 200, target: { watts: 170, toWatts: 200, seconds: 3, label: "Z4" } },
+      { seconds: 30, watts: 205, target: { watts: 205, label: "Z4" } },
+    ],
+    { ftp: FTP },
+  );
+  expect(
+    rideSegments(ride, FTP).map(({ kind, zone, seconds, target }) => [
+      kind,
+      zone.id,
+      seconds,
+      target,
+    ]),
+  ).toEqual([
+    ["steady", 3, 30, { from: 170, to: 170 }],
+    ["steady", 4, 60, { from: 200, to: 205 }],
+  ]);
+});
+
 test("a ramp left early reached only the power of its last second", () => {
   const ride = recordedRide(
     [

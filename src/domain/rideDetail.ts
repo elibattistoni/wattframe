@@ -3,7 +3,7 @@ import { categoryOf, type Category } from "./category";
 import { rideSecondsInZones, threeSecondPower } from "./rideSummary";
 import { wholePercents } from "./timeInZones";
 import { zoneOfWatts } from "./workout";
-import { ZONES, type Zone } from "./zones";
+import { ZONES, zoneOfLabel, type Zone } from "./zones";
 
 /**
  * What the Completed workout view shows of a recorded ride, worked out from its recording.
@@ -172,6 +172,21 @@ function rampAt(step: RecordedStep, elapsedMs: number): number {
 }
 
 /**
+ * A row's target as the segments count it. The 3 s ramp of a zone change (a step labelled
+ * with a zone, `Z4`) is the zone it goes to, not a segment of its own: the rider chose the
+ * zone, and the ramp only spares the legs a jump.
+ */
+function segmentTarget(
+  step: RecordedStep | undefined,
+  rowWatts: number,
+  workoutMs: number,
+): RowTarget & { elapsedMs: number } {
+  const target = rowTarget(step, rowWatts, workoutMs);
+  if (!target.ramp || !step || zoneOfLabel(step.label) === null) return target;
+  return { ...target, ramp: false, startW: step.endW, endW: step.endW };
+}
+
+/**
  * The segments of a ride: the seconds ridden, cut where the target's kind or zone changes.
  * A row's target is the step it was ridden in; a row whose step is not in the recording
  * (its steps file was lost) counts as a steady target at the watts the row holds.
@@ -199,7 +214,7 @@ export function rideSegments(ride: Pick<RecordedRide, "rows" | "steps">, ftp: nu
     const stepIndex = value(rows.stepIndex[index]) ?? -1;
     const step = steps.get(stepIndex);
     const workoutMs = value(rows.workoutMs[index]) ?? clockMs;
-    const target = rowTarget(step, value(rows.targetW[index]) ?? 0, workoutMs);
+    const target = segmentTarget(step, value(rows.targetW[index]) ?? 0, workoutMs);
     const { startW, endW } = target;
     const kind = target.ramp ? "ramp" : "steady";
     // A ramp's zone is the one it climbs or falls to, as the step was set.
