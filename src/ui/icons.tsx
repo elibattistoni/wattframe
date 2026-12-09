@@ -136,6 +136,17 @@ export function PencilIcon(props: IconProps) {
   );
 }
 
+/** The Sort button of a list: an arrow down beside lines that get shorter. */
+export function SortIcon(props: IconProps) {
+  return (
+    <Stroke {...props}>
+      <path d="M7 4v16" />
+      <path d="m3 16 4 4 4-4" />
+      <path d="M14 6h7M14 12h5M14 18h3" />
+    </Stroke>
+  );
+}
+
 /** On a row that opens something. */
 export function ChevronRightIcon(props: IconProps) {
   return (

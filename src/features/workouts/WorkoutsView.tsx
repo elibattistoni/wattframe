@@ -3,15 +3,19 @@ import { useCompletedRides, type CompletedRides } from "../../app/CompletedRides
 import { useProfile } from "../../app/ProfileContext";
 import { useWorkouts } from "../../app/WorkoutsContext";
 import type { Destination, WorkoutsTab } from "../../app/navigation";
-import { categoryOfWorkout } from "../../domain/category";
+import { categoryOfWorkout, type Category } from "../../domain/category";
 import { formatDay, formatMinutes, formatRideDay } from "../../domain/dates";
+import { viewOf, type ListView, type SortOrder } from "../../domain/listOrder";
 import { totalSeconds, zoneStretches } from "../../domain/workout";
+import { ZONES } from "../../domain/zones";
 import { PrimaryButton, SecondaryButton } from "../../ui/Button";
 import { EmptyState } from "../../ui/EmptyState";
 import { EmptyBlocksArt, EmptyRideArt } from "../../ui/icons";
 import { Message } from "../../ui/Message";
 import { EditFtpSheet } from "../profile/EditFtpSheet";
 import { FirstLaunch } from "./FirstLaunch";
+import { ListControls } from "./ListControls";
+import { SortSheet } from "./SortSheet";
 import { WorkoutRow } from "./WorkoutRow";
 import styles from "./WorkoutsView.module.css";
 import { ViewTitle } from "../../ui/ViewTitle";
@@ -21,6 +25,14 @@ const TABS: { tab: WorkoutsTab; label: string }[] = [
   { tab: "completed", label: "Completed" },
 ];
 
+/** Under the Sort sheet's choices: what a list's dates are. */
+const SORT_NOTES: Record<WorkoutsTab, string> = {
+  // The design dates them by their latest activity (last done, else created). A recorded
+  // ride does not say which planned workout it was, so for now it is the day of creation.
+  planned: "Planned workouts are dated by the day they were created.",
+  completed: "Completed workouts are dated by the day they were ridden.",
+};
+
 interface WorkoutsViewProps {
   tab: WorkoutsTab;
   /** The id of the workout that was just saved in the Builder, if the rider came from there. */
@@ -29,6 +41,9 @@ interface WorkoutsViewProps {
   onGo: (destination: Destination) => void;
   /** Opens a planned workout's own view. */
   onOpenWorkout: (id: string) => void;
+  /** The category chip and the order of each list. */
+  listViews: Record<WorkoutsTab, ListView>;
+  onListView: (tab: WorkoutsTab, view: ListView) => void;
 }
 
 /**
@@ -41,6 +56,8 @@ export function WorkoutsView({
   onShowTab,
   onGo,
   onOpenWorkout,
+  listViews,
+  onListView,
 }: WorkoutsViewProps) {
   const id = useId();
   const { profile, saveFtp } = useProfile();
@@ -57,6 +74,12 @@ export function WorkoutsView({
   const saved = planned.find((workout) => workout.id === savedWorkout);
   const { ftp } = profile;
   const [settingFtp, setSettingFtp] = useState(false);
+  /** The list whose Sort sheet is open. */
+  const [sorting, setSorting] = useState<WorkoutsTab | null>(null);
+  const showCategory = (list: WorkoutsTab) => (category: Category | null) =>
+    onListView(list, { ...listViews[list], category });
+  const showSorted = (list: WorkoutsTab) => (sort: SortOrder) =>
+    onListView(list, { ...listViews[list], sort });
   // A new rider: until the FTP is set, the Planned list shows the welcome.
   const firstLaunch = profile.ftp === null;
   const tabRefs = useRef(new Map<WorkoutsTab, HTMLButtonElement>());
@@ -138,12 +161,23 @@ export function WorkoutsView({
             <FirstLaunch onSetFtp={() => setSettingFtp(true)} />
           ) : item === "planned" && ftp !== null && planned.length > 0 ? (
             <>
-              <ul aria-label="Planned workouts" className={styles.list}>
-                {planned.map((workout) => (
+              <ListControls
+                view={listViews.planned}
+                onCategory={showCategory("planned")}
+                onSort={() => setSorting("planned")}
+              />
+              <FilteredList
+                label="Planned workouts"
+                items={planned.map((workout) => ({
+                  ...workout,
+                  category: categoryOfWorkout(workout.blocks, ftp),
+                }))}
+                view={listViews.planned}
+                row={(workout) => (
                   <li key={workout.id}>
                     <WorkoutRow
                       name={workout.name}
-                      category={categoryOfWorkout(workout.blocks, ftp)}
+                      category={workout.category}
                       duration={formatMinutes(totalSeconds(workout.blocks))}
                       // A ramp is drawn as the zones it passes through, as steps.
                       shape={workout.blocks.flatMap((block) => zoneStretches(block, ftp))}
@@ -153,8 +187,8 @@ export function WorkoutsView({
                       focusId={`workout-${workout.id}`}
                     />
                   </li>
-                ))}
-              </ul>
+                )}
+              />
               <Message
                 text={saved ? "Saved" : null}
                 detail={saved ? `${saved.name} is in Planned` : undefined}
@@ -170,11 +204,26 @@ export function WorkoutsView({
               }
             />
           ) : (
-            <CompletedPanel completed={completed} onRetry={reload} onGo={onGo} />
+            <CompletedPanel
+              completed={completed}
+              view={listViews.completed}
+              onCategory={showCategory("completed")}
+              onSort={() => setSorting("completed")}
+              onRetry={reload}
+              onGo={onGo}
+            />
           )}
         </div>
       ))}
 
+      {sorting ? (
+        <SortSheet
+          current={listViews[sorting].sort}
+          note={SORT_NOTES[sorting]}
+          onChoose={showSorted(sorting)}
+          onClose={() => setSorting(null)}
+        />
+      ) : null}
       {settingFtp ? (
         <EditFtpSheet current={null} onSave={saveFtp} onClose={() => setSettingFtp(false)} />
       ) : null}
@@ -182,14 +231,51 @@ export function WorkoutsView({
   );
 }
 
+interface FilteredListProps<T> {
+  label: string;
+  /** Newest first. */
+  items: readonly T[];
+  view: ListView;
+  row: (item: T) => React.ReactNode;
+}
+
+/** A list as its chip and order ask, or a line that says the chip leaves nothing. */
+function FilteredList<T extends { name: string; category: Category }>({
+  label,
+  items,
+  view,
+  row,
+}: FilteredListProps<T>) {
+  const shown = viewOf(items, view);
+  if (shown.length === 0) {
+    const category = ZONES.find((zone) => zone.id === view.category)?.name ?? "";
+    return <p className={styles.none}>No {category} workouts</p>;
+  }
+  return (
+    <ul aria-label={label} className={styles.list}>
+      {shown.map(row)}
+    </ul>
+  );
+}
+
 interface CompletedPanelProps {
   completed: CompletedRides;
+  view: ListView;
+  onCategory: (category: Category | null) => void;
+  onSort: () => void;
   onRetry: () => void;
   onGo: (destination: Destination) => void;
 }
 
 /** The Completed tab: the recorded rides, newest first, or why there are none to show. */
-function CompletedPanel({ completed, onRetry, onGo }: CompletedPanelProps) {
+function CompletedPanel({
+  completed,
+  view,
+  onCategory,
+  onSort,
+  onRetry,
+  onGo,
+}: CompletedPanelProps) {
   // While the rides are read the tab stays empty: a phone lists them in a moment, and the
   // Empty state would be wrong if there are some.
   if (completed.status === "loading") return null;
@@ -214,18 +300,24 @@ function CompletedPanel({ completed, onRetry, onGo }: CompletedPanelProps) {
     );
   }
   return (
-    <ul aria-label="Completed workouts" className={styles.list}>
-      {completed.rides.map((ride) => (
-        <li key={ride.id}>
-          <WorkoutRow
-            name={ride.name}
-            category={ride.category}
-            duration={formatMinutes(ride.seconds)}
-            shape={ride.shape}
-            dates={[formatRideDay(ride.startedWallMs)]}
-          />
-        </li>
-      ))}
-    </ul>
+    <>
+      <ListControls view={view} onCategory={onCategory} onSort={onSort} />
+      <FilteredList
+        label="Completed workouts"
+        items={completed.rides}
+        view={view}
+        row={(ride) => (
+          <li key={ride.id}>
+            <WorkoutRow
+              name={ride.name}
+              category={ride.category}
+              duration={formatMinutes(ride.seconds)}
+              shape={ride.shape}
+              dates={[formatRideDay(ride.startedWallMs)]}
+            />
+          </li>
+        )}
+      />
+    </>
   );
 }

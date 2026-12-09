@@ -706,7 +706,9 @@ lives above the views so it is still there after a change of tab.
 holds them above the views, written first and shown after, like the profile and the draft).
 
 - **Order:** newest first, by the instant the workout was saved. The design orders the tab
-  by latest activity (last done, else created); "done" comes with recorded rides.
+  by latest activity (last done, else created); a recorded ride does not yet say which
+  planned workout it was, so "done" cannot count. The Sort sheet's note says so.
+- **Chips and Sort:** see "Filter chips and Sort sheet" below.
 - **A row** (`WorkoutRow.tsx`) shows the workout's shape, its name, its category with a dot
   in the category's colour, its duration in whole minutes and "Created 5 Dec" (with the
   year when it is not the current one). The row takes plain values and knows nothing about
@@ -732,6 +734,28 @@ holds them above the views, written first and shown after, like the profile and 
   spread over four or five zones), the zone with the most time decides, the higher one of
   two equal: the design's rule does not cover that case.
 - Without an FTP the Planned tab still shows the welcome, also when workouts are saved.
+
+## Filter chips and Sort sheet
+
+`ListControls.tsx`, `SortSheet.tsx`, the rules in `src/domain/listOrder.ts`. Both lists of
+the Workouts view have them, above the rows, as the design draws them.
+
+- **Chips:** All and the six categories, always all seven, scrolling sideways and fading out
+  before the Sort button (a 44 px fade, with as much room after the last chip). A chip that gets the keyboard focus, and the chip that is on when the list shows again, are scrolled clear of the fade; a tapped chip does not move the strip under the finger. One chip is on at a time (`aria-pressed`). A chip that leaves no
+  row shows "No Tempo workouts" in place of the list; the chips stay, so another can be
+  picked. The tab's count stays the number of all items.
+- **Sort:** the button names the order ("Newest", "Oldest", "A–Z", "Z–A") and opens the
+  sheet: Newest first, Oldest first, Name A–Z, Name Z–A. A tap on one, the one in use too,
+  sorts and closes the sheet; the focus goes back to the button. On a keyboard the arrow keys only move the tick, so the orders can be looked through; Enter or Space takes it. Names compare as a reader
+  expects (`Intl.Collator`, case and accents ignored, "Ride 2" before "Ride 10"); two
+  equal names keep the newest first. Planned workouts go by when they were saved,
+  completed rides by when they started.
+- **Kept:** each list has its own chip and order, in the navigation state (`listViews`):
+  they last while the app is open, also through a workout's view and the other
+  destinations, and start again at All, newest first. Saving a workout in the Builder
+  puts the Planned list back on All, so the new workout is in view; the order stays.
+- Without items (the Empty state, the welcome, rides still being read) there are no chips
+  and no Sort button.
 
 ## Planned workout view
 
@@ -773,8 +797,8 @@ summaries), worked out by `src/domain/rideSummary.ts`.
   state for a moment; a phone answers in a moment. If the engine cannot list them, the tab
   says so, with "Try again". A ride that cannot be read is left out that time and read again
   the next.
-- **Order:** newest first, by start time. Filter chips and the Sort sheet come with the
-  Planned list's (R0.1 slice 10).
+- **Order:** newest first, by start time. The chips and the Sort sheet are the Planned
+  list's (see "Filter chips and Sort sheet").
 - **A row** is the Planned list's `WorkoutRow`: the thumbnail, the name, the category with
   its dot, the time ridden in whole minutes (pauses and holds do not count) and the day it
   was ridden, "Thu 4 Dec" (`formatRideDay`, with the year when it is not the current one).
@@ -953,8 +977,7 @@ Measured with `npm run size` after `npm run build`.
 | 2026-12-08 | Slice 4: Builder, zone blocks    | 279.2 kB (88.9 kB)  | 26.1 kB (5.3 kB) | 170.5 kB |
 | 2026-12-08 | Slice 5: save, Planned list      | 288.0 kB (91.9 kB)  | 29.5 kB (5.8 kB) | 170.5 kB |
 | 2026-12-09 | Slice 6: workout view, edit      | 302.9 kB (96.1 kB)  | 35.4 kB (6.7 kB) | 170.5 kB |
-| 2026-12-09 | Slice 7: warm-up, cool-down (\*) | 334.7 kB (106.5 kB) | 41.1 kB (7.4 kB) | 170.5 kB |
-
-(\*) Also holds the R0.2 ride views and Completed list merged since slice 6.
+| 2026-12-09 | Slice 10: chips, Sort (+ R0.2)   | 331 kB (105.7 kB)   | 41.6 kB (7.5 kB) | 170.5 kB |
+| 2026-12-09 | Slice 7: warm-up, cool-down      | 338.8 kB (108.0 kB) | 43.2 kB (7.7 kB) | 170.5 kB |
 
 The baseline is React itself plus the four font files. The debug APK is 9.1 MB.
