@@ -300,3 +300,32 @@ test("a view opened later in the countdown shows the pulses without the sound", 
   expect(count()).toBe("5");
   expect(sound.play).not.toHaveBeenCalled();
 });
+
+test("a pulse kept after a clock correction stays until the next one: a lit edge never goes dark", async () => {
+  await renderRide(beforeChange(5_400));
+  await run(1_400);
+  expect(count()).toBe("4");
+  // 150 ms later an update puts the clock back 140 ms: beat 4 stays, beat 3 comes later.
+  await run(150);
+  act(() => fake.onState?.(beforeChange(4_010)));
+  // Beat 3 is now due 1,010 ms from here; the edge is never empty before it.
+  for (let ms = 0; ms < 1_000; ms += 50) {
+    await run(50);
+    expect(count()).toBe("4");
+  }
+  await run(20);
+  expect(count()).toBe("3");
+});
+
+test("a pending change's pulse is dropped once an update says the new step is a second old", async () => {
+  await renderRide(beforeChange(1_500));
+  await run(1_000);
+  expect(count()).toBe("1");
+  // Both come before any timer can fire; the second says the step is already 1,040 ms old.
+  act(() => fake.onState?.(riding({ stepIndex: 4, stepElapsedMs: 40, stepRemainingMs: 239_960 })));
+  act(() =>
+    fake.onState?.(riding({ stepIndex: 4, stepElapsedMs: 1_040, stepRemainingMs: 238_960 })),
+  );
+  await run(0);
+  expect(count()).not.toBe("0");
+});
