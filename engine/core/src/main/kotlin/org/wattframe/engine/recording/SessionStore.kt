@@ -39,7 +39,7 @@ class SessionStore internal constructor(private val root: File, private val sink
         if (!Files.exists(root.toPath(), LinkOption.NOFOLLOW_LINKS)) {
             Files.createDirectories(root.toPath())
             // The new folder's name is in its parent: put it on the disk too.
-            Disk.syncDirectory(root.parentFile)
+            Disk.syncDirectory(root.absoluteFile.parentFile)
         }
         Disk.removeLeftovers(root)
         val base = ID_FORMAT.format(Instant.ofEpochMilli(startedWallMs))

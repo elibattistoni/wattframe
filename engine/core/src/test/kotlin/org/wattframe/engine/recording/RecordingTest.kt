@@ -547,6 +547,34 @@ class RecordingTest {
     }
 
     @Test
+    fun `what an earlier removal left never blocks removing a ride with the same id`() {
+        val first = store.create(RideMode.PLAN, 1_796_760_000_000, "simulated", 200, null)
+        val leftover = File(root, Disk.REMOVING_PREFIX + first.id).apply { mkdirs() }
+        val stuck = File(leftover, "stuck").apply { mkdirs() }
+        File(stuck, "file").writeText("x")
+        assertTrue(stuck.setWritable(false))
+        try {
+            // The ride is discarded while the leftover of an earlier one with its id is stuck.
+            first.discard()
+            assertNull(store.read(first.id))
+            assertEquals(emptyList(), store.ids())
+        } finally {
+            stuck.setWritable(true)
+        }
+    }
+
+    @Test
+    fun `a sessions folder given by a relative name is made on first use`() {
+        val relative = File("wattframe-recording-test-${System.nanoTime()}")
+        try {
+            val log = SessionStore(relative).create(RideMode.PLAN, 1_796_760_000_000, "simulated", 200, null)
+            assertEquals(listOf(log.id), SessionStore(relative).ids())
+        } finally {
+            relative.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `a required file emptied or cut at its start is reported`() {
         val ride = start(RideMode.PLAN, listOf(steady(6, 100)))
         ride.bench.time.advance(6_000)

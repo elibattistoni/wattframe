@@ -81,10 +81,12 @@ internal object Disk {
      * is gone all the same and this returns: what is left is removed by [removeLeftovers].
      */
     fun removeRide(dir: File) {
-        val parent = dir.parentFile
-        val hidden = File(parent, REMOVING_PREFIX + dir.name)
-        // A leftover of an earlier removal of a ride with the same name would block the rename.
-        deleteTree(hidden)
+        val parent = dir.absoluteFile.parentFile
+        // A name of its own: a leftover of an earlier removal of a ride with the same id stays
+        // where it is and never blocks this one.
+        var hidden = File(parent, REMOVING_PREFIX + dir.name)
+        var attempt = 1
+        while (Files.exists(hidden.toPath(), NO_LINKS)) hidden = File(parent, "$REMOVING_PREFIX${dir.name}-${++attempt}")
         Files.move(dir.toPath(), hidden.toPath(), StandardCopyOption.ATOMIC_MOVE)
         syncDirectory(parent)
         try {
