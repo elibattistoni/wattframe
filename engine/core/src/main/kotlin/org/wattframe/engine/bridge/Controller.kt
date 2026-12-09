@@ -185,14 +185,14 @@ class Controller(
     /**
      * `{ done }`: removes a recorded ride and everything recorded of it. True also if there
      * was no such ride: either way it is gone. False if it is the ride being recorded (that
-     * one is discarded, not deleted) or the folder could not be removed: the ride is then
-     * still whole.
+     * one is discarded, not deleted), the folder is not a ride that can be read, or it could
+     * not be removed: the ride is then still whole.
      *
      * @throws BadRequest if the id is not the name of a ride.
      */
     fun deleteRide(request: Map<String, Any?>): Map<String, Any?> {
         val id = Requests.rideId(request)
-        return mapOf("done" to (id != rideId && store.delete(id)))
+        return mapOf("done" to (id != rideId && store.deleteRecorded(id)))
     }
 
     fun state(): Map<String, Any?> = Results.snapshot(engine.snapshot(), rideId) + ("lastEnded" to lastEnded)

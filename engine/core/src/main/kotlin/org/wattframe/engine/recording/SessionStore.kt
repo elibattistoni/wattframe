@@ -202,6 +202,19 @@ class SessionStore internal constructor(private val root: File, private val sink
     }
 
     /**
+     * Removes a recorded ride on the rider's request: as [delete], but only a folder that
+     * reads as this ride ([entry]) is removed. True if there is no folder: the ride is gone
+     * either way. A folder that is not a ride (a start that failed, a header naming another
+     * ride, a newer version) is left for the engine's own cleanup.
+     */
+    fun deleteRecorded(id: String): Boolean {
+        if (!isId(id) || id in open || rootIsLink()) return false
+        if (!Files.exists(File(root, id).toPath(), LinkOption.NOFOLLOW_LINKS)) return true
+        if (entry(id) == null) return false
+        return delete(id)
+    }
+
+    /**
      * Removes a ride and everything recorded of it. False if it could not be removed, or is
      * still being recorded.
      */

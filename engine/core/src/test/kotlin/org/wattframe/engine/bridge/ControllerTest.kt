@@ -608,6 +608,20 @@ class ControllerTest {
     }
 
     @Test
+    fun `a folder that is not a ride that can be read is not deleted`() {
+        val id = rideAndEnd(free, 3)
+        val header = File(File(root, id), "header.csv")
+        header.writeText(header.readText().replace("id,$id", "id,20200101-000000"))
+        assertEquals(mapOf("done" to false), controller.deleteRide(mapOf("id" to id)))
+        assertTrue(File(root, id).isDirectory)
+
+        val noHeader = "20200101-000001"
+        File(root, noHeader).mkdirs()
+        assertEquals(mapOf("done" to false), controller.deleteRide(mapOf("id" to noHeader)))
+        assertTrue(File(root, noHeader).isDirectory)
+    }
+
+    @Test
     fun `a ride is deleted only by an id the engine makes`() {
         File(folder, "outside").mkdirs()
         for (id in listOf("../outside", "..", "", "sessions", "20261208-204512/..")) {
