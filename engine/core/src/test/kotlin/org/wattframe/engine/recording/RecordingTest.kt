@@ -672,4 +672,43 @@ class RecordingTest {
         // It is still listed, so that nothing removes it by mistake.
         assertEquals(listOf(ride.id), store.ids())
     }
+
+    @Test
+    fun `a ride's entry is read from its header and end file only`() {
+        val ride = start(RideMode.PLAN, listOf(steady(3, 100)))
+        ride.bench.time.advance(3_000)
+        val entry = assertNotNull(store.entry(ride.id))
+        assertEquals(ride.log.header, entry.header)
+        assertEquals(assertNotNull(store.read(ride.id)).end, entry.end)
+
+        // The rows are not read: a damaged rows file leaves the entry as it was.
+        file(ride, Format.ROWS_FILE).writeText("")
+        assertEquals(assertNotNull(store.read(ride.id)).end, assertNotNull(store.entry(ride.id)).end)
+
+        // An end file that cannot be read whole: the ride did not end properly.
+        file(ride, Format.END_FILE).writeText("version,1\nreason,comp")
+        assertNull(assertNotNull(store.entry(ride.id)).end)
+        file(ride, Format.END_FILE).delete()
+        assertNull(assertNotNull(store.entry(ride.id)).end)
+
+        // No header that this version can read, or no ride: no entry.
+        file(ride, Format.HEADER_FILE).writeText(file(ride, Format.HEADER_FILE).readText().replace("version,1", "version,2"))
+        assertNull(store.entry(ride.id))
+        assertNull(store.entry("20200101-000000"))
+        assertNull(store.entry("../outside"))
+    }
+
+    @Test
+    fun `a header that names another ride is not read under either name`() {
+        val first = start(RideMode.PLAN, listOf(steady(2, 100)))
+        first.bench.time.advance(2_000)
+        val other = "20200101-000000"
+        val header = file(first, Format.HEADER_FILE)
+        header.writeText(header.readText().replace("id,${first.id}", "id,$other"))
+
+        assertNull(store.entry(first.id))
+        assertNull(store.read(first.id))
+        assertNull(store.entry(other))
+        assertNull(store.read(other))
+    }
 }

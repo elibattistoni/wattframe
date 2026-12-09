@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useReducer, useRef } from "react";
 import styles from "./App.module.css";
+import { CompletedRidesProvider } from "./app/CompletedRidesContext";
 import { DraftProvider } from "./app/DraftContext";
 import { EngineProvider } from "./app/EngineContext";
 import { initialNavState, navReducer, systemBack, type Destination } from "./app/navigation";
@@ -46,13 +47,15 @@ export function App({
   return (
     <ProfileProvider store={store} initial={initialProfile}>
       <WorkoutsProvider store={store} initial={initialWorkouts}>
-        <DraftProvider store={store} initial={initialDraft}>
-          <RideSettingsProvider store={store} initial={initialRideSettings}>
-            <EngineProvider>
-              <Shell />
-            </EngineProvider>
-          </RideSettingsProvider>
-        </DraftProvider>
+        <CompletedRidesProvider store={store}>
+          <DraftProvider store={store} initial={initialDraft}>
+            <RideSettingsProvider store={store} initial={initialRideSettings}>
+              <EngineProvider>
+                <Shell />
+              </EngineProvider>
+            </RideSettingsProvider>
+          </DraftProvider>
+        </CompletedRidesProvider>
       </WorkoutsProvider>
     </ProfileProvider>
   );

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { EngineState, RideEnded, StartRequest } from "./engine";
-import { EngineStandIn } from "./engineStandIn";
+import { recordedRide } from "../test/recordedRide";
+import { EngineStandIn, STORE_KEY } from "./engineStandIn";
 
 const plan: StartRequest = {
   mode: "plan",
@@ -20,6 +21,8 @@ beforeEach(async () => {
     now: Date.UTC(2026, 11, 9, 7, 30, 5),
     toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout", "Date", "performance"],
   });
+  // The stand-in's disk: each test starts without recorded rides.
+  localStorage.clear();
   standIn = new EngineStandIn();
   updates = [];
   ended = [];
@@ -294,4 +297,151 @@ test("a free target's label is short", async () => {
   await expect(standIn.changeTarget({ watts: 120, label: "è".repeat(51) })).rejects.toMatchObject({
     code: "BAD_REQUEST",
   });
+});
+
+// ------------------------------------------------------------- recorded rides (slice 8)
+
+test("a ride is recorded one row a second and listed once it ended", async () => {
+  await standIn.startRide({
+    mode: "free",
+    ftp: 240,
+    target: { watts: 150, label: "Z2" },
+    info: "{}",
+  });
+  vi.advanceTimersByTime(3_000);
+  await standIn.pause();
+  vi.advanceTimersByTime(2_000);
+  await standIn.resume();
+  await standIn.changeTarget({ watts: 200, label: "Z3" });
+  vi.advanceTimersByTime(2_000);
+  // The ride being recorded is neither listed nor read.
+  expect((await standIn.listRides()).rides).toEqual([]);
+  expect((await standIn.readRide({ id: "20261209-073005" })).ride).toBeNull();
+  await standIn.end();
+
+  const { rides } = await standIn.listRides();
+  expect(rides).toEqual([
+    {
+      id: "20261209-073005",
+      mode: "free",
+      startedWallMs: Date.UTC(2026, 11, 9, 7, 30, 5),
+      source: "simulated",
+      ftp: 240,
+      end: expect.objectContaining({ reason: "user_end", workoutMs: 5_000, rows: 7 }) as unknown,
+    },
+  ]);
+  const ride = (await standIn.readRide({ id: "20261209-073005" })).ride;
+  expect(ride?.info).toBe("{}");
+  expect(ride?.steps.map((step) => [step.label, step.startMs])).toEqual([
+    ["Z2", 0],
+    ["Z3", 3_000],
+  ]);
+  expect(ride?.rows.state).toEqual([
+    "running",
+    "running",
+    "running",
+    "paused",
+    "paused",
+    "running",
+    "running",
+  ]);
+  expect(ride?.rows.workoutMs).toEqual([1_000, 2_000, 3_000, 3_000, 3_000, 4_000, 5_000]);
+  for (const column of Object.values(ride?.rows ?? {})) expect(column).toHaveLength(7);
+
+  // Kept on the stand-in's disk: a new page finds it.
+  expect((await new EngineStandIn().listRides()).rides.map((item) => item.id)).toEqual([
+    "20261209-073005",
+  ]);
+});
+
+test("a discarded ride is not kept, and rides are listed newest first", async () => {
+  await standIn.startRide(plan);
+  vi.advanceTimersByTime(16_000);
+  vi.advanceTimersByTime(60_000);
+  await standIn.startRide({ mode: "free", target: { watts: 150 } });
+  vi.advanceTimersByTime(2_000);
+  await standIn.discard();
+  vi.advanceTimersByTime(60_000);
+  await standIn.startRide({ mode: "free", target: { watts: 150 } });
+  vi.advanceTimersByTime(2_000);
+  await standIn.end();
+
+  const { rides } = await standIn.listRides();
+  expect(rides.map((ride) => [ride.mode, ride.end.reason])).toEqual([
+    ["free", "user_end"],
+    ["plan", "complete"],
+  ]);
+  // A ride without an FTP is recorded without one.
+  expect(rides[0]?.ftp).toBeNull();
+});
+
+test("two rides that start in the same second get their own ids", async () => {
+  await standIn.startRide({ mode: "free", target: { watts: 150 } });
+  await standIn.end();
+  await standIn.startRide({ mode: "free", target: { watts: 150 } });
+  await standIn.end();
+  expect((await standIn.listRides()).rides.map((ride) => ride.id).sort()).toEqual([
+    "20261209-073005",
+    "20261209-073005-2",
+  ]);
+});
+
+test("a ride is read only by an id the engine makes", async () => {
+  for (const id of ["../x", "", "20261209", "20261209-073005-1000"]) {
+    await expect(standIn.readRide({ id })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  }
+  await expect(standIn.readRide({} as { id: string })).rejects.toMatchObject({
+    code: "BAD_REQUEST",
+  });
+  await expect(standIn.readRide({ id: 5 } as unknown as { id: string })).rejects.toMatchObject({
+    code: "BAD_REQUEST",
+  });
+  expect((await standIn.readRide({ id: "20200101-000000" })).ride).toBeNull();
+});
+
+test("what is in the stand-in's storage and is not a list of rides reads as none", async () => {
+  localStorage.setItem(STORE_KEY, "not json");
+  expect((await new EngineStandIn().listRides()).rides).toEqual([]);
+  localStorage.setItem(STORE_KEY, JSON.stringify([{ id: "../x", rows: {} }, 5]));
+  expect((await new EngineStandIn().listRides()).rides).toEqual([]);
+});
+
+test("one damaged record hides only itself", async () => {
+  const intact = recordedRide([{ seconds: 3, watts: 150 }], { name: "Intact" });
+  const later = Date.UTC(2026, 11, 5, 8);
+  const damaged = [
+    { ...recordedRide([{ seconds: 3, watts: 150 }], { startedWallMs: later }), end: undefined },
+    {
+      ...recordedRide([{ seconds: 3, watts: 150 }], { startedWallMs: later + 1000 }),
+      rows: { ...intact.rows, powerW: [150] },
+    },
+    { ...recordedRide([{ seconds: 3, watts: 150 }], { startedWallMs: later + 2000 }), mode: "x" },
+    {
+      ...recordedRide([{ seconds: 3, watts: 150 }], { startedWallMs: later + 3000 }),
+      end: { reason: "user_end" },
+    },
+  ];
+  localStorage.setItem(STORE_KEY, JSON.stringify([intact, ...damaged]));
+  const fresh = new EngineStandIn();
+  expect((await fresh.listRides()).rides.map((ride) => ride.id)).toEqual([intact.id]);
+  expect((await fresh.readRide({ id: intact.id })).ride?.info).toBe(intact.info);
+  expect((await fresh.readRide({ id: damaged[0]?.id ?? "" })).ride).toBeNull();
+});
+
+test("rides of one second are listed as the engine lists them: -10 after -9", async () => {
+  const at = Date.UTC(2026, 11, 5, 8);
+  const rides = [1, 2, 9, 10, 11].map((n) =>
+    recordedRide([{ seconds: 2, watts: 150 }], {
+      startedWallMs: at,
+      id: n === 1 ? "20261205-080000" : `20261205-080000-${n}`,
+    }),
+  );
+  localStorage.setItem(STORE_KEY, JSON.stringify(rides));
+  expect((await new EngineStandIn().listRides()).rides.map((ride) => ride.id)).toEqual([
+    "20261205-080000-11",
+    "20261205-080000-10",
+    "20261205-080000-9",
+    "20261205-080000-2",
+    "20261205-080000",
+  ]);
 });

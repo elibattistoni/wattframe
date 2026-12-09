@@ -113,6 +113,80 @@ export interface CommandAnswer {
   state: EngineState;
 }
 
+/** How a recorded ride ended: the same as `RideEnded`, without the ride's id and mode. */
+export type RecordedEnd = Omit<RideEnded, "rideId" | "mode">;
+
+/** A completed ride as the list of rides gives it: read from its header and end only. */
+export interface RideEntry {
+  /** The name of its folder: its start time in UTC, as `20261208-204512`. */
+  id: string;
+  mode: RideMode;
+  /** The time of day the ride started, in milliseconds since 1970. */
+  startedWallMs: number;
+  /** Where power and cadence came from: `simulated` in R0.2. */
+  source: string;
+  /** The FTP the ride was ridden at; null if the rider had none. */
+  ftp: number | null;
+  end: RecordedEnd;
+}
+
+/** A step of a recorded ride, and where it began on the workout clock. */
+export interface RecordedStep {
+  index: number;
+  startMs: number;
+  /** 0 for a steady free target, which has no end. */
+  durationMs: number;
+  startW: number;
+  endW: number;
+  /** What the interface gave the step: the block's index in a plan, a label in free mode. */
+  label: string;
+}
+
+/**
+ * The rows of a recorded ride, one per second of the session clock, as one list per column:
+ * row `i` is the `i`-th value of every list. A missing value is null, never 0.
+ */
+export interface RecordedRows {
+  wallMs: number[];
+  /** Never "none": a row is written only during a ride. */
+  state: Exclude<RideState, "none">[];
+  holdReason: (HoldReason | null)[];
+  workoutMs: number[];
+  stepIndex: number[];
+  targetW: number[];
+  appliedW: (number | null)[];
+  powerW: (number | null)[];
+  cadenceRpm: (number | null)[];
+  heartRateBpm: (number | null)[];
+}
+
+export interface RecordedEvent {
+  wallMs: number;
+  sessionMs: number;
+  workoutMs: number;
+  /** "pause", "hold", "target", a link error... */
+  type: string;
+  detail: string;
+}
+
+/** A recorded ride, whole. */
+export interface RecordedRide extends Omit<RideEntry, "end"> {
+  /** What the interface kept with the ride when it started, as it gave it. */
+  info: string | null;
+  /** Null for a ride that did not end properly. */
+  end: RecordedEnd | null;
+  steps: RecordedStep[];
+  rows: RecordedRows;
+  events: RecordedEvent[];
+  /** Lines that were cut off or damaged, and left out. */
+  droppedLines: number;
+  /**
+   * Files that are missing or could not be read whole: what they held is not here, so a
+   * summary of the ride is incomplete. Empty when everything was read.
+   */
+  unreadableFiles: string[];
+}
+
 /** The codes of a refused call: `error.code`. */
 export type EngineErrorCode = "BAD_REQUEST" | "RECORDING_FAILED" | "ENGINE_ERROR";
 
@@ -127,6 +201,16 @@ export interface WattFrameEnginePlugin {
   discard(): Promise<CommandAnswer>;
   /** Free mode only. */
   changeTarget(target: FreeTarget): Promise<CommandAnswer>;
+  /**
+   * The completed rides, newest first: each ended properly and was not discarded. The ride
+   * being recorded is never listed, nor one that did not end properly.
+   */
+  listRides(): Promise<{ rides: RideEntry[] }>;
+  /**
+   * A recorded ride, whole. Null if there is none by that id, or it is the ride being
+   * recorded. An id the engine did not make is refused (`BAD_REQUEST`).
+   */
+  readRide(request: { id: string }): Promise<{ ride: RecordedRide | null }>;
   addListener(
     event: "update",
     listener: (state: EngineState) => void,

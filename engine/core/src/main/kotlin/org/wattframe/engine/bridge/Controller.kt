@@ -1,6 +1,7 @@
 package org.wattframe.engine.bridge
 
 import org.wattframe.engine.Clock
+import org.wattframe.engine.EndReason
 import org.wattframe.engine.RideResult
 import org.wattframe.engine.RideState
 import org.wattframe.engine.SessionEngine
@@ -107,8 +108,9 @@ class Controller(
     class Reply(val body: Map<String, Any?>, val rideExists: Boolean)
 
     /**
-     * One call of the plugin, by its method name: `getState` answers the state itself, every
-     * other method `{ done, state }` or `{ result, state }`.
+     * One call of the plugin, by its method name: `getState` answers the state itself,
+     * `listRides` and `readRide` the recorded rides ([listRides], [readRide]), every other
+     * method `{ done, state }` or `{ result, state }`.
      *
      * @throws BadRequest for an unknown method or a request that cannot be used.
      * @throws RecordingFailed as [start].
@@ -125,10 +127,41 @@ class Controller(
             "end" -> end()
             "discard" -> discard()
             "changeTarget" -> changeTarget(data)
+            "listRides" -> return Reply(listRides(), rideExists(state()))
+            "readRide" -> return Reply(readRide(data), rideExists(state()))
             else -> throw BadRequest("unknown method: $method")
         }
         @Suppress("UNCHECKED_CAST")
         return Reply(answer, rideExists(answer["state"] as Map<String, Any?>))
+    }
+
+    /**
+     * `{ rides }`: the completed rides, newest first, each as [Results.rideEntry]. A completed
+     * ride ended properly and was not discarded; the ride being recorded is never one. A ride
+     * that did not end properly is not listed here (what to do with it comes later), nor one
+     * whose header cannot be read.
+     */
+    fun listRides(): Map<String, Any?> {
+        val rides = store.ids().asReversed().mapNotNull { id ->
+            if (id == rideId) return@mapNotNull null
+            val entry = store.entry(id) ?: return@mapNotNull null
+            val end = entry.end ?: return@mapNotNull null
+            if (end.reason == EndReason.DISCARDED) null else Results.rideEntry(entry)
+        }
+        return mapOf("rides" to rides)
+    }
+
+    /**
+     * `{ ride }`: a recorded ride, whole ([Results.recording]), or null if there is none by
+     * that id, its header cannot be read, or it is the ride being recorded: that one is
+     * read once it has ended.
+     *
+     * @throws BadRequest if the id is not the name of a ride.
+     */
+    fun readRide(request: Map<String, Any?>): Map<String, Any?> {
+        val id = Requests.rideId(request)
+        val recording = if (id == rideId) null else store.read(id)
+        return mapOf("ride" to recording?.let(Results::recording))
     }
 
     fun state(): Map<String, Any?> = Results.snapshot(engine.snapshot(), rideId) + ("lastEnded" to lastEnded)

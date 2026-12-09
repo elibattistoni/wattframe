@@ -4,6 +4,7 @@ import kotlin.math.floor
 import org.wattframe.engine.RideMode
 import org.wattframe.engine.RideSetup
 import org.wattframe.engine.Step
+import org.wattframe.engine.recording.SessionStore
 
 /** A request from the interface that cannot be used. Its message says why, for a log. */
 class BadRequest(message: String) : Exception(message)
@@ -86,6 +87,17 @@ object Requests {
         }
         RideSetup.stepProblem(RideMode.FREE, step)?.let { throw BadRequest(it) }
         return step
+    }
+
+    /**
+     * `{ id }`: a recorded ride, by the name of its folder. Only a name the engine makes is
+     * accepted (`SessionStore.isId`), so it can never point out of the sessions folder.
+     */
+    fun rideId(request: Map<String, Any?>): String {
+        val id = request["id"] ?: throw BadRequest("id is missing")
+        if (id !is String) throw BadRequest("id is not text")
+        if (!SessionStore.isId(id)) throw BadRequest("id is not the name of a ride")
+        return id
     }
 
     private fun planSteps(value: Any?): List<Step> {

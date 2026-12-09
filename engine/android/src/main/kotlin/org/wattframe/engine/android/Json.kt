@@ -18,16 +18,22 @@ internal object Json {
 
     fun toObject(map: Map<String, Any?>): JSObject {
         val json = JSObject()
-        for ((key, value) in map) {
-            @Suppress("UNCHECKED_CAST")
-            val v: Any = when (value) {
-                null -> JSONObject.NULL
-                is Map<*, *> -> toObject(value as Map<String, Any?>)
-                else -> value
-            }
-            json.put(key, v)
-        }
+        for ((key, value) in map) json.put(key, toJson(value))
         return json
+    }
+
+    /**
+     * A list must become a [JSONArray] here: `JSONObject.put` keeps any other object as it
+     * is, and writes it out later as the text of its `toString()`.
+     */
+    private fun toJson(value: Any?): Any = when (value) {
+        null -> JSONObject.NULL
+        is Map<*, *> -> {
+            @Suppress("UNCHECKED_CAST")
+            toObject(value as Map<String, Any?>)
+        }
+        is List<*> -> JSONArray().also { array -> for (item in value) array.put(toJson(item)) }
+        else -> value
     }
 
     private fun toValue(value: Any?): Any? = when (value) {

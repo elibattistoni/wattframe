@@ -19,6 +19,9 @@ data class RideHeader(
     val ftpW: Int?,
 )
 
+/** A ride as a list shows it: what it is, and how it ended (null if it did not end properly). */
+class RideEntry(val header: RideHeader, val end: RideResult?)
+
 /** A step of a recorded ride and where it began on the workout clock. */
 data class RecordedStep(val index: Int, val startMs: Long, val step: Step)
 
