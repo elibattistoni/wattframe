@@ -422,7 +422,9 @@ before the app is shown (`src/app/Startup.tsx`), so no view has a loading state.
 `ride.json` holds `{ version, mode }`: the tab of the Ride ready view the rider chose last
 (`"plan"` or `"free"`, `src/storage/rideFile.ts`). It is written in the background when the
 tab changes; a write that fails is not reported, and the next start of the app opens on the
-tab saved before. Without the file the view opens on Free ride.
+tab saved before. Without the file the view opens on Free ride. It is a preference, not
+the rider's data: if it cannot be read, the view also opens on Free ride, the app opens as
+usual, and the file is left as it is (the one exception to the next rule).
 
 `profile.json` holds `{ version, ftp, name }`. The name was added without raising the
 version: a file without it reads as "no name". A name is optional, trimmed and at most 40
@@ -693,7 +695,8 @@ while one exists.
   `engineFollower`), whatever view is shown. `RideView` decides from it alone: a ride that
   is running, paused or on hold is shown wherever it was started, and a view that opens
   never starts a second one. When a ride starts or ends, the focus moves to the title of
-  the view that took the place of the one the rider was on.
+  the view that took the place of the one the rider was on, unless the rider has moved the
+  focus out of the Ride view meanwhile (to the bottom bar, for example).
 - **Ride ready view** (`RideReadyView.tsx`): the tabs "Planned workout" and "Free ride"; it
   opens on the one chosen last (`ride.json`, held by `RideSettingsContext.tsx`). In free
   mode the rider picks how the ride starts, as radio buttons drawn as tiles:
@@ -709,7 +712,10 @@ while one exists.
     taps Start again.
   - The hint and Start are pinned to the bottom of the view: on a phone shorter than the
     design the tiles scroll under them, so Start is always in reach.
-- **Starting:** Start is held while its answer is on its way, so two taps start one ride.
+- **Starting:** the start goes through `EngineProvider.startRide`, which holds it while its
+  answer is on its way: a second tap, even from a Ride view left and opened again, gets the
+  same answer instead of sending a second start. Both tab panels stay mounted (the other one
+  hidden), so the chosen tile survives a look at the other tab.
   `started` and `already_riding` read the state again; the view then shows the ride.
   `not_in_front`, `trainer_not_ready`, `invalid_setup` and a refused call (`RECORDING_FAILED`
   or any other code) say so above Start and start nothing. Start waits while the engine says
