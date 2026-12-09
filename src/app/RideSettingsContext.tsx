@@ -1,7 +1,7 @@
 import { createContext, use, useRef, useState } from "react";
 import type { FreeStart } from "../features/ride/freeStart";
 import type { FileStore } from "../storage/fileStore";
-import { toggleRideMetric, type RideMetricId } from "../domain/rideMetrics";
+import { toggleRideMetric, type RideMetricId, type RideMetricMode } from "../domain/rideMetrics";
 import { saveRideSettings, type RideReadyMode, type RideSettings } from "../storage/rideFile";
 
 interface RideSettingsContextValue {
@@ -12,11 +12,11 @@ interface RideSettingsContextValue {
    */
   chooseMode: (mode: RideReadyMode) => void;
   /**
-   * Turns a value shown on the Ride view on or off, at once, and writes it. At four on, a
-   * fifth does not turn on. Each change starts from the one before it, so two taps before
-   * the screen draws again both count.
+   * Turns a value shown on the Ride view of a free or a planned ride on or off, at once, and
+   * writes it. At four on, a fifth does not turn on. Each change starts from the one before
+   * it, so two taps before the screen draws again both count.
    */
-  toggleMetric: (id: RideMetricId, on: boolean) => void;
+  toggleMetric: (mode: RideMetricMode, id: RideMetricId, on: boolean) => void;
   /** Turns the block change alerts (sound and screen edge) on or off, at once, and writes it. */
   setBlockAlerts: (on: boolean) => void;
   /**
@@ -63,12 +63,12 @@ export function RideSettingsProvider({ store, initial, children }: RideSettingsP
     if (mode !== latest.current.mode) change({ mode });
   }
 
-  function toggleMetric(id: RideMetricId, on: boolean) {
-    const before = latest.current.metrics;
-    const metrics = toggleRideMetric(before, id, on);
-    if (metrics.length === before.length && metrics.every((other, i) => other === before[i]))
-      return;
-    change({ metrics });
+  function toggleMetric(mode: RideMetricMode, id: RideMetricId, on: boolean) {
+    const key = mode === "plan" ? "planMetrics" : "metrics";
+    const before = latest.current[key];
+    const after = toggleRideMetric(before, id, on, mode);
+    if (after.length === before.length && after.every((other, i) => other === before[i])) return;
+    change({ [key]: after });
   }
 
   function setBlockAlerts(on: boolean) {
