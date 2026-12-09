@@ -22,6 +22,11 @@ interface WorkoutsContextValue {
    * it all the same. Does nothing otherwise, and nothing if the phone cannot be read.
    */
   refresh: () => Promise<void>;
+  /**
+   * False after a write failed, until the list is read from the phone again: a workout
+   * listed may be gone from the phone, or one not listed may be there.
+   */
+  confirmed: boolean;
 }
 
 const WorkoutsContext = createContext<WorkoutsContextValue | null>(null);
@@ -46,6 +51,8 @@ export function WorkoutsProvider({ store, initial, children }: WorkoutsProviderP
    * and so does the Workouts view when it opens (`refresh`).
    */
   const unsure = useRef(false);
+  /** `unsure`, for the views: whether the list shown is the one on the phone. */
+  const [confirmed, setConfirmed] = useState(true);
 
   /** Reads the list from the phone if a failed write left it unknown. */
   const settle = useCallback(async () => {
@@ -54,6 +61,7 @@ export function WorkoutsProvider({ store, initial, children }: WorkoutsProviderP
     saved.current = now;
     setWorkouts(now);
     unsure.current = false;
+    setConfirmed(true);
   }, [store]);
 
   const refresh = useCallback((): Promise<void> => {
@@ -74,6 +82,7 @@ export function WorkoutsProvider({ store, initial, children }: WorkoutsProviderP
         next = await write(saved.current);
       } catch (error) {
         unsure.current = true;
+        setConfirmed(false);
         throw error;
       }
       saved.current = next;
@@ -99,7 +108,7 @@ export function WorkoutsProvider({ store, initial, children }: WorkoutsProviderP
     });
 
   return (
-    <WorkoutsContext value={{ workouts, saveWorkout, deleteWorkout, refresh }}>
+    <WorkoutsContext value={{ workouts, saveWorkout, deleteWorkout, refresh, confirmed }}>
       {children}
     </WorkoutsContext>
   );

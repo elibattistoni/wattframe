@@ -58,7 +58,7 @@ export function PlannedWorkoutView({
   onStart,
 }: PlannedWorkoutViewProps) {
   const id = useId();
-  const { workouts, saveWorkout, deleteWorkout } = useWorkouts();
+  const { workouts, saveWorkout, deleteWorkout, confirmed } = useWorkouts();
   const { draft, replaceDraft, saving } = useDraft();
   const [open, setOpen] = useState<Open | null>(null);
   /** Edit or Duplicate is writing the Builder, from the actions sheet. */
@@ -75,9 +75,11 @@ export function PlannedWorkoutView({
 
   // The Builder's blocks would be lost unless a planned workout holds the same ones: saved
   // already (also when the Builder could not be emptied after), or an edit that changed
-  // nothing. A save that was only tried does not count.
+  // nothing. A save that was only tried does not count, and while a failed write leaves the
+  // list unconfirmed, a workout listed may be gone: then any blocks count as at risk.
   const loses =
-    draft.blocks.length > 0 && !workouts.some((each) => sameBlocks(each.blocks, draft.blocks));
+    draft.blocks.length > 0 &&
+    !(confirmed && workouts.some((each) => sameBlocks(each.blocks, draft.blocks)));
 
   async function load(next: Draft) {
     await replaceDraft(next);

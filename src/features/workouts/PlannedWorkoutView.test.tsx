@@ -401,3 +401,22 @@ test("Edit without a question keeps its sheet while it writes, and says so if it
   expect(bottomBar()).toBeNull();
   expect(await loadDraft(store)).toEqual({ blocks: [] });
 });
+
+test("after a write that failed, Duplicate asks: a listed copy of the blocks may be gone", async () => {
+  // The Builder holds the same blocks as Threshold 2×12.
+  const store = await openApp({ draft: { blocks: threshold.blocks } });
+  fireEvent.click(rowOf("Easy hour"));
+  action(/^Delete/);
+  const write = store.disk.write;
+  store.disk.write = () => Promise.reject(new Error("storage is full"));
+  fireEvent.click(inSheet("Delete"));
+  await screen.findByRole("alert");
+  store.disk.write = write;
+  fireEvent.click(inSheet("Cancel"));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+  action(/^Duplicate/);
+
+  expect(screen.getByRole("dialog", { name: "Replace your blocks?" })).toBeTruthy();
+  expect(await loadDraft(store)).toEqual({ blocks: threshold.blocks });
+});
