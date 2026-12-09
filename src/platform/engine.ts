@@ -302,37 +302,40 @@ export interface EngineFollower {
 }
 
 /**
- * Whether the engine made [state] before [last], so it must not replace it:
- * - the same ride, with a lower `sessionMs`. That clock never stops (unlike `workoutMs`,
- *   which stands still while paused or on hold), so a lower one was made earlier. An equal
- *   one cannot be ordered and passes.
- * - a ride that [last] says has ended: the engine sets `lastEnded` before the update that
- *   says there is no ride, and a ride never comes back once ended.
- * Any other state passes: no ride, or a new one.
+ * When the engine made [state], compared with [last], as far as what they say can tell:
+ * - `before` or `after`: the same ride, with a lower or a higher `sessionMs`. That clock never
+ *   stops (unlike `workoutMs`, which stands still while paused or on hold), so it orders any
+ *   two states of one ride.
+ * - `before`: a ride that [last] says has ended. The engine sets `lastEnded` before the update
+ *   that says there is no ride, a ride never comes back once ended, and an id is never given
+ *   out twice while the app runs.
+ * - null: anything else (no ride, another ride, an equal clock). The order they began in
+ *   decides.
  */
-function madeBefore(state: EngineState, last: EngineState): boolean {
+function madeWhen(state: EngineState, last: EngineState): "before" | "after" | null {
   const ride = state.rideId;
-  if (typeof ride !== "string") return false;
-  if (ride === last.lastEnded?.rideId) return true;
-  return ride === last.rideId && state.sessionMs < last.sessionMs;
+  if (typeof ride !== "string") return null;
+  if (ride === last.lastEnded?.rideId) return "before";
+  if (ride !== last.rideId || state.sessionMs === last.sessionMs) return null;
+  return state.sessionMs < last.sessionMs ? "before" : "after";
 }
 
 /** `followEngine`, with a way to read the state again. */
 export function engineFollower(onState: (state: EngineState) => void): EngineFollower {
   let following = true;
-  // Every read and every update gets a number, in the order they began. A state is passed on
-  // only if nothing that began after it has been passed on: an older state never replaces a
-  // newer one, and of two reads the later one wins.
+  // Every read and every update gets a number, in the order they began. Where what the states
+  // say cannot order them (see `madeWhen`), a state is passed on only if nothing that began
+  // after it has been passed on: of two reads the later one wins. Where it can, it decides:
+  // an update made before a read's answer may cross it on the bridge and arrive after it, and
+  // an answer made after an update may arrive after it although its read began first.
   let begun = 0;
   let shown = 0;
-  // The order a state began in is not when the engine made it: an update made before a read's
-  // answer may still cross it on the bridge and arrive after it. What the state says decides
-  // too (see `madeBefore`).
   let last: EngineState | null = null;
   const show = (order: number, state: EngineState) => {
-    if (!following || order < shown) return;
-    if (last !== null && madeBefore(state, last)) return;
-    shown = order;
+    if (!following) return;
+    const made = last === null ? null : madeWhen(state, last);
+    if (made === "before" || (made === null && order < shown)) return;
+    shown = Math.max(shown, order);
     last = state;
     onState(state);
   };

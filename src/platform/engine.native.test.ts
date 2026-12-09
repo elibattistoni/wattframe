@@ -198,3 +198,30 @@ test("no ride and a new ride always pass; a ride that ended never comes back", (
   expect(seen.map((state) => state.rideId)).toEqual(["r1", null, "r2", null, "r3"]);
   stop();
 });
+
+test("a read's answer made after an update wins, whichever arrives first", async () => {
+  const answers: ((state: Partial<EngineState>) => void)[] = [];
+  native.getState.mockImplementation(
+    () => new Promise<Partial<EngineState>>((resolve) => answers.push(resolve)),
+  );
+  const seen: Partial<EngineState>[] = [];
+  const follower = engineFollower((state) => seen.push(state));
+  const ride = { rideId: "r1" } as const;
+  answers[0]?.({ ...ride, state: "running", sessionMs: 10_000 });
+  await flush();
+
+  // The read began first, but the engine answered it after the update it had already sent.
+  follower.read();
+  native.updates[0]?.({ ...ride, state: "running", sessionMs: 11_000 });
+  answers[1]?.({ ...ride, state: "hold", sessionMs: 12_000 });
+  await flush();
+  expect(seen.map((state) => state.sessionMs)).toEqual([10_000, 11_000, 12_000]);
+
+  // The other way round: the answer arrives first, the older update after it is dropped.
+  follower.read();
+  answers[2]?.({ ...ride, state: "running", sessionMs: 14_000 });
+  await flush();
+  native.updates[0]?.({ ...ride, state: "hold", sessionMs: 13_000 });
+  expect(seen.at(-1)).toEqual({ ...ride, state: "running", sessionMs: 14_000 });
+  follower.stop();
+});
