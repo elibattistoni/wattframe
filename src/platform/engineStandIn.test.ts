@@ -252,3 +252,46 @@ test("out of sight nothing starts or continues a ride", async () => {
   expect((await standIn.resume()).done).toBe(true);
   hidden.mockRestore();
 });
+
+// ------------------------------------------------------------ review round 2
+
+test("an end comes before the update that says there is no ride, and stays in the state", async () => {
+  const events: string[] = [];
+  await standIn.addListener("rideEnded", () => events.push("rideEnded"));
+  await standIn.addListener("update", (state: EngineState) => events.push(`update:${state.state}`));
+  const { state } = await standIn.startRide(plan);
+  events.length = 0;
+  await standIn.end();
+  expect(events).toEqual(["rideEnded", "update:none"]);
+  const after = await standIn.getState();
+  expect(after.lastEnded).toMatchObject({ rideId: state.rideId, reason: "user_end" });
+});
+
+test("a start finds a ride that a listener of the last ride's end started", async () => {
+  let restarted = false;
+  await standIn.addListener("rideEnded", () => {
+    if (restarted) return;
+    restarted = true;
+    void standIn.startRide(plan);
+  });
+  await standIn.startRide(plan);
+  vi.advanceTimersByTime(14_000);
+  // Past the plan's end, before the next second's tick.
+  const now = performance.now();
+  const spy = vi.spyOn(performance, "now").mockReturnValue(now + 1_500);
+  const answer = await standIn.startRide(plan);
+  spy.mockRestore();
+  expect(restarted).toBe(true);
+  expect(answer.result).toBe("already_riding");
+  expect(vi.getTimerCount()).toBe(1);
+});
+
+test("a free target's label is short", async () => {
+  await expect(
+    standIn.startRide({ mode: "free", target: { watts: 100, label: "z".repeat(101) } }),
+  ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  await standIn.startRide({ mode: "free", target: { watts: 100, label: "z".repeat(100) } });
+  await expect(standIn.changeTarget({ watts: 120, label: "è".repeat(51) })).rejects.toMatchObject({
+    code: "BAD_REQUEST",
+  });
+});

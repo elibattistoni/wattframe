@@ -34,6 +34,7 @@ const MAX_TARGET_W = 2000;
 const MAX_SECONDS = 24 * 60 * 60;
 const MAX_STEPS = 2000;
 const MAX_INFO_BYTES = 64 * 1024;
+const MAX_LABEL_BYTES = 100;
 const MAX_BLOCK = 2_147_483_647;
 const REST_BPM = 62;
 
@@ -86,16 +87,19 @@ function whole(value: unknown, name: string, min: number, max: number): number {
   return value;
 }
 
-function text(value: unknown, name: string): string | null {
+function text(value: unknown, name: string, maxBytes: number): string | null {
   if (!given(value)) return null;
   if (typeof value !== "string") throw new BadRequest(`${name} is not text`);
+  if (new TextEncoder().encode(value).length > maxBytes) {
+    throw new BadRequest(`${name} is longer than ${maxBytes} bytes`);
+  }
   return value;
 }
 
 export function freeStep(value: unknown): StandInStep {
   const target = asObject(value, "target");
   const startW = whole(target.watts, "watts", 0, MAX_TARGET_W);
-  const label = text(target.label, "label") ?? "";
+  const label = text(target.label, "label", MAX_LABEL_BYTES) ?? "";
   if (!given(target.toWatts)) {
     if (given(target.seconds)) throw new BadRequest("a steady target has no seconds");
     return { durationMs: 0, startW, endW: startW, label };
@@ -150,6 +154,7 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
   private timer: ReturnType<typeof setInterval> | null = null;
   private powerW = 0;
   private heartRateBpm = REST_BPM;
+  private lastEnded: RideEnded | null = null;
 
   constructor() {
     super();
@@ -169,10 +174,7 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
     try {
       const req = asObject(request, "request");
       const ftp = given(req.ftp) ? whole(req.ftp, "ftp", 1, MAX_TARGET_W) : null;
-      const info = text(req.info, "info");
-      if (info !== null && new TextEncoder().encode(info).length > MAX_INFO_BYTES) {
-        throw new BadRequest(`info is longer than ${MAX_INFO_BYTES} bytes`);
-      }
+      text(req.info, "info", MAX_INFO_BYTES);
       let steps: StandInStep[];
       let mode: RideMode;
       if (req.mode === "plan") {
@@ -185,7 +187,9 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
         throw new BadRequest(`unknown mode: ${String(req.mode)}`);
       }
 
-      if (this.current()) return this.started("already_riding");
+      // Bringing the ride up to now can end it, and a listener of that end can start another.
+      this.current();
+      if (this.ride) return this.started("already_riding");
       if (outOfSight()) return this.started("not_in_front");
 
       const starts: number[] = [];
@@ -314,7 +318,7 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
     this.notifyListeners("update", this.state());
   }
 
-  /** Ends the ride: the last update says there is none, then the end is sent once. */
+  /** Ends the ride, in the plugin's order: the end once, then the update that says there is none. */
   private finish(reason: EndReason): boolean {
     const ride = this.ride;
     if (!ride) return false;
@@ -333,8 +337,9 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
       missedSeconds: 0,
       writeErrors: 0,
     };
-    this.notifyListeners("update", this.state());
+    this.lastEnded = ended;
     this.notifyListeners("rideEnded", ended, true);
+    this.notifyListeners("update", this.state());
     return true;
   }
 
@@ -354,6 +359,7 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
       heartRateBpm: ride ? Math.round(this.heartRateBpm) : null,
       missedSeconds: 0,
       writeErrors: 0,
+      lastEnded: this.lastEnded,
     };
     if (!ride) {
       return {

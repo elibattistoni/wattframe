@@ -58,9 +58,14 @@ export interface EngineState {
   missedSeconds: number;
   /** Rows and events that could not be written. The ride went on. */
   writeErrors: number;
+  /**
+   * How the last ride ended, or null if none has ended since the app started. The same as
+   * the last `rideEnded` event: a view that missed the event finds it here.
+   */
+  lastEnded: RideEnded | null;
 }
 
-/** How a ride ended. Sent once per ride. */
+/** How a ride ended. Sent once per ride, before the update that says there is no ride. */
 export interface RideEnded {
   rideId: string;
   reason: EndReason;
@@ -143,31 +148,28 @@ export const engine = registerPlugin<WattFrameEnginePlugin>("WattFrameEngine", {
  */
 export function followEngine(onState: (state: EngineState) => void): () => void {
   let following = true;
-  // Counts the states received. A read whose answer arrives after a newer state is dropped,
-  // so an older state never replaces a newer one.
-  let received = 0;
+  // Every read and every update gets a number, in the order they began. A state is passed on
+  // only if nothing that began after it has been passed on: an older state never replaces a
+  // newer one, and of two reads the later one wins.
+  let begun = 0;
+  let shown = 0;
+  const show = (order: number, state: EngineState) => {
+    if (!following || order < shown) return;
+    shown = order;
+    onState(state);
+  };
   const handles: Promise<PluginListenerHandle>[] = [];
   const read = () => {
-    const asked = received;
+    const order = ++begun;
     engine.getState().then(
-      (state) => {
-        if (!following || received !== asked) return;
-        received++;
-        onState(state);
-      },
+      (state) => show(order, state),
       () => {
         // The next update or the next return to the front reads it again.
       },
     );
   };
 
-  handles.push(
-    engine.addListener("update", (state) => {
-      if (!following) return;
-      received++;
-      onState(state);
-    }),
-  );
+  handles.push(engine.addListener("update", (state) => show(++begun, state)));
   if (Capacitor.isNativePlatform()) {
     handles.push(
       CapacitorApp.addListener("resume", () => {
