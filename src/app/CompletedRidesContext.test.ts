@@ -118,3 +118,27 @@ test("a kept summary of another ride under the same id is worked out again", asy
   expect(source.readRide).toHaveBeenCalledTimes(1);
   expect((await loadRideSummaries(store)).get(old.id)?.name).toBe("New");
 });
+
+test("a ride whose recording cannot be summed up hides only itself", async () => {
+  const intact = ride(0, "Intact");
+  const farFuture = recordedRide([{ seconds: 60, watts: 150 }], {
+    startedWallMs: 8.64e15 + 1000,
+    id: "20261203-080000",
+    name: "Far future",
+  });
+  const badPower = recordedRide([{ seconds: 60, watts: 150 }], {
+    startedWallMs: intact.startedWallMs + 3_600_000,
+    name: "Bad power",
+  });
+  (badPower.rows.powerW as unknown[])[10] = "lots";
+  const broken = recordedRide([{ seconds: 60, watts: 150 }], {
+    startedWallMs: intact.startedWallMs + 7_200_000,
+    name: "Broken rows",
+  });
+  (broken.rows as unknown as Record<string, unknown>).powerW = null;
+
+  const store = memoryFileStore();
+  const rides = await loadCompleted(store, sourceOf([intact, farFuture, badPower, broken]), 250);
+  expect(rides.map((item) => item.name)).toEqual(["Intact"]);
+  expect([...(await loadRideSummaries(store)).keys()]).toEqual([intact.id]);
+});

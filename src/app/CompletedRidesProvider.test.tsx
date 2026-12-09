@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useEffect } from "react";
 import { expect, test, vi } from "vitest";
 import type { RecordedRide } from "../platform/engine";
@@ -10,7 +10,7 @@ import {
   useCompletedRides,
   type CompletedSource,
 } from "./CompletedRidesContext";
-import { ProfileProvider } from "./ProfileContext";
+import { ProfileProvider, useProfile } from "./ProfileContext";
 
 const ride = (day: number, name: string) =>
   recordedRide([{ seconds: 60, watts: 160 }], {
@@ -32,6 +32,20 @@ function later<T>() {
 function engineOf(initial: RecordedRide[]) {
   const rides = [...initial];
   const listeners: (() => void)[] = [];
+  const frontListeners: (() => void)[] = [];
+  /** While set, a new listener's handle waits for it: Capacitor answers it later. */
+  let handleWait: Promise<undefined> | null = null;
+  const listen = (list: (() => void)[], listener: () => void) => {
+    list.push(listener);
+    const handle = {
+      remove: () => {
+        list.splice(list.indexOf(listener), 1);
+        return Promise.resolve();
+      },
+    };
+    const wait = handleWait;
+    return wait ? wait.then(() => handle) : Promise.resolve(handle);
+  };
   const held = {
     list: null as null | Promise<undefined>,
     read: null as null | Promise<undefined>,
@@ -50,15 +64,8 @@ function engineOf(initial: RecordedRide[]) {
       if (wait) await wait;
       return { ride: rides.find((item) => item.id === id) ?? null };
     }),
-    addListener: vi.fn((_event: "rideEnded", listener: () => void) => {
-      listeners.push(listener);
-      return Promise.resolve({
-        remove: () => {
-          listeners.splice(listeners.indexOf(listener), 1);
-          return Promise.resolve();
-        },
-      });
-    }),
+    addListener: vi.fn((_event: "rideEnded", listener: () => void) => listen(listeners, listener)),
+    onFront: vi.fn((listener: () => void) => listen(frontListeners, listener)),
   } satisfies CompletedSource;
   return {
     source,
@@ -69,6 +76,23 @@ function engineOf(initial: RecordedRide[]) {
       const { promise, settle } = later<undefined>();
       held[kind] = promise;
       return () => settle(undefined);
+    },
+    /** New listeners get their handles only when the returned function is called. */
+    holdHandles() {
+      const { promise, settle } = later<undefined>();
+      handleWait = promise;
+      return () => {
+        handleWait = null;
+        settle(undefined);
+      };
+    },
+    /** The app comes back to the front. */
+    front() {
+      for (const listener of [...frontListeners]) listener();
+    },
+    /** A ride is recorded without its end being reported: the web view was paused. */
+    recordQuietly(recorded: RecordedRide) {
+      rides.push(recorded);
     },
     /** A ride ends: it is recorded, then the end is reported. */
     end(recorded: RecordedRide) {
@@ -88,6 +112,14 @@ function Probe({ follow = true }: { follow?: boolean }) {
         : completed.status}
     </p>
   );
+}
+
+/** The category of the ride without an FTP, as the list shows it. */
+function CategoryProbe() {
+  const { completed } = useCompletedRides();
+  const noFtp =
+    completed.status === "ready" ? completed.rides.find((item) => item.name === "No FTP") : null;
+  return <p>{noFtp ? `category ${noFtp.category}` : "no category"}</p>;
 }
 
 function renderWith(source: CompletedSource, store = memoryFileStore()) {
@@ -115,12 +147,12 @@ test("a ride that ends while the rides are being read is listed after", async ()
   // The first list is taken before the ride ends, and answers after.
   const release = engine.hold("list");
   renderWith(engine.source);
-  await act(async () => {
-    engine.end(ride(1, "Tuesday"));
-    release();
-    await Promise.resolve();
-  });
+  await vi.waitFor(() => expect(engine.source.listRides).toHaveBeenCalledTimes(1));
+
+  act(() => engine.end(ride(1, "Tuesday")));
+  release();
   expect(await screen.findByText("Tuesday, Monday")).toBeTruthy();
+  expect(engine.source.listRides).toHaveBeenCalledTimes(2);
 });
 
 test("an older read never writes the kept summaries over a newer one", async () => {
@@ -155,4 +187,61 @@ test("the list stops following when the view closes", async () => {
 
   view.unmount();
   await vi.waitFor(() => expect(engine.listeners).toHaveLength(0));
+});
+
+test("a ride recorded while the app was away is listed when it comes back to the front", async () => {
+  const engine = engineOf([ride(0, "Monday")]);
+  renderWith(engine.source);
+  expect(await screen.findByText("Monday")).toBeTruthy();
+
+  // The end was sent while the web view was paused, and lost.
+  engine.recordQuietly(ride(1, "Tuesday"));
+  act(() => engine.front());
+  expect(await screen.findByText("Tuesday, Monday")).toBeTruthy();
+});
+
+/** A view that follows the rides; the rider's FTP can be changed from it. */
+function FtpProbe() {
+  const { saveFtp } = useProfile();
+  return (
+    <button type="button" onClick={() => void saveFtp(400)}>
+      FTP 400
+    </button>
+  );
+}
+
+test("a listener of a closed subscription never replaces a newer result", async () => {
+  const engine = engineOf([
+    recordedRide([{ seconds: 120, watts: 160 }], { name: "No FTP", ftp: null }),
+  ]);
+  const store = memoryFileStore();
+  render(
+    <ProfileProvider store={store} initial={{ ftp: 250, name: null }}>
+      <CompletedRidesProvider store={store} source={engine.source}>
+        <Probe />
+        <CategoryProbe />
+        <FtpProbe />
+      </CompletedRidesProvider>
+    </ProfileProvider>,
+  );
+  // At 250 W, 160 W is Endurance (Z2).
+  expect(await screen.findByText("category 2")).toBeTruthy();
+
+  // The FTP changes: the view follows again. The old listeners are removed only once their
+  // handles arrive, and Capacitor is slow to answer the new ones.
+  const releaseHandles = engine.holdHandles();
+  fireEvent.click(screen.getByRole("button", { name: "FTP 400" }));
+  // At 400 W, 160 W is Recovery (Z1).
+  expect(await screen.findByText("category 1")).toBeTruthy();
+
+  // An end reaches every listener still registered, the old ones included.
+  act(() => engine.end(recordedRide([{ seconds: 60, watts: 100 }], { name: "Short", ftp: 250 })));
+  releaseHandles();
+  await vi.waitFor(() => expect(engine.source.listRides.mock.calls.length).toBeGreaterThan(2));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  // The ride without an FTP is still worked out at the FTP of now.
+  expect(screen.getByText("category 1")).toBeTruthy();
+  expect(engine.listeners).toHaveLength(1);
 });

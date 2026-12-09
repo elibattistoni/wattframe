@@ -1,9 +1,10 @@
+import { App as CapacitorApp } from "@capacitor/app";
+import { Capacitor, type PluginListenerHandle } from "@capacitor/core";
 import { createContext, use, useCallback, useRef, useState } from "react";
-import type { PluginListenerHandle } from "@capacitor/core";
 import { summarizeRide, type RideSummary } from "../domain/rideSummary";
-import { engine, type WattFrameEnginePlugin } from "../platform/engine";
+import { engine, type RecordedRide, type WattFrameEnginePlugin } from "../platform/engine";
 import type { FileStore } from "../storage/fileStore";
-import { loadRideSummaries, saveRideSummaries } from "../storage/rideSummaries";
+import { isSummary, loadRideSummaries, saveRideSummaries } from "../storage/rideSummaries";
 import { useProfile } from "./ProfileContext";
 
 /** The completed rides as the Completed list shows them, newest first. */
@@ -25,9 +26,25 @@ interface CompletedRidesValue {
 /** Where the recorded rides come from: the engine, or a fake in tests. */
 export type RideSource = Pick<WattFrameEnginePlugin, "listRides" | "readRide">;
 
-/** The engine, or a fake in tests, as the provider uses it: the rides and the end of a ride. */
+/**
+ * The engine, or a fake in tests, as the provider uses it: the rides, the end of a ride, and
+ * the app coming back to the front (events sent while Android paused the web view are lost).
+ */
 export type CompletedSource = RideSource & {
   addListener(event: "rideEnded", listener: () => void): Promise<PluginListenerHandle>;
+  onFront(listener: () => void): Promise<PluginListenerHandle>;
+};
+
+const nothingToRemove: PluginListenerHandle = { remove: () => Promise.resolve() };
+
+const engineSource: CompletedSource = {
+  listRides: () => engine.listRides(),
+  readRide: (request) => engine.readRide(request),
+  addListener: (event, listener) => engine.addListener(event, listener),
+  onFront: (listener) =>
+    Capacitor.isNativePlatform()
+      ? CapacitorApp.addListener("resume", listener)
+      : Promise.resolve(nothingToRemove),
 };
 
 /**
@@ -51,7 +68,7 @@ interface CompletedRidesProviderProps {
  */
 export function CompletedRidesProvider({
   store,
-  source = engine,
+  source = engineSource,
   children,
 }: CompletedRidesProviderProps) {
   const { profile } = useProfile();
@@ -82,10 +99,19 @@ export function CompletedRidesProvider({
   }, [store, source, fallbackFtp]);
 
   const follow = useCallback(() => {
+    // A listener is removed only once its handle arrives: until then a call from it, made
+    // for a view that has gone or with an FTP that has changed, is ignored.
+    let following = true;
+    const again = () => {
+      if (following) reload();
+    };
     // Listening first: a ride that ends while the rides are read is read again after.
-    const handle = source.addListener("rideEnded", () => reload());
+    const handles = [source.addListener("rideEnded", again), source.onFront(again)];
     reload();
-    return () => void handle.then((h) => h.remove());
+    return () => {
+      following = false;
+      for (const handle of handles) void handle.then((h) => h.remove());
+    };
   }, [source, reload]);
 
   return (
@@ -95,8 +121,9 @@ export function CompletedRidesProvider({
 
 /**
  * The completed rides, newest first. Rejects if the engine cannot list them. A ride that
- * cannot be read is left out this time, and tried again at the next read. Kept summaries
- * that cannot be read or written cost only time: they are worked out again.
+ * cannot be read, or whose recording cannot be summed up (a value no ride can have), is left
+ * out this time and tried again at the next read: one ride never hides the others. Kept
+ * summaries that cannot be read or written cost only time: they are worked out again.
  */
 export async function loadCompleted(
   store: FileStore,
@@ -126,7 +153,8 @@ export async function loadCompleted(
         () => null,
       );
       if (!ride) continue;
-      summary = summarizeRide(ride, fallbackFtp);
+      summary = summed(ride, fallbackFtp) ?? undefined;
+      if (!summary) continue;
       changed ||= entry.ftp !== null;
     }
     summaries.push(summary);
@@ -137,6 +165,38 @@ export async function loadCompleted(
     await saveRideSummaries(store, toKeep).catch(() => undefined);
   }
   return summaries;
+}
+
+const isFinite_ = (value: unknown) => typeof value === "number" && Number.isFinite(value);
+
+/**
+ * Whether the rows hold what a summary reads, as the engine writes them: one state, power
+ * (or none) and workout time per second. Anything else came from a damaged recording, and
+ * would show a ride in zones it was never ridden in.
+ */
+function usableRows(rows: RecordedRide["rows"]): boolean {
+  const { state, powerW, workoutMs } = rows as Partial<RecordedRide["rows"]>;
+  return (
+    Array.isArray(state) &&
+    Array.isArray(powerW) &&
+    Array.isArray(workoutMs) &&
+    powerW.length === state.length &&
+    workoutMs.length === state.length &&
+    state.every((value) => typeof value === "string") &&
+    powerW.every((value) => value === null || isFinite_(value)) &&
+    workoutMs.every(isFinite_)
+  );
+}
+
+/** The ride's summary, or null if its recording holds what no summary can show. */
+function summed(ride: RecordedRide, fallbackFtp: number): RideSummary | null {
+  if (typeof ride.rows !== "object" || ride.rows === null || !usableRows(ride.rows)) return null;
+  try {
+    const summary = summarizeRide(ride, fallbackFtp);
+    return isSummary(summary) ? summary : null;
+  } catch {
+    return null;
+  }
 }
 
 export function useCompletedRides(): CompletedRidesValue {

@@ -27,7 +27,8 @@ const isCount = (value: unknown): value is number =>
 const MAX_DATE_MS = 8.64e15;
 const isTime = (value: unknown): value is number => isCount(value) && value <= MAX_DATE_MS;
 
-function isSummary(value: unknown): value is RideSummary {
+/** Whether a value is a summary the list can show, and this file can keep. */
+export function isSummary(value: unknown): value is RideSummary {
   if (typeof value !== "object" || value === null) return false;
   const s = value as Record<string, unknown>;
   return (
