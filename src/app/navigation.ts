@@ -7,21 +7,35 @@ export type WorkoutsTab = "planned" | "completed";
 export interface NavState {
   destination: Destination;
   workoutsTab: WorkoutsTab;
+  /**
+   * The workout that was just saved in the Builder, by id: the Planned list marks it
+   * "New" and says "Saved" until the rider leaves the Workouts view.
+   */
+  savedWorkout: string | null;
 }
 
 export type NavAction =
-  { type: "go"; destination: Destination } | { type: "showWorkoutsTab"; tab: WorkoutsTab };
+  | { type: "go"; destination: Destination }
+  | { type: "showWorkoutsTab"; tab: WorkoutsTab }
+  | { type: "workoutSaved"; id: string };
 
-export const initialNavState: NavState = { destination: "workouts", workoutsTab: "planned" };
+export const initialNavState: NavState = {
+  destination: "workouts",
+  workoutsTab: "planned",
+  savedWorkout: null,
+};
 
 export function navReducer(state: NavState, action: NavAction): NavState {
   switch (action.type) {
     case "go":
       return state.destination === action.destination
         ? state
-        : { ...state, destination: action.destination };
+        : { ...state, destination: action.destination, savedWorkout: null };
     case "showWorkoutsTab":
       return state.workoutsTab === action.tab ? state : { ...state, workoutsTab: action.tab };
+    case "workoutSaved":
+      // After saving, the rider is shown where the workout went.
+      return { destination: "workouts", workoutsTab: "planned", savedWorkout: action.id };
   }
 }
 
@@ -32,5 +46,5 @@ export function navReducer(state: NavState, action: NavAction): NavState {
  */
 export function systemBack(state: NavState): NavState | "leave" {
   if (state.destination === "workouts") return "leave";
-  return { ...state, destination: "workouts" };
+  return { ...state, destination: "workouts", savedWorkout: null };
 }

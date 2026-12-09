@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import {
+  sameBlocks,
   clampDuration,
   clampWatts,
   expand,
@@ -137,4 +138,14 @@ test.each([
   ["a duration that is too long", { type: "steady", power: 0.5, seconds: 10830 }],
 ])("a block with %s is not valid", (_what, value) => {
   expect(isBlock(value)).toBe(false);
+});
+
+test("two lists hold the same blocks only if every block and the order match", () => {
+  const a = { type: "steady", power: 0.5, seconds: 600 } as const;
+  const b = { type: "steady", power: 0.75, seconds: 600 } as const;
+  expect(sameBlocks([a, b], [{ ...a }, { ...b }])).toBe(true);
+  expect(sameBlocks([], [])).toBe(true);
+  expect(sameBlocks([a, b], [b, a])).toBe(false);
+  expect(sameBlocks([a], [a, b])).toBe(false);
+  expect(sameBlocks([a], [{ ...a, seconds: 630 }])).toBe(false);
 });

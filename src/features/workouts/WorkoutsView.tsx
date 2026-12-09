@@ -1,11 +1,17 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useProfile } from "../../app/ProfileContext";
+import { useWorkouts } from "../../app/WorkoutsContext";
 import type { Destination, WorkoutsTab } from "../../app/navigation";
+import { categoryOfWorkout } from "../../domain/category";
+import { formatDay, formatMinutes } from "../../domain/dates";
+import { totalSeconds, zoneOfBlock } from "../../domain/workout";
 import { PrimaryButton } from "../../ui/Button";
 import { EmptyState } from "../../ui/EmptyState";
 import { EmptyBlocksArt, EmptyRideArt } from "../../ui/icons";
+import { Message } from "../../ui/Message";
 import { EditFtpSheet } from "../profile/EditFtpSheet";
 import { FirstLaunch } from "./FirstLaunch";
+import { WorkoutRow } from "./WorkoutRow";
 import styles from "./WorkoutsView.module.css";
 import { ViewTitle } from "../../ui/ViewTitle";
 
@@ -16,21 +22,34 @@ const TABS: { tab: WorkoutsTab; label: string }[] = [
 
 interface WorkoutsViewProps {
   tab: WorkoutsTab;
+  /** The id of the workout that was just saved in the Builder, if the rider came from there. */
+  savedWorkout: string | null;
   onShowTab: (tab: WorkoutsTab) => void;
   onGo: (destination: Destination) => void;
 }
 
-/** The Workouts view: the Planned and the Completed list. Both are empty until workouts can be saved. */
-export function WorkoutsView({ tab, onShowTab, onGo }: WorkoutsViewProps) {
+/**
+ * The Workouts view: the Planned list, with the workouts saved from the Builder, and the
+ * Completed list, which stays empty until rides are recorded.
+ */
+export function WorkoutsView({ tab, savedWorkout, onShowTab, onGo }: WorkoutsViewProps) {
   const id = useId();
   const { profile, saveFtp } = useProfile();
+  const { workouts, refresh } = useWorkouts();
+  // A save that failed may have reached the phone all the same: the list is read again.
+  useEffect(() => void refresh(), [refresh]);
+  // Newest first. The list is kept in the order of saving, so of two workouts saved in
+  // the same instant the later one comes first as well.
+  const planned = [...workouts].reverse().sort((a, b) => b.created.localeCompare(a.created));
+  const saved = planned.find((workout) => workout.id === savedWorkout);
+  const { ftp } = profile;
   const [settingFtp, setSettingFtp] = useState(false);
   // A new rider: until the FTP is set, the Planned list shows the welcome.
   const firstLaunch = profile.ftp === null;
   const tabRefs = useRef(new Map<WorkoutsTab, HTMLButtonElement>());
   const plannedPanelRef = useRef<HTMLDivElement>(null);
   const wasSettingFtp = useRef(false);
-  const counts: Record<WorkoutsTab, number> = { planned: 0, completed: 0 };
+  const counts: Record<WorkoutsTab, number> = { planned: workouts.length, completed: 0 };
 
   // Saving the first FTP replaces the welcome, and with it the button that opened the sheet:
   // the browser has nothing to return the focus to. The list that took its place gets it.
@@ -94,6 +113,30 @@ export function WorkoutsView({ tab, onShowTab, onGo }: WorkoutsViewProps) {
         >
           {item === "planned" && firstLaunch ? (
             <FirstLaunch onSetFtp={() => setSettingFtp(true)} />
+          ) : item === "planned" && ftp !== null && planned.length > 0 ? (
+            <>
+              <ul aria-label="Planned workouts" className={styles.list}>
+                {planned.map((workout) => (
+                  <li key={workout.id}>
+                    <WorkoutRow
+                      name={workout.name}
+                      category={categoryOfWorkout(workout.blocks, ftp)}
+                      duration={formatMinutes(totalSeconds(workout.blocks))}
+                      shape={workout.blocks.map((block) => ({
+                        zone: zoneOfBlock(block, ftp).id,
+                        seconds: block.seconds,
+                      }))}
+                      dates={[`Created ${formatDay(workout.created)}`]}
+                      isNew={workout.id === savedWorkout}
+                    />
+                  </li>
+                ))}
+              </ul>
+              <Message
+                text={saved ? "Saved" : null}
+                detail={saved ? `${saved.name} is in Planned` : undefined}
+              />
+            </>
           ) : item === "planned" ? (
             <EmptyState
               art={<EmptyBlocksArt />}

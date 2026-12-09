@@ -35,8 +35,8 @@ parts that are not built yet.
 | Path              | What it holds                                                             | State   |
 | ----------------- | ------------------------------------------------------------------------- | ------- |
 | `src/design/`     | Design tokens (`tokens.css`), fonts, page-level CSS                       | Built   |
-| `src/app/`        | Navigation, and what every view shares: the profile, the Builder's draft  | Started |
-| `src/domain/`     | Rules with no React and no storage: zones, FTP, the workout model         | Started |
+| `src/app/`        | Navigation, and what every view shares: profile, draft, planned workouts  | Started |
+| `src/domain/`     | Rules with no React and no storage: zones, FTP, workout model, category   | Started |
 | `src/storage/`    | Reading and writing the phone's files, with a version in every file       | Started |
 | `src/ui/`         | Shared components: bars, buttons, icons, sheet, option row, message       | Started |
 | `src/features/`   | One folder per area: `workouts/`, `builder/`, `profile/`, `ride/`         | Started |
@@ -274,12 +274,51 @@ Bluetooth and the foreground service (R0.3).
 ## Storage
 
 **JSON files in the app's private folder**, written through `@capacitor/filesystem`:
-`profile.json` and `draft.json` today; later one `workouts/<id>.json` per workout. Recorded
-rides are in `sessions/`, written by the engine (see "Recorded rides" above).
+`profile.json`, `draft.json`, `workouts.json` and one `workout-<id>.json` per planned
+workout. Recorded rides are in `sessions/`, written by the engine (see "Recorded rides"
+above).
 
 `draft.json` holds `{ version, blocks }`: the workout in the Builder. It is written after
-every change, and an emptied Builder is written as an empty list. Both files are read before
-the app is shown (`src/app/Startup.tsx`), so no view has a loading state.
+every change, and an emptied Builder is written as an empty list. All the files are read
+before the app is shown (`src/app/Startup.tsx`), so no view has a loading state.
+
+**Planned workouts** (`src/storage/workoutFiles.ts`):
+
+- `workout-<id>.json` holds `{ version, id, name, created, blocks, tags }`. The id is a
+  random UUID made when the workout is saved first; `created` is an instant in ISO form;
+  `tags` is an empty list until tags exist, so adding them will not need a new version.
+  The workout has no FTP of its own yet (slice 9): its watts, zones and category come from
+  the Profile FTP.
+- `workouts.json` holds `{ version, ids }`: which workouts exist, in the order they were
+  saved. The list comes from this file, never from listing the folder, which Android can
+  report as empty when it failed to read it. A line that is not an id, or repeats one, is
+  skipped and the other ids are kept; an index of another shape or version, or one whose
+  lines are all bad, is set aside (the store may still hold a whole copy a write left).
+- **Saving** writes the workout's file first, then the index. If the index cannot be
+  written, the file is on the phone but not listed, so the list is still what the screen
+  shows; the Save sheet says so and tries again with the same id, which writes both files
+  again and lists the workout once.
+- **After a failed write** the list on the phone is not known: a write can fail after the
+  new index was already in place (the rename worked, the check after it did not). The next
+  write first reads the list again (`WorkoutsContext.tsx`), so it never writes an index
+  without a workout that reached the phone; if that read fails, the write fails too. The
+  Workouts view reads it again when it opens (`refresh`), so Planned shows such a workout
+  without waiting for another save.
+- **The same blocks are the same workout.** The id, `created` and name of a save are kept
+  with the draft (`beginSave` in `DraftContext.tsx`) while the blocks are the same, compared
+  block by block. Saving them again, after an error that hid a save that worked or when the
+  Builder could not be emptied, writes that workout again instead of a copy, and the Save
+  sheet starts from the name it was saved under. `created` is the time of the first save,
+  not of opening the sheet. A write that changes the blocks (emptying after the save,
+  Clear, any edit) forgets it, so the same blocks built again later are a new workout. A
+  restart forgets it too.
+- **Reading** leaves out a workout whose file is missing or cannot be used (the store keeps
+  an unusable file aside); the others are still there, and the next save drops its id from
+  the index. If the storage cannot be read at all, the app does not open as if there were
+  no workouts (see below).
+- **One file per workout**, so a damaged file costs one workout, not the list. The files
+  sit beside the others, not in a `workouts/` folder: the file store renames files within
+  one folder, and a folder would have to be created first.
 
 `profile.json` holds `{ version, ftp, name }`. The name was added without raising the
 version: a file without it reads as "no name". A name is optional, trimmed and at most 40
@@ -430,8 +469,8 @@ lives above the views so it is still there after a change of tab.
   change to the workout or until the Builder is left; there is no timer. The offer and
   its state live with the draft, above the view (`undo` in `DraftContext.tsx`): an undo
   that was asked for can end after the Builder was left, and if it failed, "The block
-  could not be put back · Try again" is there on return, until the block is back or the
-  workout changes.
+  could not be put back · Try again" is there on return, until the block is back, the
+  workout changes or it is saved to Planned.
 - **Clear** asks first: it cannot be undone.
 - **The graph** (`WorkoutGraph.tsx`, geometry in `graph.ts`) uses the units of the design
   board: time across (60 minutes, or the next half hour that holds the workout), power up
@@ -440,6 +479,53 @@ lives above the views so it is still there after a change of tab.
   is as tall as the plot and as wide as the block, so a 30 s block is a thin target.
 - **Focus.** When a change removes the control the focus would return to (the first slot,
   a deleted block, "Clear", "Undo"), the view moves the focus to what took its place.
+- **Save workout** (`SaveWorkoutSheet.tsx`) shows once the Builder has a block and an FTP.
+  The name starts as a suggestion from the main block (`suggestName` in
+  `src/domain/workoutName.ts`): the longest block in the zone that gives the workout its
+  category, as "60′ Endurance" or "7:30 Tempo". A name is needed, trimmed and at most 60
+  characters as a reader counts them. After saving, the Workouts view opens on Planned and
+  the Builder starts again empty. If the emptied draft cannot be written, the blocks stay
+  in the Builder and it says "Saved, but the Builder could not be emptied" with "Try
+  again"; the workout is saved all the same. Any change written after that ends the offer,
+  so trying again never empties newer blocks; a write that leaves the same blocks is not a
+  change.
+- **A message that comes with the view** (the Builder opened with "Saved, but the Builder
+  could not be emptied", Planned with "Saved") shows a frame after its status line
+  (`Message.tsx`): a screen reader announces a status line that changes, not one that
+  arrives with its text.
+- **The message and Save workout** sit in an area at the bottom of the view that stays in
+  place and takes the room it needs (`.footer`). When the view is too short for both, the
+  view scrolls under that area, so nothing written is covered for good. On a 360 × 728
+  view the FTP row is 16 px shorter, so "Block deleted · Undo" fits without scrolling.
+
+## Planned workouts list
+
+`src/features/workouts/`. The Planned tab lists the saved workouts (`WorkoutsContext.tsx`
+holds them above the views, written first and shown after, like the profile and the draft).
+
+- **Order:** newest first, by the instant the workout was saved. The design orders the tab
+  by latest activity (last done, else created); "done" comes with recorded rides.
+- **A row** (`WorkoutRow.tsx`) shows the workout's shape, its name, its category with a dot
+  in the category's colour, its duration in whole minutes and "Created 5 Dec" (with the
+  year when it is not the current one). The row takes plain values and knows nothing about
+  planned workouts, so the Completed list can use it for rides. Rows cannot be opened yet:
+  the Planned workout view comes in slice 6.
+- **The shape** is a small picture (56 × 30): neighbouring blocks in one zone make one
+  part, each part as wide as its share of the time and as tall as its zone is hard (8 px for
+  Z1 to 29 px for Z6). However many blocks there are, the parts stay inside the box.
+- **Dates** (`src/domain/dates.ts`) use a fixed list of three-letter months ("5 Sep"), not
+  the phone's date library, which writes "Sept" on some versions. The day and the year are
+  both taken in the time zone the phone is in at that moment.
+- **After saving**, the new workout is marked "New" and the message says "Saved · <name> is
+  in Planned". Both last until the Workouts view is left; the other tab does not end them.
+  The navigation state holds the id (`savedWorkout` in `navigation.ts`).
+- **Category** (`src/domain/category.ts`): the highest zone that holds at least 30 % of the
+  time above Z1; all in Z1 is Recovery. `categoryOf` takes seconds per zone, so a completed
+  ride can use it on its recorded power. Warm-up and cool-down are left out of the time
+  once they exist (slice 7); for now every block counts. Where no zone reaches 30 % (time
+  spread over four or five zones), the zone with the most time decides, the higher one of
+  two equal: the design's rule does not cover that case.
+- Without an FTP the Planned tab still shows the welcome, also when workouts are saved.
 
 ## Sheets
 
@@ -556,6 +642,7 @@ Measured with `npm run size` after `npm run build`.
 | 2026-12-08 | Slice 1: shell, bars, tabs       | 234.6 kB (74.2 kB) | 6.3 kB (2.1 kB)  | 170.5 kB |
 | 2026-12-08 | Slice 2: storage, Profile, sheet | 253.8 kB (80.9 kB) | 12.5 kB (3.3 kB) | 170.5 kB |
 | 2026-12-08 | Slice 3: first launch, name      | 259.6 kB (82.7 kB) | 15.5 kB (3.7 kB) | 170.5 kB |
-| 2026-12-08 | Slice 4: Builder, zone blocks    | 278.4 kB (88.6 kB) | 26.1 kB (5.3 kB) | 170.5 kB |
+| 2026-12-08 | Slice 4: Builder, zone blocks    | 279.2 kB (88.9 kB) | 26.1 kB (5.3 kB) | 170.5 kB |
+| 2026-12-08 | Slice 5: save, Planned list      | 288.0 kB (91.9 kB) | 29.5 kB (5.8 kB) | 170.5 kB |
 
 The baseline is React itself plus the four font files. The debug APK is 9.1 MB.

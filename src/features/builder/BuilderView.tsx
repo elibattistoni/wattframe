@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useDraft, type Deleted } from "../../app/DraftContext";
 import { useProfile } from "../../app/ProfileContext";
+import { useWorkouts } from "../../app/WorkoutsContext";
 import {
   DURATION_DEFAULT,
   formatDuration,
@@ -9,8 +10,9 @@ import {
   zoneStartWatts,
   type Block,
 } from "../../domain/workout";
+import { suggestName } from "../../domain/workoutName";
 import { formatRange, zoneRanges, type ZoneId } from "../../domain/zones";
-import { SmallButton } from "../../ui/Button";
+import { PrimaryButton, SmallButton } from "../../ui/Button";
 import { Message } from "../../ui/Message";
 import { ZoneBadge } from "../../ui/ZoneBadge";
 import { EditFtpSheet } from "../profile/EditFtpSheet";
@@ -19,6 +21,7 @@ import { BlockActionsSheet } from "./BlockActionsSheet";
 import { BlockSheet } from "./BlockSheet";
 import styles from "./BuilderView.module.css";
 import { ClearSheet } from "./ClearSheet";
+import { SaveWorkoutSheet } from "./SaveWorkoutSheet";
 import { WorkoutGraph } from "./WorkoutGraph";
 
 /** The sheet that is open over the Builder, if any. `at` is where a new block goes. */
@@ -28,16 +31,34 @@ type Open =
   | { sheet: "new"; at: number; zone: ZoneId }
   | { sheet: "edit"; index: number }
   | { sheet: "actions"; index: number }
-  | { sheet: "clear" };
+  | { sheet: "clear" }
+  | { sheet: "save" };
+
+interface BuilderViewProps {
+  /** The workout was saved as a planned workout, under this id. */
+  onSaved: (id: string) => void;
+}
 
 /**
  * The Builder: a workout as blocks in a graph. A block is added in the dashed slot or
  * beside another block, and a tap on a block opens what can be done with it. The workout
  * is kept on the phone after every change, so leaving the Builder or the app loses nothing.
  */
-export function BuilderView() {
+export function BuilderView({ onSaved }: BuilderViewProps) {
   const { profile, saveFtp } = useProfile();
-  const { draft, saveBlocks, saving, undo, putBack, forgetUndo } = useDraft();
+  const { addWorkout } = useWorkouts();
+  const {
+    draft,
+    saveBlocks,
+    saving,
+    undo,
+    putBack,
+    forgetUndo,
+    emptyAfterSave,
+    notEmptied,
+    beginSave,
+    savedName,
+  } = useDraft();
   const [open, setOpen] = useState<Open | null>(null);
   const viewRef = useRef<HTMLDivElement>(null);
   /** What gets the focus once the sheets are closed, when what had it is gone. */
@@ -90,6 +111,10 @@ export function BuilderView() {
     if (await putBack()) focusNext.current = `block-${index}`;
   }
 
+  async function emptyAgain() {
+    if (await emptyAfterSave()) focusNext.current = "slot";
+  }
+
   function placeOfNew(at: number): string {
     if (blocks.length === 0) return "New block · first block";
     return at === 0 ? "New block · before block 1" : `New block · after block ${at}`;
@@ -97,6 +122,24 @@ export function BuilderView() {
 
   const edited =
     open?.sheet === "edit" || open?.sheet === "actions" ? blocks[open.index] : undefined;
+
+  const message: React.ComponentProps<typeof Message> =
+    undo !== null
+      ? {
+          text: undo.state === "failed" ? "The block could not be put back" : "Block deleted",
+          tone: undo.state === "failed" ? "problem" : "done",
+          action: {
+            label: undo.state === "failed" ? "Try again" : "Undo",
+            onClick: () => void restore(),
+            disabled: saving,
+          },
+        }
+      : {
+          // Not on the design: the Builder could not be emptied after its workout was saved.
+          text: notEmptied ? "Saved, but the Builder could not be emptied" : null,
+          tone: "problem",
+          action: { label: "Try again", onClick: () => void emptyAgain(), disabled: saving },
+        };
 
   return (
     <div ref={viewRef} className={styles.view}>
@@ -161,21 +204,41 @@ export function BuilderView() {
         </div>
       ) : null}
 
-      <Message
-        text={
-          undo === null
-            ? null
-            : undo.state === "failed"
-              ? "The block could not be put back"
-              : "Block deleted"
-        }
-        tone={undo?.state === "failed" ? "problem" : "done"}
-        action={{
-          label: undo?.state === "failed" ? "Try again" : "Undo",
-          onClick: () => void restore(),
-          disabled: saving,
-        }}
-      />
+      {/* The space that is left goes above the button, as on the design. */}
+      <div className={styles.rest} />
+
+      <div className={styles.footer}>
+        {/* One status line for both messages, so a screen reader hears each one appear. */}
+        <Message {...message} />
+
+        {blocks.length > 0 && ftp !== null ? (
+          <div className={styles.save}>
+            <PrimaryButton onClick={() => show({ sheet: "save" })} held={saving}>
+              Save workout
+            </PrimaryButton>
+          </div>
+        ) : null}
+      </div>
+
+      {open?.sheet === "save" && ftp !== null ? (
+        <SaveWorkoutSheet
+          // Blocks that were saved before keep the name they were saved under.
+          suggested={savedName ?? suggestName(blocks, ftp)}
+          duration={formatDuration(total)}
+          blocks={blocks.length}
+          ftp={ftp}
+          onSave={async (name) => {
+            const { id, created } = beginSave(name);
+            await addWorkout({ id, name, created, blocks, tags: [] });
+            // The workout is in Planned, and the Builder starts again empty. If the empty
+            // draft cannot be written the blocks stay here, and the Builder says so; the
+            // workout is saved all the same.
+            void emptyAfterSave();
+            onSaved(id);
+          }}
+          onClose={() => setOpen(null)}
+        />
+      ) : null}
 
       {open?.sheet === "ftp" ? (
         <EditFtpSheet

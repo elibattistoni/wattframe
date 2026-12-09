@@ -30,8 +30,17 @@
 
 .text {
   flex: 1;
+  min-width: 0;
   font: var(--text-body);
+  overflow-wrap: anywhere;
+}
+
+.text strong {
   font-weight: 600;
+}
+
+.detail {
+  color: var(--color-text-secondary);
 }
 
 /* 44 px to tap, 32 px to look at; it does not make the message taller. */

@@ -1,7 +1,8 @@
 import { createContext, use, useCallback, useRef, useState } from "react";
-import type { Block } from "../domain/workout";
+import { sameBlocks, type Block } from "../domain/workout";
 import { saveDraft, type Draft } from "../storage/draftFile";
 import type { FileStore } from "../storage/fileStore";
+import { newWorkoutId } from "../storage/workoutFiles";
 
 /** A block that was deleted, so that it can be put back. */
 export interface Deleted {
@@ -36,6 +37,38 @@ interface DraftContextValue {
   putBack: () => Promise<boolean>;
   /** Ends an offer the rider did not take. One that is running or has failed stays. */
   forgetUndo: () => void;
+  /**
+   * Empties the Builder once its workout is saved. Resolves to whether it is empty; if
+   * not, `notEmptied` says so.
+   */
+  emptyAfterSave: () => Promise<boolean>;
+  /**
+   * True when the Builder's workout was saved but the Builder could not be emptied: the
+   * blocks still shown are saved already. Any change that is written ends it, so trying
+   * again never empties blocks the rider changed since. A write that leaves the same
+   * blocks is not a change.
+   */
+  notEmptied: boolean;
+  /**
+   * Starts saving the Builder's blocks as a planned workout under a name, and gives the id
+   * and the first-save time to write it with. Both stay the same as long as the blocks do:
+   * saving them again (after an error that may have hidden a save that worked, or when the
+   * Builder could not be emptied) writes the same workout again instead of a copy of it.
+   */
+  beginSave: (name: string) => SaveAttempt;
+  /** The name the Builder's blocks were last saved under, while they are the same blocks. */
+  savedName: string | null;
+}
+
+export interface SaveAttempt {
+  id: string;
+  created: string;
+}
+
+/** A save of some blocks that was asked for: what saving the same blocks again reuses. */
+interface Attempt extends SaveAttempt {
+  blocks: Block[];
+  name: string;
 }
 
 const DraftContext = createContext<DraftContextValue | null>(null);
@@ -60,6 +93,10 @@ export function DraftProvider({ store, initial, children }: DraftProviderProps) 
   const lastSave = useRef<Promise<unknown>>(Promise.resolve());
   const [pending, setPending] = useState(0);
   const [undo, setUndo] = useState<Undo | null>(null);
+  const [notEmptied, setNotEmptied] = useState(false);
+  const [attempt, setAttempt] = useState<Attempt | null>(null);
+  /** The draft as the last write left it, for the write after it. */
+  const written = useRef(initial);
 
   function saveBlocks(blocks: Block[], change: { deleted?: Deleted } = {}): Promise<void> {
     setPending((count) => count + 1);
@@ -67,8 +104,16 @@ export function DraftProvider({ store, initial, children }: DraftProviderProps) 
       try {
         const next = { blocks };
         await saveDraft(store, next);
+        const changed = !sameBlocks(written.current.blocks, blocks);
+        written.current = next;
         setDraft(next);
         setUndo(change.deleted ? { deleted: change.deleted, state: "ready" } : null);
+        if (changed) {
+          setNotEmptied(false);
+          // Other blocks: a save of the ones before is over. The same blocks built again
+          // later are a new workout, not the one saved before.
+          setAttempt(null);
+        }
       } finally {
         setPending((count) => count - 1);
       }
@@ -93,8 +138,42 @@ export function DraftProvider({ store, initial, children }: DraftProviderProps) 
 
   const forgetUndo = useCallback(() => setUndo((now) => (now?.state === "ready" ? null : now)), []);
 
+  async function emptyAfterSave(): Promise<boolean> {
+    // The blocks are saved: a block deleted before that is no longer offered back.
+    setUndo(null);
+    try {
+      await saveBlocks([]);
+      return true;
+    } catch {
+      setNotEmptied(true);
+      return false;
+    }
+  }
+
+  /** The save that was asked for these blocks, if any. */
+  const same = attempt !== null && sameBlocks(attempt.blocks, draft.blocks) ? attempt : null;
+
+  function beginSave(name: string): SaveAttempt {
+    const { id, created } = same ?? { id: newWorkoutId(), created: new Date().toISOString() };
+    setAttempt({ blocks: draft.blocks, id, created, name });
+    return { id, created };
+  }
+
   return (
-    <DraftContext value={{ draft, saveBlocks, saving: pending > 0, undo, putBack, forgetUndo }}>
+    <DraftContext
+      value={{
+        draft,
+        saveBlocks,
+        saving: pending > 0,
+        undo,
+        putBack,
+        forgetUndo,
+        emptyAfterSave,
+        notEmptied,
+        beginSave,
+        savedName: same?.name ?? null,
+      }}
+    >
       {children}
     </DraftContext>
   );

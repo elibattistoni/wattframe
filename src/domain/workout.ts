@@ -118,6 +118,34 @@ export function parseDuration(typed: string): number | null {
   return numbers.length === 2 ? first * 60 + second : first * 3600 + second * 60 + third;
 }
 
+/** The zone a block is in at an FTP: the zone of its target in whole watts. */
+export function zoneOfBlock(block: Block, ftp: number): Zone {
+  return zoneOfWatts(wattsOf(block.power, ftp), ftp);
+}
+
+/** How long a workout spends in each zone, in seconds. */
+export function secondsInZones(blocks: readonly Block[], ftp: number): Record<ZoneId, number> {
+  const seconds: Record<ZoneId, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 };
+  for (const block of blocks) seconds[zoneOfBlock(block, ftp).id] += block.seconds;
+  return seconds;
+}
+
+/** Whether two lists hold the same blocks, in the same order. */
+export function sameBlocks(a: readonly Block[], b: readonly Block[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((block, index) => {
+      const other = b[index];
+      return (
+        other !== undefined &&
+        block.type === other.type &&
+        block.power === other.power &&
+        block.seconds === other.seconds
+      );
+    })
+  );
+}
+
 export function totalSeconds(blocks: readonly Block[]): number {
   return blocks.reduce((sum, block) => sum + block.seconds, 0);
 }

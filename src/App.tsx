@@ -3,6 +3,7 @@ import styles from "./App.module.css";
 import { DraftProvider } from "./app/DraftContext";
 import { initialNavState, navReducer, systemBack, type Destination } from "./app/navigation";
 import { ProfileProvider } from "./app/ProfileContext";
+import { WorkoutsProvider } from "./app/WorkoutsContext";
 import { BuilderView } from "./features/builder/BuilderView";
 import { ProfileView } from "./features/profile/ProfileView";
 import { RideView } from "./features/ride/RideView";
@@ -11,6 +12,7 @@ import { addBackHandler, leaveApp, listenToSystemBack } from "./platform/systemB
 import { emptyDraft, type Draft } from "./storage/draftFile";
 import type { FileStore } from "./storage/fileStore";
 import type { Profile } from "./storage/profileFile";
+import type { Workout } from "./storage/workoutFiles";
 import { BottomBar } from "./ui/BottomBar";
 import { TopBar } from "./ui/TopBar";
 
@@ -21,15 +23,26 @@ interface AppProps {
   initialProfile: Profile;
   /** The Builder's workout read from the phone; empty if there is none. */
   initialDraft?: Draft;
+  /** The planned workouts read from the phone. */
+  initialWorkouts?: Workout[];
 }
 
+const noWorkouts: Workout[] = [];
+
 /** The app: what every view shares, around the shell. */
-export function App({ store, initialProfile, initialDraft = emptyDraft }: AppProps) {
+export function App({
+  store,
+  initialProfile,
+  initialDraft = emptyDraft,
+  initialWorkouts = noWorkouts,
+}: AppProps) {
   return (
     <ProfileProvider store={store} initial={initialProfile}>
-      <DraftProvider store={store} initial={initialDraft}>
-        <Shell />
-      </DraftProvider>
+      <WorkoutsProvider store={store} initial={initialWorkouts}>
+        <DraftProvider store={store} initial={initialDraft}>
+          <Shell />
+        </DraftProvider>
+      </WorkoutsProvider>
     </ProfileProvider>
   );
 }
@@ -76,11 +89,14 @@ function Shell() {
         {nav.destination === "workouts" ? (
           <WorkoutsView
             tab={nav.workoutsTab}
+            savedWorkout={nav.savedWorkout}
             onShowTab={(tab) => dispatch({ type: "showWorkoutsTab", tab })}
             onGo={go}
           />
         ) : null}
-        {nav.destination === "builder" ? <BuilderView /> : null}
+        {nav.destination === "builder" ? (
+          <BuilderView onSaved={(id) => dispatch({ type: "workoutSaved", id })} />
+        ) : null}
         {nav.destination === "ride" ? <RideView /> : null}
         {nav.destination === "profile" ? <ProfileView /> : null}
       </main>

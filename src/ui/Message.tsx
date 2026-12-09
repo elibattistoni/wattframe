@@ -1,9 +1,12 @@
+import { useEffect, useState } from "react";
 import { CheckIcon } from "./icons";
 import styles from "./Message.module.css";
 
 interface MessageProps {
   /** What happened, or null when there is nothing to say. */
   text: string | null;
+  /** More about it, in a lighter weight: "5×3′ VO2max is in Planned". */
+  detail?: string;
   /** "problem" when the text says that something did not work. */
   tone?: "done" | "problem";
   /** A way back, such as "Undo". */
@@ -11,21 +14,32 @@ interface MessageProps {
 }
 
 /**
- * A short message that floats at the bottom of a view after something happened.
+ * A short message at the bottom of a view after something happened.
  * The place it is announced from is always on the page, so a screen reader hears the
- * text when it appears.
+ * text when it appears. A screen reader announces a status line that changes, not one
+ * that arrives with its text: a message that comes with the view is shown a frame later.
  */
-export function Message({ text, tone = "done", action }: MessageProps) {
+export function Message({ text, detail, tone = "done", action }: MessageProps) {
+  const [placed, setPlaced] = useState(text === null);
+  useEffect(() => {
+    if (placed) return;
+    const frame = requestAnimationFrame(() => setPlaced(true));
+    return () => cancelAnimationFrame(frame);
+  }, [placed]);
+
   return (
     <div role="status" className={styles.place}>
-      {text === null ? null : (
+      {text === null || !placed ? null : (
         <div className={styles.message}>
           {tone === "done" ? (
             <span className={styles.mark}>
               <CheckIcon size={14} weight={3} />
             </span>
           ) : null}
-          <strong className={styles.text}>{text}</strong>
+          <span className={styles.text}>
+            <strong>{text}</strong>
+            {detail ? <span className={styles.detail}> · {detail}</span> : null}
+          </span>
           {action ? (
             <button
               type="button"
