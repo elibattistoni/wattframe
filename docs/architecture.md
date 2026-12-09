@@ -1215,14 +1215,20 @@ while one exists.
       again from its `stepRemainingMs` and the moment it arrived (a render of the same
       state again does not move it); local timers fire the beats between updates, and the
       engine sends an update at each step's end. The change's pulse is kept when the next
-      step's first state arrives, and shown from that state if it comes before the timer.
+      step's first state arrives, and shown from that state if it comes before the timer,
+      even when another update follows before any timer fires. Within one countdown the
+      pulses only move forward: an update reaches the view a few milliseconds after the
+      engine measured it, so one that arrives just after a beat began can put the clock back
+      into the beat before. That beat is not shown again, and the pulse showing is not cut
+      short.
       Reason: one clock for the sound and the pulse, and no change to the engine. In R0.2 the
       ride goes on hold when the app leaves the front, so nothing has to fire while the web
       view is away. The alert over other apps (R0.3) needs the engine to time it, from the
       foreground service.
     - **The sound plays once per change, on time only**: when the 5 s mark passes while
-      running, at most 300 ms late. A ride resumed with 4 s left, or a view opened during
-      the countdown, gets the pulses still to come but no sound.
+      running, at most 300 ms late. A ride resumed with 4 s left, or a view opened more than
+      300 ms after the 5 s mark, gets the pulses still to come but no sound; one opened or
+      resumed within those 300 ms plays it, a little late.
     - **The sound** is a two-note chime (880 Hz for 140 ms, then 1318.5 Hz for 250 ms, each
       with a 5 ms rise and an exponential fade), made in code: no audio file. The app's
       second native plugin, `WattFrameAlerts` (`engine/android`, `WattFrameAlertsPlugin.kt`,
@@ -1230,7 +1236,9 @@ while one exists.
       `MEDIA`), so a silent phone still plays it and headphones get it. It asks for a short
       audio focus that lets other apps lower their sound (`GAIN_TRANSIENT_MAY_DUCK`) and
       gives it back 150 ms after the chime; when the focus is refused (a phone call) the
-      chime is skipped. It is a plugin of its own so the engine plugin stays the engine's.
+      chime is skipped. A chime that cannot be written, rewound or played gives the focus
+      back at once, and the player is made again for the next chime; after the activity is
+      destroyed a play still on its way makes no new player. It is a plugin of its own so the engine plugin stays the engine's.
       In a browser `alertSoundStandIn.ts` plays the same notes with the Web Audio API and
       keeps the time of each in `window.wattframeAlertSounds`, which the browser tests read.
     - **The switch** ("Block change alerts", `SwitchRow` in Profile's "While riding", under
