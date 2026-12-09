@@ -362,12 +362,12 @@ function Segments({ segments, heartRate, cadence, headingId }: SegmentsProps) {
             Avg power
           </span>
           {heartRate ? (
-            <span role="columnheader" className={styles.number}>
+            <span role="columnheader" aria-label="Heart rate" className={styles.number}>
               HR
             </span>
           ) : null}
           {cadence ? (
-            <span role="columnheader" className={styles.number}>
+            <span role="columnheader" aria-label="Cadence" className={styles.number}>
               Cad.
             </span>
           ) : null}
@@ -375,18 +375,21 @@ function Segments({ segments, heartRate, cadence, headingId }: SegmentsProps) {
         {segments.map((segment, index) => (
           // Segments have no identity of their own: the place in the ride tells them apart.
           <div role="row" key={index} className={styles.row}>
-            <span role="cell" className={styles.segmentMark}>
-              {segment.kind === "ramp" ? (
-                <span aria-label={segment.rising ? "Ramp up" : "Ramp down"} role="img">
-                  <RampIcon rising={segment.rising} />
-                </span>
-              ) : (
-                <ZoneBadge zone={segment.zone} />
-              )}
-            </span>
-            <span role="cell" className={styles.segmentName}>
-              <span className={styles.segmentTitle}>{segment.name}</span>
-              <span className={styles.small}>{formatDuration(segment.seconds)}</span>
+            {/* One header cell for the badge and the name, under the "Segment" header. */}
+            <span role="rowheader" className={styles.segment}>
+              <span className={styles.segmentMark}>
+                {segment.kind === "ramp" ? (
+                  <span aria-label={segment.rising ? "Ramp up" : "Ramp down"} role="img">
+                    <RampIcon rising={segment.rising} />
+                  </span>
+                ) : (
+                  <ZoneBadge zone={segment.zone} />
+                )}
+              </span>
+              <span className={styles.segmentName}>
+                <span className={styles.segmentTitle}>{segment.name}</span>
+                <span className={styles.small}>{formatDuration(segment.seconds)}</span>
+              </span>
             </span>
             <span role="cell" className={styles.number}>
               <strong className={styles.segmentPower}>

@@ -194,8 +194,20 @@
   color: var(--color-text-muted);
 }
 
-.segmentHead {
+/* The "Segment" header and each row's badge and name span the first two columns. */
+.segmentHead,
+.segment {
   grid-column: 1 / 3;
+}
+
+.segment {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  column-gap: 10px;
+  align-items: center;
+  font-weight: inherit;
+  text-align: left;
 }
 
 .segmentMark {

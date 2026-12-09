@@ -70,6 +70,18 @@ test("the view shows the ride's name, day, FTP, summary, charts, segments and zo
   }
 
   const table = screen.getByRole("table", { name: "Segments" });
+  // One header per column, and each row has as many cells: the badge and the name are one.
+  const headers = within(table).getAllByRole("columnheader");
+  expect(headers.map((header) => header.getAttribute("aria-label") ?? header.textContent)).toEqual([
+    "Segment",
+    "Avg power",
+    "Heart rate",
+    "Cadence",
+  ]);
+  for (const row of within(table).getAllByRole("row").slice(1)) {
+    expect(within(row).getAllByRole("rowheader")).toHaveLength(1);
+    expect(within(row).getAllByRole("cell")).toHaveLength(headers.length - 1);
+  }
   const rows = within(table).getAllByRole("row").slice(1);
   expect(rows.map((row) => row.textContent)).toEqual([
     "Z2Endurance10:00140 Wtarget 14012487",
