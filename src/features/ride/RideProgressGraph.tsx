@@ -48,8 +48,8 @@ interface RideProgressGraphProps {
   ftp: number;
   /** The power ridden, one value a second of the workout clock. */
   trace: PowerTrace;
-  /** How many seconds the trace holds: the line is drawn again only when it changes. */
-  traceLength: number;
+  /** Goes up whenever the trace changes: the line is drawn again only then. */
+  traceRevision: number;
   /** The time ridden, in seconds: where the "now" marker stands. */
   nowSeconds: number;
   /** The step being ridden, for the picture's description. */
@@ -68,7 +68,7 @@ export function RideProgressGraph({
   rows,
   ftp,
   trace,
-  traceLength,
+  traceRevision,
   nowSeconds,
   current,
 }: RideProgressGraphProps) {
@@ -82,23 +82,23 @@ export function RideProgressGraph({
     () => stepShapes(steps, rows, ftp, total, id),
     [steps, rows, ftp, total, id],
   );
-  // The line, a stretch for each run of measured seconds, only as fine as the plot.
-  const lines = useMemo(
+  // The line, only as fine as the plot: one path, a stretch for each run of measured
+  // seconds; a stretch of one second is a short dash, so it can still be seen.
+  const line = useMemo(
     () =>
-      traceLength > 1
+      traceRevision > 0
         ? trace
             .outline(total, COLUMNS)
-            .filter((stretch) => stretch.length > 1)
-            .map((stretch) =>
-              stretch
-                .map(
-                  ([seconds, watts]) =>
-                    `${xAt(seconds, total).toFixed(1)},${yAt(watts, ftp).toFixed(1)}`,
-                )
-                .join(" "),
-            )
-        : [],
-    [trace, traceLength, total, ftp],
+            .map((stretch) => {
+              const [head, ...rest] = stretch.map(
+                ([seconds, watts]) =>
+                  `${xAt(seconds, total).toFixed(1)},${yAt(watts, ftp).toFixed(1)}`,
+              );
+              return rest.length > 0 ? `M${head} L${rest.join(" ")}` : `M${head} h0.6`;
+            })
+            .join(" ")
+        : "",
+    [trace, traceRevision, total, ftp],
   );
 
   const label =
@@ -141,9 +141,7 @@ export function RideProgressGraph({
         {shapes}
       </g>
       <g clipPath={`url(#${id}-ahead)`}>{shapes}</g>
-      {lines.map((line, index) => (
-        <polyline key={index} className={styles.power} points={line} />
-      ))}
+      {line ? <path className={styles.power} d={line} /> : null}
       <line className={styles.now} x1={nowX} x2={nowX} y1={PROGRESS.top} y2={PROGRESS.base} />
       <circle className={styles.nowDot} cx={nowX} cy={PROGRESS.top} r={3} />
       <text

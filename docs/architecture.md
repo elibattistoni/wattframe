@@ -1005,7 +1005,8 @@ while one exists.
   view can show it or ride it again after the planned workout was edited or deleted
   (`plannedBlocks` reads it back, checking each block). The engine refuses an `info` over
   64 KB every time, so a workout whose blocks would pass it (hundreds of blocks) keeps only
-  its name: the ride starts, and its ramps are named by their watts.
+  its name: the ride starts, and its ramps are named by their watts. A name that alone
+  would pass it (60 characters of combining marks) becomes "Planned workout".
 - **Starting:** while a start's answer is on its way, both tabs' Start ignore taps: the
   answer belongs to the start that was sent, so a refusal is never told under a workout
   chosen meanwhile. `EngineProvider.startRide` also holds the start, so a call that comes
@@ -1053,16 +1054,21 @@ while one exists.
     that read, then the power of each running state as it comes, one value a second of the
     workout clock, added in order (never copied or sorted again). When the states skip more
     than 2 s (Android paused the view, e.g. a locked phone), the recording is read again to
-    fill the seconds it really has.
+    fill the seconds it really has; a skip seen while a read is on its way asks for one more
+    read after it. A read is merged second by second: the recorded power first, the live
+    power where the recording has none, so a value seen is never lost. The rows are made
+    again only for a new read or FTP.
   - **The graph** (`RideProgressGraph.tsx`): the board's 358 × 100 drawing, FTP dashed at
     y 24.8; the steps in their zones' colours (a ramp is a slope from its start zone's
     colour to its end zone's), the part ridden faded (35 %) with the power ridden over it,
     the rest bright, and a white "now" marker (`--color-now`) with the time ridden above it.
     A step's shape never reaches past its own time (a 15 s step in a 2 h workout is a thin
     bar; the gap between shapes shrinks with them). The power line keeps each plot unit's
-    lowest and highest power, so a day-long ride is at most 700 points and a peak is never
-    averaged away; it breaks where seconds have no power, never drawn as 0. The step shapes
-    are drawn once for the ride, the line only when the power ridden changes.
+    lowest and highest power and each stretch's first and last second, so a peak is never
+    averaged away and a day-long ride is at most four points a unit, however patchy the
+    power. It is one SVG path, broken where seconds without power are wider than a plot unit
+    and than 2 s (never drawn as 0); a stretch of one second is a short dash. The step shapes
+    are drawn once for the ride, the line only when the power ridden changes (its revision).
   - **On a phone shorter than 700 px** the large numbers shrink to 44 px; at 320 × 568 the
     view scrolls to Pause. At the design's 360 × 728 everything fits.
   - **"In zone"** (`zoneClock.ts`): the time since the target entered its current zone, on

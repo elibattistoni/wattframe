@@ -183,7 +183,7 @@ export function PlannedRide({ state, notice, target }: PlannedRideProps) {
             rows={ride.rows}
             ftp={ride.ftp}
             trace={ride.trace}
-            traceLength={ride.traceLength}
+            traceRevision={ride.traceRevision}
             nowSeconds={state.workoutMs / 1000}
             current={current}
           />

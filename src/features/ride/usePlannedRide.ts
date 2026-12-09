@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { rideName } from "../../domain/rideSummary";
 import { engine, type EngineState, type RecordedRide } from "../../platform/engine";
 import { plannedBlocks } from "./planStart";
@@ -13,8 +13,8 @@ export interface PlannedRide {
   rows: PlanRow[];
   /** The power ridden, one value a second of the workout clock. */
   trace: PowerTrace;
-  /** Changes whenever the trace does, so a drawing of it can be kept until then. */
-  traceLength: number;
+  /** Changes whenever the trace does, a value replaced included: a drawing is kept until then. */
+  traceRevision: number;
 }
 
 /**
@@ -32,7 +32,7 @@ export function usePlannedRide(state: EngineState, fallbackFtp: number | null): 
   const [ride, setRide] = useState<RecordedRide | null>(null);
   // Made once for the view: the view is made again for another ride (keyed by its id).
   const [trace] = useState(() => new PowerTrace());
-  const [traceLength, setTraceLength] = useState(0);
+  const [traceRevision, setTraceRevision] = useState(0);
   // Each read asked for has a number; one read runs for each. The first is asked for at once.
   const [wanted, setWanted] = useState(1);
   const [pending, setPending] = useState(true);
@@ -45,6 +45,8 @@ export function usePlannedRide(state: EngineState, fallbackFtp: number | null): 
 
   useEffect(() => {
     let present = true;
+    // The seconds skipped until now are in this read; one skipped later asks for another.
+    trace.reading();
     engine.readRideSoFar().then(
       ({ ride: read }) => {
         if (!present) return;
@@ -54,7 +56,7 @@ export function usePlannedRide(state: EngineState, fallbackFtp: number | null): 
           return;
         }
         trace.load(read.rows);
-        setTraceLength(trace.length);
+        setTraceRevision(trace.revision);
         setRide(read);
       },
       () => {
@@ -81,20 +83,28 @@ export function usePlannedRide(state: EngineState, fallbackFtp: number | null): 
   // The power of this state, kept for the line, as the view renders it. A second already
   // held changes nothing, so rendering one state twice is harmless.
   if (state.state === "running") {
-    const skipped = trace.add(Math.floor(state.workoutMs / 1000), state.powerW);
-    if (trace.length !== traceLength) setTraceLength(trace.length);
-    if (skipped && !pending && ride !== null) readAgain();
+    trace.add(Math.floor(state.workoutMs / 1000), state.powerW);
+    if (trace.revision !== traceRevision) setTraceRevision(trace.revision);
   }
+  // Seconds skipped, even while a read was on its way (the trace keeps that until the next
+  // read is asked for): read once more, after the read that is on its way.
+  if (trace.wantsRead && !pending && ride !== null) readAgain();
 
-  if (ride === null || ride.id !== rideId) return null;
-  const ftp = ride.ftp ?? fallbackFtp;
-  if (ftp === null) return null;
+  const current = ride !== null && ride.id === rideId ? ride : null;
+  const ftp = current ? (current.ftp ?? fallbackFtp) : null;
+  // Made again only for another read or FTP, so the graph keeps its step shapes meanwhile.
+  const rows = useMemo(
+    () =>
+      current && ftp !== null ? planRows(current.steps, plannedBlocks(current.info), ftp) : [],
+    [current, ftp],
+  );
+  if (current === null || ftp === null) return null;
   return {
-    name: rideName(ride),
+    name: rideName(current),
     ftp,
-    steps: ride.steps,
-    rows: planRows(ride.steps, plannedBlocks(ride.info), ftp),
+    steps: current.steps,
+    rows,
     trace,
-    traceLength,
+    traceRevision,
   };
 }

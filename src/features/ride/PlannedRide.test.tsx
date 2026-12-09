@@ -180,9 +180,9 @@ test("the graph says how far the ride is, and draws the power ridden", async () 
   );
   // The seconds recorded (0 to 2 s: the lowest and the highest power of their column); the
   // state's own, 30 minutes later, is not joined to them across the seconds not recorded.
-  const lines = graph.querySelectorAll("polyline");
-  expect(lines).toHaveLength(1);
-  expect(lines[0]?.getAttribute("points")?.split(" ")).toHaveLength(2);
+  const line = graph.querySelector("path")?.getAttribute("d") ?? "";
+  expect(line.match(/M/g)).toHaveLength(2);
+  expect(line).toMatch(/^M[\d.,]+ L[\d.,]+ M[\d.,]+ h0\.6$/);
   expect(graph.textContent).toContain("30:19");
 });
 
@@ -237,6 +237,22 @@ test("seconds the view did not see are read from the recording", async () => {
   expect(fake.readRideSoFar).toHaveBeenCalledTimes(1);
   // Ten seconds later (the phone was locked): the recording has them.
   act(() => fake.onState?.(riding({ workoutMs: 1_830_000 })));
+  await act(() => Promise.resolve());
+  expect(fake.readRideSoFar).toHaveBeenCalledTimes(2);
+});
+
+test("seconds skipped while a read is on its way are read once more after it", async () => {
+  let answer: (value: { ride: RecordedRide }) => void = () => undefined;
+  fake.readRideSoFar.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+  await renderRide(riding());
+  act(() => fake.onState?.(riding({ workoutMs: 1_830_000 })));
+  expect(fake.readRideSoFar).toHaveBeenCalledTimes(1);
+
+  await act(async () => answer({ ride: recording() }));
+  await act(() => Promise.resolve());
+  expect(fake.readRideSoFar).toHaveBeenCalledTimes(2);
+  // Nothing skipped since: no third read.
+  act(() => fake.onState?.(riding({ workoutMs: 1_831_000 })));
   await act(() => Promise.resolve());
   expect(fake.readRideSoFar).toHaveBeenCalledTimes(2);
 });
