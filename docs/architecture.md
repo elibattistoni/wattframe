@@ -307,6 +307,7 @@ src/platform/engine.ts ──▶ WattFrameEnginePlugin ──▶ EngineHost ─�
 | `changeTarget(target)` | Free mode: `{ watts }`, or a ramp `{ watts, toWatts, seconds }` | `{ done, state }`   |
 | `listRides()`          | The completed rides, newest first                               | `{ rides }`         |
 | `readRide({ id })`     | One recorded ride, whole                                        | `{ ride }` or null  |
+| `readRideSoFar()`      | The ride being recorded, as its files hold it now               | `{ ride }` or null  |
 | `setRideInfo(request)` | `{ id, info }`: replaces a recorded ride's `info.json` (rename) | `{ done, state }`   |
 | `deleteRide({ id })`   | Removes a recorded ride's folder                                | `{ done, state }`   |
 | event `update`         | The state changed: at least once a second during a ride         | the state           |
@@ -373,7 +374,12 @@ says there is no ride.
   and the rows as one list per column (`rows.powerW[i]` is row `i`'s power), which is far
   smaller in JSON than an object per second. It answers null for the ride being recorded
   and for an id with no ride; an id that is not of the engine's form is refused
-  (`BAD_REQUEST`), so it can never point out of `sessions/`. The plugin turns lists into
+  (`BAD_REQUEST`), so it can never point out of `sessions/`. `readRideSoFar` reads the
+  ride being recorded in the same form, from its files as they are now (every whole line,
+  `end` null), and null without a ride: the free Ride view lists its finished segments from
+  it ("This ride so far"), so the interface keeps no store of its own and a web view made
+  again mid-ride shows the same. It reads the whole recording at each call, so the view calls
+  it only when the ride moves to another segment. The plugin turns lists into
   JSON arrays itself (`Json.kt`): `JSONObject.put` would write any other object as the text
   of its `toString()`.
 - **A recorded ride is renamed and deleted through the engine**, which owns its folder.
@@ -868,7 +874,8 @@ that cannot be read says so, with "Try again".
   "Cool-down" from its tag, otherwise "Ramp"), until its end: in free mode the engine holds
   a ramp's last power on the same step, and those seconds are steady. A ramp left early ends
   at the power it had reached, in the chart too; steady targets in a row in the same zone are
-  joined into one, its target shown as a range ("target 140–150"). Each has its time
+  joined into one, its target shown as a range ("target 140–150"). The 3 s ramp of a zone
+  change (a step labelled `Z1` … `Z6`) counts as the zone it goes to, not as a ramp. Each has its time
   ridden, average power, heart rate and cadence.
 - **Time in zones:** from 3-second power, as the list's category, hardest first, whole
   percents that add up to 100.
@@ -922,8 +929,8 @@ while one exists.
   by its `rideId`, so another ride never inherits a sheet or the stepper. The power very
   large ("—" when missing, never 0), "Target 170 W" and the zone of the target ("Z3
   Tempo", `ZoneTag`, from the Profile FTP); heart rate, cadence, "In zone" and ride time;
-  the full-width Pause; in free mode "Ride in" with the ±5 W stepper. The zone tiles and
-  "This ride so far" come with R0.2 slice 6, the sliders icon ("Shown while riding") with
+  the full-width Pause; in free mode "Ride in" (the ±5 W stepper and the zone tiles) and
+  "This ride so far" (boards 2, 2b, 2c). The sliders icon ("Shown while riding") comes with
   slice 9.
   - **"In zone"** (`zoneClock.ts`): the time since the target entered its current zone, on
     the workout clock. A ±5 W step inside the zone does not restart it; a new step into
@@ -942,6 +949,42 @@ while one exists.
     engine does not check which ride a change was meant for: a ride that replaces another
     within one change's round trip could still receive it. The stepper waits while the ride is paused; on hold it is not
     shown.
+  - **Zone tiles** (`RideTiles.tsx`, `rideChoices.ts`): Warm-up, Z1 to Z6 and Cool-down in
+    one row that loops. The tile for what the ride is doing is marked and centred: the warm-up
+    or cool-down while that ramp runs, otherwise the zone of the target the stepper shows (so
+    a zone change on its way already counts). Dots show the tile in the centre. A swipe only
+    looks through the tiles; a tap on another tile opens "Change zone?". It is a radio group:
+    Tab reaches the marked tile, the arrow keys move along the row, Enter opens the sheet.
+    The loop moves the tiles that leave one side to the other, out of sight, so every tile is
+    in the page once. The row clips its overflow (`overflow: clip`): a hidden overflow can
+    still be scrolled, and the browser would scroll it to a focused tile.
+  - **"Change zone?"** (`ZoneChangeSheet.tsx`, board 2c): from → to ("Z3 170 W → Z4 200 W"),
+    one large Switch button with a bar for the 5 s, Cancel. Without a tap it closes after
+    5 s and changes nothing; Cancel, back, a tap outside and a swipe do the same. While the
+    change is on its way nothing closes it and the countdown stands still; a refused change
+    closes it (the view shows why), a failed one says so and restarts the 5 s. A ride that
+    stops running closes it, as for "Pause or end?".
+  - **What a tile sends:** a zone ramps over 3 s from the current target to the watts of a
+    zone block (`zoneStartWatts`), labelled `Z<n>`; the warm-up is the start's warm-up (45 %
+    to 75 % of the FTP over 10 min); the cool-down ramps from the current target to 40 % of
+    the FTP over 10 min (it stays put from a target already under that). ±5 W steps stay
+    steady: 5 W over 3 s would not be felt.
+  - **One queue for every change** (`useTargetStep.choose`): a tile's change waits for a
+    ±5 W change on its way, replaces the taps waiting behind it (a tap is never sent after
+    it, which would undo it), and is made when it is sent, from the engine's target then (the
+    answer of a tap just made can be newer than the state drawn). While its 3 s ramp runs,
+    − and + start from the zone's watts, not from where the ramp has got to.
+  - **When a warm-up or a cool-down ends** the engine holds its power on the same step
+    (`stepRemainingMs` null): "Warm-up done · holding 154 W" shows under the stepper, in a
+    live region that is always in the page (one added with its text is not read).
+  - **"This ride so far"** (`RideSoFar.tsx`, `segmentsSoFar.ts`, board 2b): the segments
+    that ended, newest first, with time and average power (a ramp: "92→154 W"). They come
+    from `readRideSoFar` and the completed ride's own rule (`rideSegments`), so the list
+    matches the completed view. It is read when the view opens and whenever the segment
+    changes: a ramp's step, or the zone of any other target (a ±5 W step inside a zone reads
+    nothing). The segment the ride is in is left out, but only once a second of it is
+    recorded: until then the last segment recorded has ended too. Hidden until a segment has
+    ended.
   - **Commands** (`useRideCommand.ts`): one at a time; after each answer the state is read
     again. A refusal is told to the rider only while the same ride is still there: an
     answer that arrives after the ride ended says nothing. A refusal or a failure is told
