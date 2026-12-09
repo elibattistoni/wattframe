@@ -294,25 +294,33 @@ src/platform/engine.ts ──▶ WattFrameEnginePlugin ──▶ EngineHost ─�
   event. `followEngine` reads the state at once, takes every update and reads again when the
   app comes back to the front: updates sent while Android paused the web view are lost.
 - **Requests are checked in `engine/core`** (`bridge/Requests.kt`), before anything is done:
-  whole numbers in range, a known mode, and steps that start where the step before ends (the
+  whole numbers in range, a known mode, at most 2,000 steps and 24 hours of plan, an `info` of
+  at most 64 KB, and steps that start where the step before ends (the
   plugin turns `{ start, duration, watts, block }` into `Step(duration × 1000, watts, watts,
 "<block>")`). A refused call has `error.code` `BAD_REQUEST`; `RECORDING_FAILED` means the
   ride's folder could not be written and the ride did not start; `ENGINE_ERROR` is anything
   else.
 - **One engine per process, on its own thread** (`EngineHost`, a `HandlerThread`). It
-  outlives the activity and the web view: a new plugin finds the ride that is running. The
+  outlives the activity and the web view: a new plugin finds the ride that is running, and
+  gets the ends of rides that ended while no plugin was attached. Every call runs there
+  through one entry point, `Controller.handle`; answers and events go back on Capacitor's
+  own plugin thread, where Capacitor keeps its listeners without locking them. The
   clock is `elapsedRealtime`; the timers are `Handler` timers.
 - **The devices are simulated** in R0.2: the trainer and the heart rate monitor of
   `engine/core/sim`, connected when the app starts. The heart rate follows the FTP of the
   ride. Every ride's header names its source `simulated`.
 - **The app leaving the front puts a running ride on hold** (`handleOnStop`, which also runs
   when the screen is turned off). Without a foreground service nothing keeps the engine
-  running in the background, so only the rider's Resume continues. **The screen stays on**
+  running in the background, so only the rider's Resume continues, and only once the app is
+  in front again (`handleOnStart`): a Start or a Resume still on its way when the app left is
+  refused (`not_in_front`, or `done: false`). **The screen stays on**
   while a ride exists (`FLAG_KEEP_SCREEN_ON`).
 - **In a browser there is no engine.** `engineStandIn.ts` takes its place: it keeps the
   engine's outward rules in a simple form (one second at a time, Pause and hold stop the
   workout clock, a plan ends by itself, a free ramp holds its last power), refuses the same
-  bad requests and records nothing. Capacitor loads it only in a browser (`registerPlugin`'s
+  bad requests (null counts as not given, as on the phone), measures durations on a clock
+  that never jumps, refuses to start or resume while the page is out of sight, and records
+  nothing. Capacitor loads it only in a browser (`registerPlugin`'s
   `web`), so it is a separate chunk that the phone never runs.
 
 Decisions:
