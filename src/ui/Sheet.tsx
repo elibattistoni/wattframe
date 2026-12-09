@@ -6,15 +6,10 @@ import styles from "./Sheet.module.css";
 /** How far down the sheet must be dragged to close it. */
 const CLOSE_AFTER_PX = 80;
 
-interface SheetProps {
+interface SheetBaseProps {
   title: string;
   /** A line under the title. */
   subtitle?: string;
-  /**
-   * The safe way out: Cancel or Close. System back, a tap outside the sheet and
-   * swiping the sheet down all call it; none of them saves or confirms anything.
-   */
-  onClose: () => void;
   /** While true (a save is running) the sheet cannot be dismissed. */
   busy?: boolean;
   /** Shows a Close button beside the title, for a sheet that has no Cancel of its own. */
@@ -28,6 +23,27 @@ interface SheetProps {
   children: React.ReactNode;
 }
 
+type SheetProps = SheetBaseProps &
+  (
+    | {
+        /**
+         * The safe way out: Cancel or Close. System back, a tap outside the sheet and
+         * swiping the sheet down all call it; none of them saves or confirms anything.
+         */
+        onClose: () => void;
+        locked?: false;
+      }
+    | {
+        /**
+         * A sheet with no safe way out, such as the Paused sheet: only its own buttons
+         * leave it. It has no handle; system back, a tap outside, a swipe and Escape do
+         * nothing. Back is still taken, so it never reaches the view behind.
+         */
+        locked: true;
+        onClose?: never;
+      }
+  );
+
 /**
  * A sheet that slides up from the bottom, over the view. It is the browser's own modal
  * dialog: while it is open the page behind cannot be used or focused, in every web view,
@@ -37,6 +53,7 @@ export function Sheet({
   title,
   subtitle,
   onClose,
+  locked = false,
   busy = false,
   closeButton = false,
   initialFocus,
@@ -49,12 +66,14 @@ export function Sheet({
   const drag = useRef<{ pointer: number; startY: number } | null>(null);
   const [dragged, setDragged] = useState(0);
 
+  /** Nothing dismisses the sheet while it saves, nor ever when it is locked. */
+  const fixed = busy || locked;
   const dismiss = () => {
-    if (!busy) onClose();
+    if (!fixed) onClose?.();
   };
 
-  // System back closes the sheet before it reaches the navigation. While busy it is
-  // still taken, so it does not leave the view behind a sheet that is saving.
+  // System back closes the sheet before it reaches the navigation. While busy, or on a
+  // locked sheet, it is still taken, so it does not leave the view behind the sheet.
   const onBack = useEffectEvent(dismiss);
   useEffect(
     () =>
@@ -80,21 +99,23 @@ export function Sheet({
   /**
    * The browser closed the dialog by itself: it does so when asked twice in a row. The
    * app follows, so a sheet is never open for the app and closed on the screen. A sheet
-   * that is saving opens again. A close that belongs to an earlier opening is ignored.
+   * that is saving, or locked, opens again. A close that belongs to an earlier opening is
+   * ignored.
    */
   function onNativeClose() {
     const dialog = dialogRef.current;
     if (!dialog || dialog.open) return;
-    if (busy) {
+    if (fixed) {
       dialog.showModal();
       sheetRef.current?.focus({ preventScroll: true });
     } else {
-      onClose();
+      onClose?.();
     }
   }
 
   function onPointerDown(event: React.PointerEvent<HTMLDivElement>) {
-    if (drag.current) return;
+    // A locked sheet does not move: a drag would promise a way out it does not have.
+    if (drag.current || locked) return;
     // The Close button sits in the part that can be dragged; a press on it is not a drag.
     if (event.target instanceof Element && event.target.closest("button")) return;
     drag.current = { pointer: event.pointerId, startY: event.clientY };
@@ -144,6 +165,7 @@ export function Sheet({
         ref={sheetRef}
         tabIndex={-1}
         className={styles.sheet}
+        data-locked={locked || undefined}
         style={
           dragged > 0 ? { transform: `translateY(${dragged}px)`, transition: "none" } : undefined
         }
@@ -155,7 +177,8 @@ export function Sheet({
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerCancel}
         >
-          <div className={styles.handle} aria-hidden="true" />
+          {/* The handle is shown only where a swipe down is allowed. */}
+          {locked ? null : <div className={styles.handle} aria-hidden="true" />}
           <div className={styles.head}>
             <div className={styles.titles}>
               <h2 id={titleId} className={styles.title}>

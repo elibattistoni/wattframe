@@ -56,26 +56,38 @@
   font: var(--text-badge);
 }
 
+/* "Z3 Tempo" beside the ride's target. */
+.tag {
+  flex: none;
+  padding: 5px 10px;
+  border-radius: 8px;
+  font: var(--text-body);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
 /* Two selectors deep, so the text colours above do not win. */
-.fill[data-zone] {
+:is(.fill, .tag)[data-zone] {
   color: var(--zone-label-on-fill);
 }
-.fill[data-zone="1"] {
+:is(.fill, .tag)[data-zone="1"] {
   background: var(--zone-1);
   color: var(--zone-1-label-on-fill);
 }
-.fill[data-zone="2"] {
+:is(.fill, .tag)[data-zone="2"] {
   background: var(--zone-2);
 }
-.fill[data-zone="3"] {
+:is(.fill, .tag)[data-zone="3"] {
   background: var(--zone-3);
 }
-.fill[data-zone="4"] {
+:is(.fill, .tag)[data-zone="4"] {
   background: var(--zone-4);
 }
-.fill[data-zone="5"] {
+:is(.fill, .tag)[data-zone="5"] {
   background: var(--zone-5);
 }
-.fill[data-zone="6"] {
+:is(.fill, .tag)[data-zone="6"] {
   background: var(--zone-6);
 }
