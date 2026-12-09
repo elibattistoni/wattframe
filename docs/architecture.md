@@ -284,6 +284,18 @@ Rules, each with a test:
   ride is not detected.
 - **A recording from a newer version is not read**, but it stays listed, so nothing removes
   it by mistake.
+- **An interrupted ride is finished from what its files hold, and nothing else is written**
+  (`SessionStore.finishInterrupted`, R0.2 slice 10). A ride with a header and no `end.csv`
+  that can be read whole, and that is not being recorded, is interrupted
+  (`interruptedIds`). "Save what was recorded" writes only its `end.csv`, whole, with the
+  reason `interrupted`: it ended at its last row or event (or its start), with the session
+  and workout time of that moment; its rows are the whole rows `rows.csv` holds, and every
+  second up to the last row without one is missed. `rows.csv`, `events.csv` and `steps.csv`
+  are never touched: a line cut off stays dropped, as the reader reports it. A second Save is
+  `true` and writes nothing; a discarded ride is not saved. `discardInterrupted` removes only
+  a ride without an end; a completed ride is deleted with `deleteRecorded`, which still
+  refuses an interrupted one. An `end.csv` that cannot be read whole (cut off by a power cut
+  while it was written) also makes a ride interrupted, and Save replaces it.
 
 Decisions:
 
@@ -295,8 +307,12 @@ Decisions:
   ride later (its blocks, its name, the zones) changes with the interface; the engine needs
   only the steps. A rename is the interface giving a new `info` (`setRideInfo`), written
   whole like the other small files: the engine still never looks inside.
-- **A ride that did not end properly is read, not repaired.** It has no `end.csv`; what the app
-  does with it (finish it, offer to keep it) is slice 10.
+- **A ride that did not end properly is read, not repaired, until the rider decides.** It has
+  no `end.csv`; at the next launch the interface offers to save it (an end file is written,
+  nothing else) or to discard it. Reason: a mistake here loses a ride, so the recording stays
+  exactly as the engine wrote it, and nothing is made up.
+- **A saved interrupted ride has its own end reason, `interrupted`**, not `user_end`. Reason:
+  `end.csv` says how the ride ended; the interface does not show the reason today.
 
 ### The engine plugin: `engine/android` and `src/platform/engine.ts`
 
@@ -309,20 +325,23 @@ src/platform/engine.ts ──▶ WattFrameEnginePlugin ──▶ EngineHost ─�
                                                        thread)         tested on the JVM)
 ```
 
-| Method                 | Does                                                            | Answers             |
-| ---------------------- | --------------------------------------------------------------- | ------------------- |
-| `getState()`           | Reads the state                                                 | the state           |
-| `startRide(request)`   | Starts a plan (`steps` from `expand()`) or a free ride          | `{ result, state }` |
-| `pause()`, `resume()`  | The rider's Pause and Resume (Resume also ends a hold)          | `{ done, state }`   |
-| `end()`, `discard()`   | "End and save", "Discard ride"                                  | `{ done, state }`   |
-| `changeTarget(target)` | Free mode: `{ watts }`, or a ramp `{ watts, toWatts, seconds }` | `{ done, state }`   |
-| `listRides()`          | The completed rides, newest first                               | `{ rides }`         |
-| `readRide({ id })`     | One recorded ride, whole                                        | `{ ride }` or null  |
-| `readRideSoFar()`      | The ride being recorded, as its files hold it now               | `{ ride }` or null  |
-| `setRideInfo(request)` | `{ id, info }`: replaces a recorded ride's `info.json` (rename) | `{ done, state }`   |
-| `deleteRide({ id })`   | Removes a recorded ride's folder                                | `{ done, state }`   |
-| event `update`         | The state changed: at least once a second during a ride         | the state           |
-| event `rideEnded`      | A ride ended: by itself, by End or by Discard; once             | how it ended        |
+| Method                       | Does                                                            | Answers             |
+| ---------------------------- | --------------------------------------------------------------- | ------------------- |
+| `getState()`                 | Reads the state                                                 | the state           |
+| `startRide(request)`         | Starts a plan (`steps` from `expand()`) or a free ride          | `{ result, state }` |
+| `pause()`, `resume()`        | The rider's Pause and Resume (Resume also ends a hold)          | `{ done, state }`   |
+| `end()`, `discard()`         | "End and save", "Discard ride"                                  | `{ done, state }`   |
+| `changeTarget(target)`       | Free mode: `{ watts }`, or a ramp `{ watts, toWatts, seconds }` | `{ done, state }`   |
+| `listRides()`                | The completed rides, newest first                               | `{ rides }`         |
+| `readRide({ id })`           | One recorded ride, whole                                        | `{ ride }` or null  |
+| `readRideSoFar()`            | The ride being recorded, as its files hold it now               | `{ ride }` or null  |
+| `setRideInfo(request)`       | `{ id, info }`: replaces a recorded ride's `info.json` (rename) | `{ done, state }`   |
+| `deleteRide({ id })`         | Removes a recorded ride's folder                                | `{ done, state }`   |
+| `listInterrupted()`          | The rides that did not end properly, newest first               | `{ rides }`         |
+| `finishInterrupted({ id })`  | "Save what was recorded": writes the ride's `end.csv`           | `{ done }`          |
+| `discardInterrupted({ id })` | "Discard ride" at launch: removes a ride without an end         | `{ done }`          |
+| event `update`               | The state changed: at least once a second during a ride         | the state           |
+| event `rideEnded`            | A ride ended: by itself, by End or by Discard; once             | how it ended        |
 
 The state's `lastEnded` repeats the last `rideEnded`, and an end comes before the update that
 says there is no ride.
@@ -369,7 +388,9 @@ says there is no ride.
   reads its folder: they survive a reload, and the browser tests put recorded rides there
   before the page opens (`src/test/recordedRide.ts` makes them). That storage is the
   stand-in's disk; the app never reads it. Each stored ride is checked alone, so a damaged one
-  hides only itself. Capacitor loads the stand-in only in a browser
+  hides only itself. A ride is kept only once it ends, so a reload during a ride loses it
+  rather than leaving it interrupted: the tests put an interrupted ride (`end: null`,
+  `interruptedRide()`) there instead. Capacitor loads the stand-in only in a browser
   (`registerPlugin`'s `web`), so it is a separate chunk that the phone never runs. The
   stand-in is made once (`standIn` in `engine.ts`): Capacitor calls the `web` factory again
   for every call that arrives before the first one has loaded it, so the first listener and
@@ -380,7 +401,7 @@ says there is no ride.
   lists a ride that ended properly and was not discarded, and never a folder whose header
   names another ride (a discard whose removal failed
   leaves an end file that says so); the ride being recorded and a ride without an end file
-  (slice 10) are never listed. `readRide` gives the whole recording: header, `info`, steps,
+  (an interrupted one: `listInterrupted` lists those) are never listed. `readRide` gives the whole recording: header, `info`, steps,
   events, `end` (null if the ride did not end properly), `droppedLines`, `unreadableFiles`,
   and the rows as one list per column (`rows.powerW[i]` is row `i`'s power), which is far
   smaller in JSON than an object per second. It answers null for the ride being recorded
@@ -398,11 +419,19 @@ says there is no ride.
   `done: false` for the ride being recorded, for an id with no ride, or for a folder whose
   header names another ride; a write that fails is `ENGINE_ERROR` and the old `info` stays.
   `deleteRide` removes only a ride the Completed list can show (it ended properly and was not
-  discarded): the ride being recorded, a ride that did not end properly (slice 10 may still
-  recover it) and a folder that is not a readable ride answer `done: false`. An id that has
+  discarded): the ride being recorded, a ride that did not end properly (it is saved or
+  discarded with `finishInterrupted` / `discardInterrupted`) and a folder that is not a readable ride answer `done: false`. An id that has
   no ride any more answers `done: true`, so a second Delete is not an error. Both check the id as
   `readRide` does, and `info` is at most 64 KB as at the start. The stand-in does the same in
   local storage, and keeps the stored records it cannot read when it writes the others back.
+- **An interrupted ride is saved or discarded through the engine too.** `listInterrupted`
+  lists the rides without an end, newest first, never the ride being recorded, with `end`
+  null; the interface reads one whole with `readRide`. `finishInterrupted` and
+  `discardInterrupted` answer `done: false` for the ride being recorded, and check the id as
+  `readRide` does. Save answers `true` for a ride already saved, `false` for one gone or
+  discarded; a write that fails is `ENGINE_ERROR` and the ride is as it was. Discard answers
+  `true` for a ride already gone, `false` for one that ended or a folder that is not a
+  readable ride.
 
 Decisions:
 
@@ -635,8 +664,9 @@ open; a workout that no longer exists counts as none chosen.
 ride's id. `openRide` (from a Completed row), `closeRide` ("‹ Workouts" and back: the
 Completed tab, with `focusRide` so its row gets the focus again), `rideDeleted` (the
 Completed tab, after Delete ride or when the ride is gone) and `rideSaved` (opens the ride
-with `rideJustSaved`, for "End and save": the view then says "Workout complete · saved in
-Completed"). Opening one view closes any other, and its focus and message.
+with `rideJustSaved` set to how it was saved: `ended` after "End and save", where the view
+says "Workout complete · saved in Completed", or `interrupted` after "Save what was recorded"
+on the Interrupted ride sheet, where it says "Ride saved · in Completed"). Opening one view closes any other, and its focus and message.
 
 When the destination changes, the shell moves the focus to the title of the new view (an
 `h1` that only screen readers see, `src/ui/ViewTitle.tsx`), because the control that had the
@@ -1107,6 +1137,25 @@ while one exists.
   missing from the Completed list. After Discard ride, or a plan that ended by itself, it
   says nothing. (`RideView` without `onSaved` says "Ride saved" above Start.) The focus
   moves to the title of the new view when a ride starts, ends or takes the place of another.
+- **Interrupted ride sheet** (`InterruptedRideSheet.tsx`, `interruptedRide.ts`, Android v1
+  board 22): at launch, for each ride the app's stop cut short (no end file), newest first,
+  "Your last ride was interrupted", with the ride's name, day and time, and how much was
+  recorded ("30:18 of 1:06:00" for a plan, "30:18" in free mode: the time ridden, from the
+  last row's workout time; durations from an hour on are written as everywhere else in the
+  app, not "66:00" as on the board). "Save what was recorded" (`finishInterrupted`) opens the
+  ride's Completed view (`rideSaved` with `how: "interrupted"`); "Discard ride" asks first
+  ("Discard this ride?", Keep ride, Discard) and removes it (`discardInterrupted`). Then the
+  next one, if any. The engine is asked once per launch, the first time its state says there
+  is no ride, so a ride still running (a web view made again) is never offered; the sheet is
+  not shown while a ride exists. Closing the sheet (system back, a tap outside, a swipe)
+  decides nothing: the rides stay, and the sheet comes back at the next launch. A ride that
+  cannot be read, or is gone or saved meanwhile, is passed over. Continuing the ride is not
+  offered.
+- **On hold after an interruption** (board 20) is the hold of the app leaving the front (see
+  "Paused and on hold are different"): the notice "Ride paused at 30:18 · WattFrame was
+  interrupted · Resume when you are ready", live values, "Target 189 W" (the trainer was not
+  lost), Resume and End and save. The block list and the graph of the board are plan mode
+  (slice 12).
 - **The shell during a ride** (`App.tsx`): while a ride exists the bottom bar is hidden and
   the Ride destination is shown, also for a ride found when the app starts; when it ends,
   the Ride ready view is there, or the ride's own view after End and save. One line on the Ride ready view says that the trainer and
