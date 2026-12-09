@@ -212,16 +212,31 @@ Rules, each with a test:
 - **Free text is the last field and is escaped** (`\\`, `\n`, `\r`, `\0`), so a step's tag or
   an event's detail can hold commas and line feeds.
 - **Every line goes to the operating system as it is written**, so it survives the app being
-  stopped. Every 5 rows, and at the end, the files are also put on the disk (`force`), so a
-  power cut loses a few seconds at most.
-- **A write that fails is counted and the ride goes on**: a rider on the bike is not stopped
-  by a full disk. The line after a failed write starts with a NUL character and a line feed,
-  so a half-written line is never read as a shorter, valid one.
+  stopped. After every 5 rows, before the next one, and at the end, the files are also put on
+  the disk (`force`), so a power cut loses a few seconds at most. The steps of a plan are not
+  put on the disk one by one at the start, and the ride's clocks start once they are written.
+- **A row the engine counts is a row in the file.** A write that fails is counted and the
+  ride goes on: a rider on the bike is not stopped by a full disk. A sync that fails leaves
+  the next row out, counted as a failed write, and is tried again with the row after. The
+  line after a failed write starts with a NUL character and a line feed, so a half-written
+  line is never read as a shorter, valid one. A final sync that fails is counted in
+  `end.csv` as in the result the app gets.
 - **The small files are written whole**: `header.csv`, `info.json` and `end.csv` go to a
-  temporary file, are put on the disk and renamed. A reader sees all of the file or none.
+  temporary file, are put on the disk and renamed. A reader sees all of the file or none, and
+  a header or end file without its last line feed or one of its keys is not read.
+- **Names survive a power cut too.** After a ride's folder and its files are created, after
+  a small file is renamed into place and after a ride is removed, the folder that lists them
+  is synced as well: on Linux, and so on Android, syncing a file does not put its name on the
+  disk. This cannot be checked on a computer; it is done as the documentation says.
 - **A ride that cannot be recorded does not start**: `SessionStore.create` throws if the
   folder or its first files cannot be written, and leaves nothing behind. A discarded ride's
-  folder is removed.
+  folder is removed. A ride being recorded cannot be deleted, and a recording acts on its
+  folder only while its ride is open, so it never touches a new ride that got the same name.
+- **Nothing is made up when a file is lost.** A required file (`steps.csv`, `rows.csv`,
+  `events.csv`) that is missing or cannot be read, and an `end.csv` that cannot be read
+  whole, are listed in `Recording.unreadableFiles`; the rest is read as it is.
+- **Symbolic links are never followed**: one in a ride's folder is read as an unreadable
+  file, never written through, and removed itself when the ride is deleted.
 - **A recording from a newer version is not read**, but it stays listed, so nothing removes
   it by mistake.
 
