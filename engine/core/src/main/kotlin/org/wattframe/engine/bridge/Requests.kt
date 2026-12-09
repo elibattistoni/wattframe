@@ -50,10 +50,7 @@ object Requests {
      */
     fun start(request: Map<String, Any?>): StartRequest {
         val ftpW = request["ftp"]?.let { whole(it, "ftp", 1L..Step.MAX_TARGET_W.toLong()).toInt() }
-        val info = request["info"]?.let { it as? String ?: throw BadRequest("info is not text") }
-        if (info != null && info.toByteArray(Charsets.UTF_8).size > MAX_INFO_BYTES) {
-            throw BadRequest("info is longer than $MAX_INFO_BYTES bytes")
-        }
+        val info = request["info"]?.let(::info)
         val setup = when (val mode = request["mode"]) {
             "plan" -> RideSetup(RideMode.PLAN, planSteps(request["steps"]))
             "free" -> RideSetup(RideMode.FREE, listOf(freeTarget(asMap(request["target"], "target"))))
@@ -98,6 +95,24 @@ object Requests {
         if (id !is String) throw BadRequest("id is not text")
         if (!SessionStore.isId(id)) throw BadRequest("id is not the name of a ride")
         return id
+    }
+
+    /**
+     * `{ id, info }`: what the interface keeps with a recorded ride, to replace what it kept
+     * so far (a new name, for example). Checked as a start's `info`; here it is required.
+     */
+    fun rideInfo(request: Map<String, Any?>): Pair<String, String> {
+        val id = rideId(request)
+        return id to info(request["info"] ?: throw BadRequest("info is missing"))
+    }
+
+    /** What the interface keeps with a ride: text of at most [MAX_INFO_BYTES]. */
+    private fun info(value: Any): String {
+        val info = value as? String ?: throw BadRequest("info is not text")
+        if (info.toByteArray(Charsets.UTF_8).size > MAX_INFO_BYTES) {
+            throw BadRequest("info is longer than $MAX_INFO_BYTES bytes")
+        }
+        return info
     }
 
     private fun planSteps(value: Any?): List<Step> {

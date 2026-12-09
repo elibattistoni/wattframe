@@ -183,6 +183,25 @@ class SessionStore internal constructor(private val root: File, private val sink
     }
 
     /**
+     * Replaces what the interface keeps with a ride ([create]'s `info`) with [info], as given:
+     * a renamed ride, for example. The file is written whole (see [Disk.writeWhole]), so a
+     * reader finds the old text or the new one, never a mix.
+     *
+     * False, and nothing written, if there is no such ride (no folder, or a header that cannot
+     * be read or names another ride) or it is still being recorded: its `info` stays the one
+     * it started with until it ends.
+     *
+     * @throws IOException if the file could not be written. The old one is then still there.
+     */
+    fun writeInfo(id: String, info: String): Boolean {
+        if (id in open) return false
+        // The checks of reading it: a folder that is not a ride is never written in.
+        if (entry(id) == null) return false
+        Disk.writeWhole(File(File(root, id), Format.INFO_FILE), info)
+        return true
+    }
+
+    /**
      * Removes a ride and everything recorded of it. False if it could not be removed, or is
      * still being recorded.
      */

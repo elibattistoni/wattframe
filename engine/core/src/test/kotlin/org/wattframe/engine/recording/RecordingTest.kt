@@ -711,4 +711,99 @@ class RecordingTest {
         assertNull(store.entry(other))
         assertNull(store.read(other))
     }
+
+    // ----------------------------------------------------------- info rewritten (slice 7)
+
+    @Test
+    fun `a ride's info is replaced whole once it has ended`() {
+        val ride = start(RideMode.FREE, listOf(Step(0, 100, 100, "Z2")), "{\"name\":\"Free ride\"}")
+        ride.bench.time.advance(3_000)
+        // Not while it is recorded: it keeps the info it started with.
+        assertFalse(store.writeInfo(ride.id, "{\"name\":\"Too soon\"}"))
+        assertEquals("{\"name\":\"Free ride\"}", assertNotNull(store.read(ride.id)).info)
+
+        assertTrue(ride.bench.engine.end())
+        val before = assertNotNull(store.read(ride.id))
+        assertTrue(store.writeInfo(ride.id, "{\"name\":\"Hills\"}"))
+        val after = assertNotNull(store.read(ride.id))
+        assertEquals("{\"name\":\"Hills\"}", after.info)
+        // Nothing else changes, and no temporary file is left.
+        assertEquals(before.header, after.header)
+        assertEquals(before.steps, after.steps)
+        assertEquals(before.rows, after.rows)
+        assertEquals(before.events, after.events)
+        assertEquals(before.end, after.end)
+        assertEquals(emptyList(), after.unreadableFiles)
+        assertEquals(
+            listOf(Format.END_FILE, Format.EVENTS_FILE, Format.HEADER_FILE, Format.INFO_FILE, Format.ROWS_FILE, Format.STEPS_FILE),
+            File(root, ride.id).list()?.sorted(),
+        )
+    }
+
+    @Test
+    fun `a ride started without info gets one`() {
+        val ride = start(RideMode.PLAN, listOf(steady(2, 100)))
+        ride.bench.time.advance(3_000)
+        assertNull(assertNotNull(store.read(ride.id)).info)
+        assertTrue(store.writeInfo(ride.id, "{}"))
+        assertEquals("{}", assertNotNull(store.read(ride.id)).info)
+    }
+
+    @Test
+    fun `info is written only in the folder of a ride`() {
+        val ride = start(RideMode.PLAN, listOf(steady(2, 100)))
+        ride.bench.time.advance(3_000)
+        // No such ride: no folder is made.
+        assertFalse(store.writeInfo("20200101-000000", "{}"))
+        assertFalse(File(root, "20200101-000000").exists())
+        assertFalse(store.writeInfo("../outside", "{}"))
+        assertFalse(File(folder, "outside").exists())
+        // A folder without a header that this version can read is not a ride.
+        val header = file(ride, Format.HEADER_FILE)
+        header.writeText(header.readText().replace("version,1", "version,2"))
+        assertFalse(store.writeInfo(ride.id, "{}"))
+        assertFalse(file(ride, Format.INFO_FILE).exists())
+    }
+
+    @Test
+    fun `info is never written through a link`() {
+        val target = File(folder, "target.txt").apply { writeText("keep") }
+        val ride = start(RideMode.PLAN, listOf(steady(2, 100)), "{}")
+        ride.bench.time.advance(3_000)
+        // A link in place of the file, and one where its temporary file goes.
+        val info = file(ride, Format.INFO_FILE)
+        assertTrue(info.delete())
+        Files.createSymbolicLink(info.toPath(), target.toPath())
+        Files.createSymbolicLink(File(File(root, ride.id), Format.INFO_FILE + ".tmp").toPath(), target.toPath())
+
+        assertTrue(store.writeInfo(ride.id, "{\"name\":\"New\"}"))
+        assertEquals("keep", target.readText())
+        assertFalse(Files.isSymbolicLink(info.toPath()))
+        assertEquals("{\"name\":\"New\"}", assertNotNull(store.read(ride.id)).info)
+    }
+
+    @Test
+    fun `info that cannot be written leaves the old one`() {
+        val ride = start(RideMode.PLAN, listOf(steady(2, 100)), "{\"name\":\"Old\"}")
+        ride.bench.time.advance(3_000)
+        // A folder where the temporary file goes: it cannot be made.
+        File(File(root, ride.id), Format.INFO_FILE + ".tmp").mkdirs()
+        File(File(File(root, ride.id), Format.INFO_FILE + ".tmp"), "inside").writeText("x")
+
+        assertFailsWith<IOException> { store.writeInfo(ride.id, "{\"name\":\"New\"}") }
+        assertEquals("{\"name\":\"Old\"}", assertNotNull(store.read(ride.id)).info)
+    }
+
+    @Test
+    fun `info is not written through a link in place of the sessions folder`() {
+        val outside = File(folder, "outside").apply { mkdirs() }
+        val ride = start(RideMode.PLAN, listOf(steady(2, 100)), "{}")
+        ride.bench.time.advance(3_000)
+        val moved = File(outside, "sessions")
+        assertTrue(root.renameTo(moved))
+        Files.createSymbolicLink(root.toPath(), moved.toPath())
+
+        assertFalse(store.writeInfo(ride.id, "{\"name\":\"New\"}"))
+        assertEquals("{}", File(File(moved, ride.id), Format.INFO_FILE).readText())
+    }
 }
