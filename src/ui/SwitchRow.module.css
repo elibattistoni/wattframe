@@ -1,0 +1,77 @@
+/* A setting row with a switch, the same card as OptionRow (Profile v1 board 1 for the switch). */
+
+.row {
+  width: 100%;
+  min-height: 68px;
+  padding: 12px 14px;
+  display: grid;
+  grid-template-columns: var(--touch-min) minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  align-items: center;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 14px;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.icon {
+  width: var(--touch-min);
+  height: var(--touch-min);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-button);
+  background: var(--color-surface-raised);
+  color: var(--color-text-secondary);
+}
+
+.title {
+  display: block;
+  font-weight: 600;
+}
+
+.detail {
+  display: block;
+  margin-top: 2px;
+  font: var(--text-field);
+  font-weight: 400;
+  color: var(--color-text-muted);
+}
+
+/* The switch: 52 × 32, a 26 px thumb. Off: dark track, light thumb; on: light track, dark thumb. */
+.track {
+  flex: none;
+  width: 52px;
+  height: 32px;
+  padding: 3px;
+  display: flex;
+  align-items: center;
+  border-radius: 16px;
+  background: var(--color-border-bright);
+}
+
+.thumb {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--color-text-secondary);
+  transition: transform 120ms;
+}
+
+.row[aria-checked="true"] .track {
+  background: var(--color-primary);
+}
+
+.row[aria-checked="true"] .thumb {
+  transform: translateX(20px);
+  background: var(--color-on-primary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thumb {
+    transition: none;
+  }
+}
