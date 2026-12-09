@@ -137,11 +137,22 @@ function Lines({
 /** Minutes between two ticks of the time axis: at most five ticks, on round numbers. */
 const TICK_MINUTES = [1, 2, 5, 10, 15, 20, 30, 60, 120, 180, 240, 360];
 
-/** The ticks of the time axis, in seconds: 0, then every so many minutes. */
+/**
+ * The ticks of the time axis, in seconds: 0, then every so many minutes, 5 ticks at most.
+ * Past 30 hours the step is whole hours, so a damaged clock (a ride of 10¹⁵ ms, say) still
+ * gets 5 ticks, not one every 6 hours.
+ */
 export function timeTicks(totalSeconds: number): number[] {
-  const step = (TICK_MINUTES.find((minutes) => totalSeconds / (minutes * 60) <= 5) ?? 360) * 60;
+  if (!Number.isFinite(totalSeconds) || totalSeconds <= 0) return [0];
+  const minutes =
+    TICK_MINUTES.find((item) => totalSeconds / (item * 60) <= 5) ??
+    Math.ceil(totalSeconds / 5 / 3600) * 60;
+  const step = minutes * 60;
   const ticks: number[] = [];
-  for (let at = 0; at < totalSeconds || at === 0; at += step) ticks.push(at);
+  // At most 5: for a huge clock the step can round to just under a fifth of the total.
+  for (let at = 0; (at < totalSeconds || at === 0) && ticks.length < 5; at += step) {
+    ticks.push(at);
+  }
   return ticks;
 }
 

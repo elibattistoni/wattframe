@@ -1054,6 +1054,10 @@ that cannot be read says so, with "Try again".
   average of the seconds it covers that have the value, and is a gap only when none has it:
   a gap shorter than one point is smaller than a pixel, and breaking the line at every
   missing second would cut it into pieces whenever a sensor drops a sample now and then.
+  The time axis has 5 ticks at most (`timeTicks`), on round minutes up to 6 hours a step
+  and whole hours past that, so a damaged but readable clock (a ride of 10¹⁵ ms) cannot make
+  millions of them. The time ridden ignores a recorded end that is not a number or not
+  after the start (`recordedEndMs`) and falls back to the last row, never below 0.
 - **Segments:** the steps cut into what the rider chose. A ramp is a segment alone ("Warm-up",
   "Cool-down" from its tag, otherwise "Ramp"), until its end: in free mode the engine holds
   a ramp's last power on the same step, and those seconds are steady. A ramp left early ends
