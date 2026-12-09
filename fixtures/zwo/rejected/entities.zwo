@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<!DOCTYPE workout_file [
+  <!ENTITY a "aaaaaaaaaa">
+  <!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;">
+]>
+<workout_file>
+  <name>&b;</name>
+  <workout>
+    <SteadyState Duration="600" Power="0.7"/>
+  </workout>
+</workout_file>

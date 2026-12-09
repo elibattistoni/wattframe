@@ -20,7 +20,7 @@ describe("navReducer", () => {
       rideWorkout: null,
       openRide: null,
       focusRide: null,
-      rideJustSaved: false,
+      rideJustSaved: null,
       picking: false,
       listViews: {
         planned: { category: null, sort: "newest" },
@@ -232,11 +232,19 @@ describe("a completed ride's view", () => {
     const saved = navReducer(at({ destination: "ride", openWorkout: "w1" }), {
       type: "rideSaved",
       id: "r1",
+      how: "ended",
     });
-    expect(saved).toEqual(at({ workoutsTab: "completed", openRide: "r1", rideJustSaved: true }));
-    expect(navReducer(saved, { type: "closeRide" }).rideJustSaved).toBe(false);
+    expect(saved).toEqual(at({ workoutsTab: "completed", openRide: "r1", rideJustSaved: "ended" }));
+    expect(navReducer(saved, { type: "closeRide" }).rideJustSaved).toBeNull();
     expect(navReducer(saved, { type: "go", destination: "workouts" })).toEqual(
       at({ workoutsTab: "completed" }),
+    );
+  });
+
+  test("Save what was recorded opens the ride with its own message", () => {
+    const saved = navReducer(at({}), { type: "rideSaved", id: "r2", how: "interrupted" });
+    expect(saved).toEqual(
+      at({ workoutsTab: "completed", openRide: "r2", rideJustSaved: "interrupted" }),
     );
   });
 
@@ -248,7 +256,7 @@ describe("a completed ride's view", () => {
         completed: { category: 2, sort: "nameZA" },
       },
     });
-    expect(navReducer(filtered, { type: "rideSaved", id: "r1" }).listViews).toEqual({
+    expect(navReducer(filtered, { type: "rideSaved", id: "r1", how: "ended" }).listViews).toEqual({
       planned: { category: 6, sort: "oldest" },
       completed: { category: null, sort: "nameZA" },
     });

@@ -21,6 +21,7 @@ import { PrimaryButton, SecondaryButton } from "../../ui/Button";
 import { CheckIcon } from "../../ui/icons";
 import { Sheet } from "../../ui/Sheet";
 import { RampPreview } from "./RampPreview";
+import { durationSteps } from "./durationSteps";
 import { StepperField } from "./StepperField";
 import styles from "./BlockSheet.module.css";
 
@@ -165,14 +166,11 @@ export function RampSheet({
                 return typed === null ? null : clampDuration(typed);
               }}
               onChange={setSeconds}
-              down={{
-                label: `Decrease duration by ${DURATION_STEP} seconds`,
-                value: seconds > DURATION_MIN ? seconds - DURATION_STEP : null,
-              }}
-              up={{
-                label: `Increase duration by ${DURATION_STEP} seconds`,
-                value: seconds < DURATION_MAX ? seconds + DURATION_STEP : null,
-              }}
+              {...durationSteps(seconds, "duration", {
+                step: DURATION_STEP,
+                min: DURATION_MIN,
+                max: DURATION_MAX,
+              })}
               inputMode="decimal"
               disabled={saving}
             />

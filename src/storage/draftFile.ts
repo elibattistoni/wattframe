@@ -1,5 +1,6 @@
 import { isValidFtp } from "../domain/ftp";
 import { isBlock, keptBlock, type Block } from "../domain/workout";
+import { cleanWorkoutName } from "../domain/workoutName";
 import type { FileStore } from "./fileStore";
 import { isWorkoutId } from "./workoutFiles";
 
@@ -17,6 +18,16 @@ export interface Draft {
    * file without it follows the Profile, as before.
    */
   ftp?: number;
+  /**
+   * The name an imported workout came with: the Save sheet starts with it. Absent for a
+   * workout built in the Builder. Added in version 1 without a new version, like `ftp`.
+   */
+  name?: string;
+}
+
+/** Whether a name is one the app would save: trimmed, not empty, at most 60 characters. */
+function isDraftName(name: unknown): name is string {
+  return typeof name === "string" && cleanWorkoutName(name) === name;
 }
 
 export const emptyDraft: Draft = { blocks: [] };
@@ -33,7 +44,7 @@ function parse(text: string): Draft | null {
     return null;
   }
   if (typeof data !== "object" || data === null) return null;
-  const { version, blocks, editing, ftp } = data as Record<string, unknown>;
+  const { version, blocks, editing, ftp, name } = data as Record<string, unknown>;
   if (version !== VERSION) return null;
   if (!Array.isArray(blocks) || !blocks.every(isBlock)) return null;
   // Only what the app knows is kept: a block read from a file carries nothing else along.
@@ -44,6 +55,7 @@ function parse(text: string): Draft | null {
     blocks: kept,
     ...(isWorkoutId(editing) ? { editing } : {}),
     ...(isValidFtp(ftp) ? { ftp } : {}),
+    ...(isDraftName(name) ? { name } : {}),
   };
 }
 
@@ -60,12 +72,17 @@ export async function loadDraft(store: FileStore): Promise<Draft> {
 
 /** An empty draft is written as an empty list, not removed: the file then says "empty". */
 export async function saveDraft(store: FileStore, draft: Draft): Promise<void> {
-  const { blocks, editing, ftp } = draft;
-  const text = JSON.stringify({ version: VERSION, blocks, editing, ftp });
+  const { blocks, editing, ftp, name } = draft;
+  const text = JSON.stringify({ version: VERSION, blocks, editing, ftp, name });
   // A draft that could not be read back is refused: written, it would be set aside at the
   // next start and the Builder would open empty.
-  // An FTP outside the limits would be dropped on reading, and the watts would change.
-  if (!isDraft(text) || (ftp !== undefined && !isValidFtp(ftp))) {
+  // An FTP outside the limits would be dropped on reading, and the watts would change; a
+  // name, and the Save sheet would lose it.
+  if (
+    !isDraft(text) ||
+    (ftp !== undefined && !isValidFtp(ftp)) ||
+    (name !== undefined && !isDraftName(name))
+  ) {
     throw new Error("The draft holds something the app cannot read back");
   }
   await store.write(FILE, text, isDraft);

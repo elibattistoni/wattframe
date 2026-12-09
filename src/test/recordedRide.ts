@@ -121,6 +121,17 @@ export function recordedRide(
   };
 }
 
+/**
+ * A ride the app's stop cut short, as the engine gives it back: no end. The browser tests put
+ * such a ride in the stand-in's storage to get the Interrupted ride sheet at launch.
+ */
+export function interruptedRide(
+  stretches: readonly Stretch[],
+  options: RideOptions = {},
+): RecordedRide {
+  return { ...recordedRide(stretches, options), end: null };
+}
+
 /** The entry the engine lists for a recorded ride. */
 export function entryOf(ride: RecordedRide): RideEntry {
   const { id, mode, startedWallMs, source, ftp, end } = ride;

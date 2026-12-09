@@ -126,8 +126,10 @@ test("an intervals block read from a file is checked like any block", () => {
   expect(isBlock(threeByTwelve)).toBe(true);
   expect(isBlock(intervals([300, 15], [100, 3600], 2))).toBe(true);
   expect(isBlock(intervals([300, 3600], [100, 3600], 1))).toBe(true);
-  // 15 s steps inside intervals, from 0:15 to 60:00.
-  expect(isBlock(intervals([300, 20], [100, 60], 2))).toBe(false);
+  // Whole seconds inside intervals, from 0:15 to 60:00: an imported block keeps its own.
+  expect(isBlock(intervals([300, 20], [100, 60], 2))).toBe(true);
+  expect(isBlock(intervals([300, 20.5], [100, 60], 2))).toBe(false);
+  expect(isBlock(intervals([300, 14], [100, 60], 2))).toBe(false);
   expect(isBlock(intervals([300, 0], [100, 60], 2))).toBe(false);
   expect(isBlock(intervals([300, 3615], [100, 60], 2))).toBe(false);
   // 1 to 50 rounds, and 3 hours at most.
@@ -140,8 +142,9 @@ test("an intervals block read from a file is checked like any block", () => {
   expect(isBlock({ ...threeByTwelve, recovery: { power: -0.1, seconds: 60 } })).toBe(false);
   expect(isBlock({ type: "intervals", work: part(189, 720), repeats: 3 })).toBe(false);
   expect(isBlock({ type: "intervals", work: null, recovery: null, repeats: 3 })).toBe(false);
-  // Other blocks keep their 30 s steps.
-  expect(isBlock(steady(150, 45))).toBe(false);
+  // Other blocks too: whole seconds from 0:30.
+  expect(isBlock(steady(150, 45))).toBe(true);
+  expect(isBlock(steady(150, 29))).toBe(false);
 });
 
 test("an intervals block read from a file keeps only what the app knows", () => {

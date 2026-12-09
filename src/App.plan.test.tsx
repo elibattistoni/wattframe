@@ -18,6 +18,7 @@ vi.mock("./platform/engine", () => ({
   engine: {
     listRides: () => Promise.resolve({ rides: [] }),
     startRide: (fake.startRide = vi.fn()),
+    listInterrupted: () => Promise.resolve({ rides: [] }),
     addListener: () => Promise.resolve({ remove: () => Promise.resolve() }),
   },
   engineFollower: (onState: (state: EngineState) => void) => {
