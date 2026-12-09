@@ -168,11 +168,19 @@ function isRecordedRide(value: unknown): value is RecordedRide {
 
 /** What local storage holds, as it is: damaged records too. Anything but a list reads as none. */
 function loadStored(): unknown[] {
+  return readStored() ?? [];
+}
+
+/**
+ * What local storage holds, or null if it cannot be read or holds something other than a
+ * list: then no ride can be said to be gone from it.
+ */
+function readStored(): unknown[] | null {
   try {
     const data: unknown = JSON.parse(localStorage.getItem(STORE_KEY) ?? "[]");
-    return Array.isArray(data) ? data : [];
+    return Array.isArray(data) ? data : null;
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -534,8 +542,10 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
       const id = rideIdOf(asObject(request, "request"));
       // The ride being recorded is discarded, not deleted.
       if (this.current()?.id === id) return Promise.resolve({ done: false });
+      // Storage that cannot be read: the ride may still be there, so it is not gone.
+      const stored = readStored();
+      if (stored === null) return Promise.resolve({ done: false });
       this.unsaved = this.unsaved.filter((ride) => ride.id !== id);
-      const stored = loadStored();
       const left = stored.filter(
         (item) => typeof item !== "object" || item === null || (item as { id?: unknown }).id !== id,
       );
@@ -593,7 +603,9 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
       if (this.current()?.id === id) return Promise.resolve({ done: false });
       // A ride kept only in memory has ended: it is never an interrupted one.
       if (this.unsaved.some((ride) => ride.id === id)) return Promise.resolve({ done: false });
-      const stored = loadStored();
+      // Storage that cannot be read: the ride may still be there, so it is not gone.
+      const stored = readStored();
+      if (stored === null) return Promise.resolve({ done: false });
       const hasId = (item: unknown) =>
         typeof item === "object" && item !== null && (item as { id?: unknown }).id === id;
       const record = stored.find(hasId);
