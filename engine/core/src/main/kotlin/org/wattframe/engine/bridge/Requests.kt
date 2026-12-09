@@ -31,8 +31,14 @@ class StartRequest(
  */
 object Requests {
 
-    /** The longest stretch the interface may ask for, in seconds: more than any workout. */
+    /** The longest stretch, and the longest plan, the interface may ask for, in seconds. */
     const val MAX_SECONDS = 24L * 60 * 60
+
+    /** The most steps a plan may have: far more than the builder makes. */
+    const val MAX_STEPS = 2_000
+
+    /** The largest `info` the engine stores with a ride, in bytes of UTF-8. */
+    const val MAX_INFO_BYTES = 64 * 1024
 
     /**
      * `{ mode: "plan", steps, ftp?, info? }` or `{ mode: "free", target, ftp?, info? }`.
@@ -41,6 +47,9 @@ object Requests {
     fun start(request: Map<String, Any?>): StartRequest {
         val ftpW = request["ftp"]?.let { whole(it, "ftp", 1L..Step.MAX_TARGET_W.toLong()).toInt() }
         val info = request["info"]?.let { it as? String ?: throw BadRequest("info is not text") }
+        if (info != null && info.toByteArray(Charsets.UTF_8).size > MAX_INFO_BYTES) {
+            throw BadRequest("info is longer than $MAX_INFO_BYTES bytes")
+        }
         val setup = when (val mode = request["mode"]) {
             "plan" -> RideSetup(RideMode.PLAN, planSteps(request["steps"]))
             "free" -> RideSetup(RideMode.FREE, listOf(freeTarget(asMap(request["target"], "target"))))
@@ -75,6 +84,7 @@ object Requests {
 
     private fun planSteps(value: Any?): List<Step> {
         val list = value as? List<*> ?: throw BadRequest("steps is not a list")
+        if (list.size > MAX_STEPS) throw BadRequest("more than $MAX_STEPS steps")
         var expectedStart = 0L
         return list.mapIndexed { i, item ->
             val step = asMap(item, "step $i")
@@ -86,6 +96,7 @@ object Requests {
             val w = watts(step["watts"], "step $i watts")
             val block = whole(step["block"], "step $i block", 0L..Int.MAX_VALUE.toLong())
             expectedStart = start + duration
+            if (expectedStart > MAX_SECONDS) throw BadRequest("the plan is longer than $MAX_SECONDS s")
             Step(duration * 1000, w, w, block.toString())
         }
     }

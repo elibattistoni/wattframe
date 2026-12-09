@@ -6,9 +6,11 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import org.wattframe.engine.FaultyScheduler
 import org.wattframe.engine.SessionEngine
 import org.wattframe.engine.VirtualTime
 import org.wattframe.engine.recording.SessionStore
@@ -124,9 +126,10 @@ class ControllerTest {
         assertEquals(true, held["done"])
         assertEquals("hold", stateOf(held)["state"])
         assertEquals("interrupted", stateOf(held)["holdReason"])
-        // Only the rider's Resume continues.
+        // Only the rider's Resume continues, once the app is in front again.
         time.advance(5_000)
         assertEquals("hold", controller.state()["state"])
+        controller.appCameToFront()
         assertEquals(true, controller.resume()["done"])
         assertEquals("running", controller.state()["state"])
     }
@@ -221,5 +224,104 @@ class ControllerTest {
         assertEquals(1, ended.size)
         assertEquals("running", controller.state()["state"])
         assertNotNull(controller.state()["rideId"])
+    }
+
+    // ------------------------------------------------------ review round 1
+
+    @Test
+    fun `getState answers the state itself, and every command the state after it`() {
+        val idle = controller.handle("getState", emptyMap())
+        assertEquals("none", idle.body["state"])
+        assertFalse(idle.rideExists)
+
+        val started = controller.handle("startRide", plan)
+        assertEquals("started", started.body["result"])
+        assertTrue(started.rideExists)
+        val riding = controller.handle("getState", emptyMap())
+        assertEquals("running", riding.body["state"])
+        assertTrue(riding.rideExists)
+
+        assertEquals(true, controller.handle("pause", emptyMap()).body["done"])
+        val ended = controller.handle("end", emptyMap())
+        assertEquals(true, ended.body["done"])
+        assertFalse(ended.rideExists)
+        assertFailsWith<BadRequest> { controller.handle("selfDestruct", emptyMap()) }
+    }
+
+    @Test
+    fun `the end of a ride that ended while no screen was attached is handed to the next one`() {
+        controller.start(plan)
+        controller.output = null
+        time.advance(16_000)
+        assertEquals(emptyList(), ended)
+
+        val later = ArrayList<Map<String, Any?>>()
+        controller.output = object : Controller.Output {
+            override fun update(state: Map<String, Any?>) {}
+
+            override fun rideEnded(result: Map<String, Any?>) {
+                later.add(result)
+            }
+        }
+        assertEquals(listOf("complete"), later.map { it["reason"] })
+        // Handed over once.
+        controller.output = controller.output
+        assertEquals(1, later.size)
+    }
+
+    @Test
+    fun `out of the front nothing starts or continues a ride`() {
+        controller.appLeftFront()
+        assertEquals("not_in_front", controller.start(plan)["result"])
+        assertEquals(emptyList(), store.ids())
+
+        controller.appCameToFront()
+        assertEquals("started", controller.start(plan)["result"])
+        controller.appLeftFront()
+        assertEquals("hold", controller.state()["state"])
+        assertEquals(false, controller.resume()["done"])
+        controller.appCameToFront()
+        // On hold until the rider's Resume.
+        assertEquals("hold", controller.state()["state"])
+        assertEquals(true, controller.resume()["done"])
+    }
+
+    @Test
+    fun `a start that fails before the engine leaves no folder behind`() {
+        val failing = Controller(engine, store, time, "simulated") { throw IllegalStateException("broken hook") }
+        assertFailsWith<IllegalStateException> { failing.start(plan) }
+        assertEquals("none", failing.state()["state"])
+        assertEquals(emptyList(), store.ids())
+        assertEquals(emptyList(), root.list()?.toList())
+    }
+
+    @Test
+    fun `an engine that fails while it starts lets go of the ride, and the next start works`() {
+        val faulty = FaultyScheduler(time)
+        // The trainer's own timers work: a link that fails is caught by the engine by design.
+        val otherTrainer = SimulatedTrainer(time, time)
+        val otherEngine = SessionEngine(time, faulty, otherTrainer)
+        val other = Controller(otherEngine, store, time, "simulated")
+        val reported = ArrayList<Map<String, Any?>>()
+        other.output = object : Controller.Output {
+            override fun update(state: Map<String, Any?>) {}
+
+            override fun rideEnded(result: Map<String, Any?>) {
+                reported.add(result)
+            }
+        }
+        otherTrainer.connect()
+        time.advance(1_000)
+
+        // The first timer the start asks for cannot be set.
+        faulty.failIn = 1
+        assertFailsWith<IllegalStateException> { other.start(plan) }
+        assertEquals("none", other.state()["state"])
+        assertNull(other.state()["rideId"])
+        assertEquals(emptyList(), store.ids())
+        // Not a ride the interface knew of: no end is reported.
+        assertEquals(emptyList(), reported)
+
+        assertEquals("started", other.start(plan)["result"])
     }
 }

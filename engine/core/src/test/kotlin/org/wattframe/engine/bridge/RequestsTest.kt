@@ -108,4 +108,22 @@ class RequestsTest {
             assertFailsWith<BadRequest>("$target") { Requests.freeTarget(target) }
         }
     }
+
+    @Test
+    fun `a request larger than any ride needs is refused`() {
+        val oneStep = listOf(step(0, 60, 100, 0))
+        val bigInfo = "x".repeat(Requests.MAX_INFO_BYTES + 1)
+        assertFailsWith<BadRequest> { Requests.start(mapOf("mode" to "plan", "steps" to oneStep, "info" to bigInfo)) }
+        // Bytes, not characters: an accented letter takes two.
+        val bigAccents = "è".repeat(Requests.MAX_INFO_BYTES / 2 + 1)
+        assertFailsWith<BadRequest> { Requests.start(mapOf("mode" to "plan", "steps" to oneStep, "info" to bigAccents)) }
+        Requests.start(mapOf("mode" to "plan", "steps" to oneStep, "info" to "x".repeat(Requests.MAX_INFO_BYTES)))
+
+        val tooMany = List(Requests.MAX_STEPS + 1) { step(it * 30, 30, 100, it) }
+        assertFailsWith<BadRequest> { Requests.start(mapOf("mode" to "plan", "steps" to tooMany)) }
+
+        val day = Requests.MAX_SECONDS.toInt() / 2
+        val tooLong = listOf(step(0, day, 100, 0), step(day, day, 100, 1), step(2 * day, 30, 100, 2))
+        assertFailsWith<BadRequest> { Requests.start(mapOf("mode" to "plan", "steps" to tooLong)) }
+    }
 }

@@ -40,10 +40,29 @@ class Controller(
         fun rideEnded(result: Map<String, Any?>)
     }
 
+    /**
+     * Where updates and ends go. The ends of rides that ended while there was none are kept
+     * and handed to the next one, so an end is never lost while the app is made again.
+     */
     var output: Output? = null
+        set(value) {
+            field = value
+            while (value != null && unreported.isNotEmpty() && field === value) {
+                value.rideEnded(unreported.removeAt(0))
+            }
+        }
 
     /** The ride being recorded, or null. */
     private var rideId: String? = null
+
+    /** Ends of rides that no output has taken yet, oldest first. */
+    private val unreported = ArrayList<Map<String, Any?>>()
+
+    /**
+     * Whether the app is in front. Out of the front, nothing may start or continue a ride: a
+     * Start or a Resume still on its way when the app left is refused.
+     */
+    private var inFront = true
 
     init {
         engine.listener = object : SessionEngine.Listener {
@@ -54,16 +73,47 @@ class Controller(
             override fun onRideEnded(result: RideResult) {
                 val id = rideId ?: return
                 rideId = null
-                output?.rideEnded(Results.rideEnded(result, id))
+                val ended = Results.rideEnded(result, id)
+                val out = output
+                if (out == null) unreported.add(ended) else out.rideEnded(ended)
             }
         }
+    }
+
+    /** What a call answers, and whether a ride exists after it (the screen stays on while one does). */
+    class Reply(val body: Map<String, Any?>, val rideExists: Boolean)
+
+    /**
+     * One call of the plugin, by its method name: `getState` answers the state itself, every
+     * other method `{ done, state }` or `{ result, state }`.
+     *
+     * @throws BadRequest for an unknown method or a request that cannot be used.
+     * @throws RecordingFailed as [start].
+     */
+    fun handle(method: String, data: Map<String, Any?>): Reply {
+        if (method == "getState") {
+            val state = state()
+            return Reply(state, rideExists(state))
+        }
+        val answer = when (method) {
+            "startRide" -> start(data)
+            "pause" -> pause()
+            "resume" -> resume()
+            "end" -> end()
+            "discard" -> discard()
+            "changeTarget" -> changeTarget(data)
+            else -> throw BadRequest("unknown method: $method")
+        }
+        @Suppress("UNCHECKED_CAST")
+        return Reply(answer, rideExists(answer["state"] as Map<String, Any?>))
     }
 
     fun state(): Map<String, Any?> = Results.snapshot(engine.snapshot(), rideId)
 
     /**
      * Starts a ride: `{ result, state }`, where result is `started`, `already_riding`,
-     * `invalid_setup` or `trainer_not_ready`. A ride that does not start leaves no folder.
+     * `invalid_setup`, `trainer_not_ready` or `not_in_front`. A ride that does not start
+     * leaves no folder.
      *
      * @throws BadRequest if the request cannot be used. Nothing was done.
      * @throws RecordingFailed if the ride's folder could not be written. Nothing was started.
@@ -71,31 +121,44 @@ class Controller(
     fun start(request: Map<String, Any?>): Map<String, Any?> {
         val req = Requests.start(request)
         if (engine.snapshot().state != RideState.NONE) return started(StartResult.ALREADY_RIDING)
+        if (!inFront) return started(NOT_IN_FRONT)
         val log = try {
             store.create(req.setup.mode, clock.wallMs(), source, req.ftpW, req.info)
         } catch (e: Exception) {
             throw RecordingFailed(e)
         }
-        beforeStart(req.ftpW)
         // Known before the engine starts, so the first update already names the ride.
         rideId = log.id
-        val result = try {
-            engine.start(req.setup, log)
+        try {
+            beforeStart(req.ftpW)
+            val result = engine.start(req.setup, log)
+            if (result != StartResult.STARTED) {
+                rideId = null
+                log.discard()
+            }
+            return started(result)
         } catch (e: Exception) {
+            // Not a ride the interface knows of: its end is not reported.
             rideId = null
-            log.discard()
+            // An engine that took the ride before it failed lets go of it, then its folder goes.
+            try {
+                if (engine.snapshot().state != RideState.NONE) engine.discard()
+            } catch (cleanup: Exception) {
+                e.addSuppressed(cleanup)
+            }
+            try {
+                log.discard()
+            } catch (cleanup: Exception) {
+                e.addSuppressed(cleanup)
+            }
             throw e
         }
-        if (result != StartResult.STARTED) {
-            rideId = null
-            log.discard()
-        }
-        return started(result)
     }
 
     fun pause(): Map<String, Any?> = done(engine.pause())
 
-    fun resume(): Map<String, Any?> = done(engine.resume())
+    /** Refused out of the front: the rider cannot be riding an app they cannot see. */
+    fun resume(): Map<String, Any?> = done(inFront && engine.resume())
 
     /** "End and save". */
     fun end(): Map<String, Any?> = done(engine.end())
@@ -111,10 +174,26 @@ class Controller(
      * a foreground service nothing guarantees the engine keeps running, so a running ride
      * goes on hold, as for any gap: only the rider's Resume continues it.
      */
-    fun appLeftFront(): Map<String, Any?> = done(engine.holdForInterruption())
+    fun appLeftFront(): Map<String, Any?> {
+        inFront = false
+        return done(engine.holdForInterruption())
+    }
+
+    /** The app is in front again. A ride on hold stays on hold until the rider's Resume. */
+    fun appCameToFront(): Map<String, Any?> {
+        inFront = true
+        return state()
+    }
+
+    private fun rideExists(state: Map<String, Any?>): Boolean = state["state"] != Results.name(RideState.NONE)
 
     private fun done(changed: Boolean): Map<String, Any?> = mapOf("done" to changed, "state" to state())
 
-    private fun started(result: StartResult): Map<String, Any?> =
-        mapOf("result" to Results.name(result), "state" to state())
+    private fun started(result: StartResult): Map<String, Any?> = started(Results.name(result))
+
+    private fun started(result: String): Map<String, Any?> = mapOf("result" to result, "state" to state())
+
+    private companion object {
+        const val NOT_IN_FRONT = "not_in_front"
+    }
 }
