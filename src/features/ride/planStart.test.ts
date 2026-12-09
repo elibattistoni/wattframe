@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Workout } from "../../storage/workoutFiles";
-import { plannedBlocks, planRequest, planRideInfo, startFailed } from "./planStart";
+import { INFO_MAX_BYTES, plannedBlocks, planRequest, planRideInfo, startFailed } from "./planStart";
 
 const workout: Workout = {
   id: "w1",
@@ -59,4 +59,34 @@ test("the blocks are read back from the info, and only blocks the app can use", 
 test("a start the phone could not store says so", () => {
   expect(startFailed({ code: "RECORDING_FAILED" })).toMatch(/could not store/);
   expect(startFailed(new Error("x"))).toBe("The ride could not start. Try again.");
+});
+
+test("a workout whose info would pass the engine's 64 KB keeps only its name", () => {
+  const block = (power: number) => ({
+    type: "intervals" as const,
+    work: { power, seconds: 15 },
+    recovery: { power: 0.4878048780487805, seconds: 15 },
+    repeats: 1,
+  });
+  const sized = (count: number) => ({
+    ...workout,
+    blocks: Array.from({ length: count }, () => block(0.9512195121951219)),
+  });
+  const bytes = (info: string) => new TextEncoder().encode(info).length;
+  // Just under the limit, the blocks are kept; one block more and only the name is.
+  let count = 1;
+  while (
+    bytes(
+      JSON.stringify({
+        version: 1,
+        name: workout.name,
+        workout: { blocks: sized(count + 1).blocks },
+      }),
+    ) <= INFO_MAX_BYTES
+  )
+    count++;
+  expect(plannedBlocks(planRideInfo(sized(count)))).toHaveLength(count);
+  const over = planRideInfo(sized(count + 1));
+  expect(JSON.parse(over)).toEqual({ version: 1, name: "Sweet Spot 3×12" });
+  expect(bytes(over)).toBeLessThan(INFO_MAX_BYTES);
 });

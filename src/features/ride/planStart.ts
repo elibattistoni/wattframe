@@ -21,8 +21,16 @@ export function planRequest(workout: Workout, profileFtp: number): StartRequest 
 export function planRideInfo(workout: Pick<Workout, "name" | "blocks" | "ftp">): string {
   const kept: { blocks: Block[]; ftp?: number } = { blocks: workout.blocks.map(keptBlock) };
   if (workout.ftp !== undefined) kept.ftp = workout.ftp;
-  return JSON.stringify({ version: 1, name: workout.name, workout: kept });
+  const whole = JSON.stringify({ version: 1, name: workout.name, workout: kept });
+  // The engine refuses an `info` over 64 KB, and a start it refuses would be refused every
+  // time. A workout that big (hundreds of blocks) keeps only its name: the ride still starts,
+  // and its ramps are named by their watts.
+  if (new TextEncoder().encode(whole).length <= INFO_MAX_BYTES) return whole;
+  return JSON.stringify({ version: 1, name: workout.name });
 }
+
+/** The most `info` the engine takes with a start, in bytes of UTF-8 (`MAX_INFO_BYTES`). */
+export const INFO_MAX_BYTES = 64 * 1024;
 
 /** The blocks kept with a planned ride, or null when its `info` holds none it can use. */
 export function plannedBlocks(info: string | null): Block[] | null {
