@@ -1,9 +1,43 @@
-/* Workouts board 10: the view scrolls; no footer until "Ride again" (R0.2 slice 14). */
+/* Workouts boards 9, 10 and 14: the view scrolls under its footer, "Ride again". */
 .view {
   flex: 1;
   display: flex;
   flex-direction: column;
   padding-bottom: calc(var(--space-5) + var(--inset-bottom));
+}
+
+/* With the footer, the footer keeps clear of the phone's bottom edge itself. */
+.withFooter {
+  padding-bottom: 0;
+}
+
+/* Room under the last section, so the footer's border does not sit on it. */
+.withFooter .sections {
+  padding-bottom: var(--space-5);
+}
+
+/* As the Planned workout view's footer: one primary button, pinned to the bottom. */
+.footer {
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  padding: var(--space-3) var(--gutter) calc(var(--space-6) + var(--inset-bottom));
+  display: grid;
+  border-top: 1px solid var(--color-border);
+  background: var(--color-bar);
+}
+
+.footer button {
+  height: 52px;
+  gap: var(--space-2);
+}
+
+/* Board 14: "Workout complete" floats just above the footer, over the end of the view. */
+.footerMessage {
+  position: absolute;
+  left: var(--gutter);
+  right: var(--gutter);
+  bottom: calc(100% + var(--space-3));
 }
 
 .titleRow {
