@@ -10,6 +10,7 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import org.wattframe.engine.EndReason
 import org.wattframe.engine.RideMode
+import org.wattframe.engine.RideResult
 
 /**
  * The folder that holds the recorded rides, one folder per ride (see [Format]).
@@ -219,6 +220,53 @@ class SessionStore internal constructor(private val root: File, private val sink
     }
 
     /**
+     * The rides that did not end properly, oldest first: a header this version can read, and
+     * no end file that can be read whole (the app was stopped during the ride). The rides
+     * being recorded are never among them.
+     */
+    fun interruptedIds(): List<String> = ids().filter { id ->
+        if (id in open) return@filter false
+        val entry = entry(id) ?: return@filter false
+        entry.end == null
+    }
+
+    /**
+     * Ends a ride that did not end properly, as the rider asked ("Save what was recorded"):
+     * writes its end file, with the reason [EndReason.INTERRUPTED], from what its files hold
+     * ([interruptedEnd]). Nothing else is written: the rows and events stay exactly as
+     * recorded, and nothing is made up. The ride then reads as a completed ride.
+     *
+     * True if the ride is now ended and kept: also when it already was (a second Save).
+     * False, and nothing written, if there is no such ride, its header cannot be read or names
+     * another ride, it is still being recorded, or it was discarded.
+     *
+     * @throws IOException if the end file could not be written. The ride is then as it was.
+     */
+    fun finishInterrupted(id: String): Boolean {
+        if (!isId(id) || id in open || rootIsLink()) return false
+        val entry = entry(id) ?: return false
+        val known = entry.end
+        if (known != null) return known.reason != EndReason.DISCARDED
+        val recording = read(id) ?: return false
+        Disk.writeWhole(File(File(root, id), Format.END_FILE), Format.endText(interruptedEnd(recording)))
+        return true
+    }
+
+    /**
+     * Removes a ride that did not end properly, as the rider asked ("Discard ride" on the
+     * Interrupted ride sheet). Only such a ride: one that ended, or a folder that cannot be
+     * read as a ride, is left alone, and so is a ride being recorded. True if there is no
+     * folder: the ride is gone either way.
+     */
+    fun discardInterrupted(id: String): Boolean {
+        if (!isId(id) || id in open || rootIsLink()) return false
+        if (!Files.exists(File(root, id).toPath(), LinkOption.NOFOLLOW_LINKS)) return true
+        val entry = entry(id) ?: return false
+        if (entry.end != null) return false
+        return delete(id)
+    }
+
+    /**
      * Removes a ride and everything recorded of it. False if it could not be removed, or is
      * still being recorded.
      */
@@ -259,5 +307,28 @@ class SessionStore internal constructor(private val root: File, private val sink
             if (id.length > BASE_LENGTH) id.substring(BASE_LENGTH + 1).toInt() else 1
 
         private val ID = Regex("[0-9]{8}-[0-9]{6}(-[0-9]{1,3})?")
+
+        /**
+         * How an interrupted ride ended, from what its files hold:
+         * - it ended at the latest moment they hold (its last row or event, or its start),
+         *   with the session and workout time of that moment;
+         * - its rows are the whole rows the file holds, and every second up to the last row
+         *   without one is missed. Lines that cannot be read stay dropped, as [read] reports.
+         */
+        internal fun interruptedEnd(r: Recording): RideResult {
+            val lastRow = r.rows.lastOrNull()
+            val lastEvent = r.events.lastOrNull()
+            val rows = r.rows.size.toLong()
+            return RideResult(
+                reason = EndReason.INTERRUPTED,
+                mode = r.header.mode,
+                endedWallMs = maxOf(r.header.startedWallMs, lastRow?.wallMs ?: 0L, lastEvent?.wallMs ?: 0L),
+                sessionMs = maxOf((lastRow?.slot ?: 0L) * 1000, lastEvent?.sessionMs ?: 0L),
+                workoutMs = maxOf(lastRow?.workoutMs ?: 0L, lastEvent?.workoutMs ?: 0L),
+                rows = rows,
+                missedSeconds = if (lastRow == null) 0L else maxOf(0L, lastRow.slot + 1 - rows),
+                logErrors = 0,
+            )
+        }
     }
 }
