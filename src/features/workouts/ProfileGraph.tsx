@@ -10,6 +10,9 @@ import { yOfPower, zoneBands } from "../builder/graph";
 import styles from "../builder/WorkoutGraph.module.css";
 import { PROFILE, profileBoxes, profileTicks } from "./profileGeometry";
 
+/** Half of "120 min" at the axis' 9 px: a last label centred past this x would be cut. */
+const LAST_LABEL_FITS = PROFILE.width - 16;
+
 interface ProfileGraphProps {
   blocks: readonly Block[];
   ftp: number;
@@ -98,11 +101,16 @@ export function ProfileGraph({ blocks, ftp }: ProfileGraphProps) {
         ))}
       </g>
       <g className={styles.axisLabel} textAnchor="middle">
-        {ticks.map(({ x, minutes }, index) => (
-          <text key={x} x={x} y={PROFILE.base + 15} textAnchor={index === 0 ? "start" : undefined}>
-            {index === ticks.length - 1 && index > 0 ? `${minutes} min` : minutes}
-          </text>
-        ))}
+        {ticks.map(({ x, minutes }, index) => {
+          const last = index === ticks.length - 1 && index > 0;
+          // "60 min" centred on a mark at the plot's end would run off the drawing.
+          const anchor = index === 0 ? "start" : last && x > LAST_LABEL_FITS ? "end" : undefined;
+          return (
+            <text key={x} x={x} y={PROFILE.base + 15} textAnchor={anchor}>
+              {last ? `${minutes} min` : minutes}
+            </text>
+          );
+        })}
       </g>
     </svg>
   );

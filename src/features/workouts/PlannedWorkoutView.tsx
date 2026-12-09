@@ -131,7 +131,7 @@ export function PlannedWorkoutView({
       </section>
 
       <section className={styles.section} aria-labelledby={`${id}-blocks`}>
-        <h2 id={`${id}-blocks`} className={styles.heading}>
+        <h2 id={`${id}-blocks`} className={`${styles.heading} ${styles.headingTight}`}>
           Blocks
         </h2>
         <ol className={styles.blocks}>
