@@ -301,8 +301,9 @@ before the app is shown (`src/app/Startup.tsx`), so no view has a loading state.
   shows; the Save sheet says so and tries again with the same id, which writes both files
   again and lists the workout once.
 - **Updating** a workout ("Update the original" after an edit, Rename) is a save with its
-  id: the file is replaced, and the index keeps the id where it was, so the workout keeps
-  its place, its `created` and its id.
+  id: only its file is replaced. The index already lists it where it was, so it is not
+  written: a failed write of it would report a failure for a workout that is saved. The
+  workout keeps its place, its `created` and its id.
 - **Deleting** writes the index without the id first, then removes the file. If the index
   cannot be written, nothing changed and the delete fails. If the file cannot be removed,
   the workout is deleted all the same: a file the index does not list is never read.
@@ -318,7 +319,8 @@ before the app is shown (`src/app/Startup.tsx`), so no view has a loading state.
   Builder could not be emptied, writes that workout again instead of a copy, and the Save
   sheet starts from the name it was saved under. `created` is the time of the first save,
   not of opening the sheet. A write that changes the blocks (emptying after the save,
-  Clear, any edit) forgets it, so the same blocks built again later are a new workout. A
+  Clear, any edit) forgets it, and so do Edit, Duplicate and Cancel edit even when they put
+  in the same blocks, so the same blocks built again later are a new workout. A
   restart forgets it too.
 - **Reading** leaves out a workout whose file is missing or cannot be used (the store keeps
   an unusable file aside); the others are still there, and the next save drops its id from
@@ -519,10 +521,13 @@ lives above the views so it is still there after a change of tab.
   the blocks differ from the saved ones, and when it has no sheet to fail in, a failed
   write shows "The edit could not be cancelled · Try again" in the Builder. If the workout
   is deleted while it is edited, "Editing" goes away and the blocks save as a new workout.
-- **Edit and Duplicate replace the Builder's blocks.** They ask "Replace your blocks?" only
-  when blocks would be lost: not when the Builder is empty, holds blocks that are saved
-  already, or holds an edit that changed nothing. Duplicate puts the blocks in without
-  `editing`, so they save as a new workout.
+- **Edit and Duplicate replace the Builder's blocks.** They ask "Replace your blocks?"
+  unless the Builder is empty or a planned workout holds the same blocks (saved already, or
+  an edit that changed nothing); a save that was only tried does not count. While the
+  Builder is being written they wait (`aria-disabled`), so they judge the blocks it is left
+  with. Without a question, the actions sheet stays, locked, until the Builder is written,
+  and says so if that fails. Duplicate puts the blocks in without `editing`, so they save as
+  a new workout.
 - **A message that comes with the view** (the Builder opened with "Saved, but the Builder
   could not be emptied", Planned with "Saved") shows a frame after its status line
   (`Message.tsx`): a screen reader announces a status line that changes, not one that
