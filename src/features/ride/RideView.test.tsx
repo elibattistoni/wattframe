@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { StrictMode, useState } from "react";
 import { EngineProvider } from "../../app/EngineContext";
 import { ProfileProvider } from "../../app/ProfileContext";
+import { WorkoutsProvider } from "../../app/WorkoutsContext";
 import { RideSettingsProvider } from "../../app/RideSettingsContext";
 import type { CommandAnswer, EngineState, RideEnded, StartAnswer } from "../../platform/engine";
 import { dispatchBack } from "../../platform/systemBack";
@@ -124,22 +125,35 @@ function engineSays(state: EngineState) {
   act(() => fake.onState?.(state));
 }
 
+/** The "Planned workout" tab, with no workout chosen. */
+const noPlan = {
+  workoutId: null,
+  onPick: () => undefined,
+  onChoose: () => undefined,
+  onBuild: () => undefined,
+};
+
 function renderRide({
   ftp = 205 as number | null,
   settings = { mode: "free" } as RideSettings,
   state = noRide as EngineState | null,
   onSaved = undefined as ((rideId: string) => void) | undefined,
+  /** Inside StrictMode, as in development (`main.tsx`). */
+  strict = false,
 } = {}) {
   const store = memoryFileStore();
-  render(
+  const view = (
     <ProfileProvider store={store} initial={{ ftp, name: null }}>
-      <RideSettingsProvider store={store} initial={settings}>
-        <EngineProvider>
-          <RideView onSaved={onSaved} />
-        </EngineProvider>
-      </RideSettingsProvider>
-    </ProfileProvider>,
+      <WorkoutsProvider store={store} initial={[]}>
+        <RideSettingsProvider store={store} initial={settings}>
+          <EngineProvider>
+            <RideView onSaved={onSaved} plan={noPlan} />
+          </EngineProvider>
+        </RideSettingsProvider>
+      </WorkoutsProvider>
+    </ProfileProvider>
   );
+  render(strict ? <StrictMode>{view}</StrictMode> : view);
   if (state) engineSays(state);
   return store;
 }
@@ -306,7 +320,7 @@ test("the tab chosen last is kept on the phone, and the view opens on it", async
   fireEvent.click(screen.getByRole("tab", { name: "Planned workout" }));
   await flush();
 
-  expect(screen.getByRole("heading", { name: "Planned workout" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Choose a workout" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Start free ride" })).toBeNull();
   expect(JSON.parse(store.files.get("ride.json") ?? "")).toEqual({ version: 1, mode: "plan" });
 });
@@ -394,18 +408,20 @@ test("leaving the Ride tab while a start is on its way and coming back does not 
         <button type="button" onClick={() => setAway((was) => !was)}>
           Elsewhere
         </button>
-        {away ? null : <RideView />}
+        {away ? null : <RideView plan={noPlan} />}
       </>
     );
   }
   const store = memoryFileStore();
   render(
     <ProfileProvider store={store} initial={{ ftp: 205, name: null }}>
-      <RideSettingsProvider store={store} initial={{ mode: "free" }}>
-        <EngineProvider>
-          <Away />
-        </EngineProvider>
-      </RideSettingsProvider>
+      <WorkoutsProvider store={store} initial={[]}>
+        <RideSettingsProvider store={store} initial={{ mode: "free" }}>
+          <EngineProvider>
+            <Away />
+          </EngineProvider>
+        </RideSettingsProvider>
+      </WorkoutsProvider>
     </ProfileProvider>,
   );
   engineSays(noRide);
@@ -1322,19 +1338,7 @@ test("a view that first sees a zone change's 3 s (after a hold, or made again) s
 });
 
 test("in Strict Mode the sheet still closes on a change done or refused, and restarts after a failure", async () => {
-  const store = memoryFileStore();
-  render(
-    <StrictMode>
-      <ProfileProvider store={store} initial={{ ftp: 205, name: null }}>
-        <RideSettingsProvider store={store} initial={{ mode: "free" }}>
-          <EngineProvider>
-            <RideView />
-          </EngineProvider>
-        </RideSettingsProvider>
-      </ProfileProvider>
-    </StrictMode>,
-  );
-  engineSays(riding());
+  renderRide({ state: riding(), strict: true });
 
   fireEvent.click(tile(/Threshold/));
   fake.changeTarget.mockRejectedValueOnce(new Error("engine"));

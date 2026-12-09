@@ -1,5 +1,5 @@
 import { createContext, use, useCallback, useRef, useState } from "react";
-import { sameBlocks, type Block } from "../domain/workout";
+import { samePlan, withFtp, type Block } from "../domain/workout";
 import { emptyDraft, saveDraft, type Draft } from "../storage/draftFile";
 import type { FileStore } from "../storage/fileStore";
 import { newWorkoutId } from "../storage/workoutFiles";
@@ -27,6 +27,12 @@ interface DraftContextValue {
    * any other change ends that offer. A draft that edits a planned workout still does.
    */
   saveBlocks: (blocks: Block[], change?: { deleted?: Deleted }) => Promise<void>;
+  /**
+   * Gives the Builder's workout its own FTP, or null to follow the Profile FTP again. Like
+   * `saveBlocks`, it shows once it is written, and rejects if it is not; like any change but
+   * a deletion, it ends the offer to put a deleted block back.
+   */
+  saveFtp: (ftp: number | null) => Promise<void>;
   /**
    * Puts another workout in the Builder: a planned workout to edit, a copy of one, or
    * nothing. Like `saveBlocks`, it shows once it is written, and rejects if it is not.
@@ -61,7 +67,7 @@ interface DraftContextValue {
    * Builder could not be emptied) writes the same workout again instead of a copy of it.
    */
   beginSave: (name: string) => SaveAttempt;
-  /** The name the Builder's blocks were last saved under, while they are the same blocks. */
+  /** The name the Builder's workout was last saved under, while it is the same workout. */
   savedName: string | null;
 }
 
@@ -73,6 +79,8 @@ export interface SaveAttempt {
 /** A save of some blocks that was asked for: what saving the same blocks again reuses. */
 interface Attempt extends SaveAttempt {
   blocks: Block[];
+  /** The FTP they were saved with; absent if they followed the Profile FTP. */
+  ftp?: number;
   name: string;
 }
 
@@ -114,13 +122,14 @@ export function DraftProvider({ store, initial, children }: DraftProviderProps) 
         const before = written.current;
         const next = make(before);
         await saveDraft(store, next);
-        const changed = !sameBlocks(before.blocks, next.blocks) || before.editing !== next.editing;
+        const changed = !samePlan(before, next) || before.editing !== next.editing;
         written.current = next;
         setDraft(next);
         setUndo(change.deleted ? { deleted: change.deleted, state: "ready" } : null);
-        // Other blocks, or blocks put in from elsewhere (Edit, Duplicate, Cancel edit), even
-        // the same ones: a save of the ones before is over. The same blocks built again later,
-        // or a duplicate of a saved workout, are a new workout, not the one saved before.
+        // Other blocks or another FTP, or blocks put in from elsewhere (Edit, Duplicate,
+        // Cancel edit), even the same ones: a save of the ones before is over. The same
+        // blocks built again later, or a duplicate of a saved workout, are a new workout,
+        // not the one saved before.
         if (changed || change.replace) {
           setNotEmptied(false);
           setAttempt(null);
@@ -138,6 +147,8 @@ export function DraftProvider({ store, initial, children }: DraftProviderProps) 
     write((before) => ({ ...before, blocks }), change);
 
   const replaceDraft = (next: Draft) => write(() => next, { replace: true });
+
+  const saveFtp = (ftp: number | null) => write((before) => withFtp(before, ftp ?? undefined));
 
   async function putBack(): Promise<boolean> {
     if (undo === null || pending > 0) return false;
@@ -167,12 +178,12 @@ export function DraftProvider({ store, initial, children }: DraftProviderProps) 
     }
   }
 
-  /** The save that was asked for these blocks, if any. */
-  const same = attempt !== null && sameBlocks(attempt.blocks, draft.blocks) ? attempt : null;
+  /** The save that was asked for this workout, if any. */
+  const same = attempt !== null && samePlan(attempt, draft) ? attempt : null;
 
   function beginSave(name: string): SaveAttempt {
     const { id, created } = same ?? { id: newWorkoutId(), created: new Date().toISOString() };
-    setAttempt({ blocks: draft.blocks, id, created, name });
+    setAttempt(withFtp({ blocks: draft.blocks, id, created, name }, draft.ftp));
     return { id, created };
   }
 
@@ -181,6 +192,7 @@ export function DraftProvider({ store, initial, children }: DraftProviderProps) 
       value={{
         draft,
         saveBlocks,
+        saveFtp,
         replaceDraft,
         saving: pending > 0,
         undo,

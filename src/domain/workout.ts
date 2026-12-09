@@ -4,8 +4,8 @@ import { zoneRanges, type Zone, type ZoneId } from "./zones";
  * A workout is a list of blocks. A block's power is kept as a share of the FTP, so the
  * same workout gives other watts when the FTP changes. For riding it is expanded into a
  * flat list of steps in watts (`expand`): that list is what the session engine follows.
- * A block is steady (one power) or a ramp (a warm-up or a cool-down, from one power to
- * another).
+ * A block is steady (one power), a ramp (a warm-up or a cool-down, from one power to
+ * another) or intervals (a work part and a recovery part, repeated).
  */
 
 /** A stretch at one power. */
@@ -30,26 +30,67 @@ export interface RampBlock {
 
 export type RampType = "warm-up" | "cool-down";
 
-/** Intervals join later. */
-export type Block = SteadyBlock | RampBlock;
+/** One part of an intervals block: a stretch at one power. */
+export interface IntervalPart {
+  /** The target as a share of the FTP: 1 is the FTP. */
+  power: number;
+  /** How long it lasts, in seconds: whole steps of 15 s. */
+  seconds: number;
+}
+
+/**
+ * Work then recovery, ridden `repeats` times: a round is one work and one recovery, and
+ * the last round ends with its recovery too. Its duration is not stored: `blockSeconds`.
+ */
+export interface IntervalsBlock {
+  type: "intervals";
+  work: IntervalPart;
+  recovery: IntervalPart;
+  /** How many rounds. */
+  repeats: number;
+}
+
+export type Block = SteadyBlock | RampBlock | IntervalsBlock;
+
+export function isSteady(block: Block): block is SteadyBlock {
+  return block.type === "steady";
+}
 
 export function isRamp(block: Block): block is RampBlock {
-  return block.type !== "steady";
+  return block.type === "warm-up" || block.type === "cool-down";
 }
 
-/** Where a block starts, as a share of the FTP. */
+export function isIntervals(block: Block): block is IntervalsBlock {
+  return block.type === "intervals";
+}
+
+/** How long a block lasts, in seconds: for intervals, every round. */
+export function blockSeconds(block: Block): number {
+  if (!isIntervals(block)) return block.seconds;
+  return block.repeats * (block.work.seconds + block.recovery.seconds);
+}
+
+/** Where a block starts, as a share of the FTP: for intervals, the first work. */
 export function startPower(block: Block): number {
-  return isRamp(block) ? block.from : block.power;
+  if (isRamp(block)) return block.from;
+  return isIntervals(block) ? block.work.power : block.power;
 }
 
-/** Where a block ends, as a share of the FTP. */
+/** Where a block ends, as a share of the FTP: for intervals, the last recovery. */
 export function endPower(block: Block): number {
-  return isRamp(block) ? block.to : block.power;
+  if (isRamp(block)) return block.to;
+  return isIntervals(block) ? block.recovery.power : block.power;
 }
 
 /** "Warm-up", "Cool-down". */
 export function rampName(type: RampType): string {
   return type === "warm-up" ? "Warm-up" : "Cool-down";
+}
+
+/** What kind of block it is, in words: "Zone block", "Warm-up", "Cool-down", "Intervals". */
+export function blockKind(block: Block): string {
+  if (isRamp(block)) return rampName(block.type);
+  return isIntervals(block) ? "Intervals" : "Zone block";
 }
 
 /**
@@ -76,6 +117,40 @@ export const DURATION_STEP = 30;
 export const DURATION_MIN = 30;
 export const DURATION_MAX = 3 * 60 * 60;
 export const DURATION_DEFAULT = 10 * 60;
+
+/** Work and recovery are whole steps of 15 s, from 15 s to 60 minutes. */
+export const INTERVAL_STEP = 15;
+export const INTERVAL_MIN = 15;
+export const INTERVAL_MAX = 60 * 60;
+export const REPEATS_MIN = 1;
+export const REPEATS_MAX = 50;
+
+/**
+ * The most rounds that fit: at most `REPEATS_MAX`, and the whole block at most
+ * `DURATION_MAX` (3 hours), like any other block. The engine rides at most 24 hours, and
+ * one block of 50 rounds of 60 + 60 minutes would last 100. A round longer than 3 hours
+ * cannot be: work and recovery are each at most 60 minutes.
+ */
+export function maxRepeats(work: number, recovery: number): number {
+  return Math.min(REPEATS_MAX, Math.floor(DURATION_MAX / (work + recovery)));
+}
+
+/** Rounds to a whole step of 15 s and keeps it inside the limits of a work or a recovery. */
+export function clampIntervalDuration(seconds: number): number {
+  const steps = Math.round(seconds / INTERVAL_STEP) * INTERVAL_STEP;
+  return Math.min(INTERVAL_MAX, Math.max(INTERVAL_MIN, steps));
+}
+
+/** A new intervals block: 5 rounds of 3:00 of work and 3:00 of recovery, as on the board. */
+export const INTERVALS_DEFAULT = {
+  work: { zone: 5, seconds: 3 * 60 },
+  recovery: { zone: 1, seconds: 3 * 60 },
+  repeats: 5,
+} as const satisfies {
+  work: { zone: ZoneId; seconds: number };
+  recovery: { zone: ZoneId; seconds: number };
+  repeats: number;
+};
 
 /**
  * A new warm-up or cool-down, as shares of the FTP. The warm-up is the design's 45 % → 75 %
@@ -140,6 +215,20 @@ export function zoneStartWatts(zone: ZoneId, ftp: number): number {
   return Math.min(to, Math.max(range.from, near));
 }
 
+/** A new intervals block at an FTP: each part at the power a tap on its zone gives. */
+export function newIntervals(ftp: number): IntervalsBlock {
+  const { work, recovery, repeats } = INTERVALS_DEFAULT;
+  return {
+    type: "intervals",
+    work: { power: powerOf(zoneStartWatts(work.zone, ftp), ftp), seconds: work.seconds },
+    recovery: {
+      power: powerOf(zoneStartWatts(recovery.zone, ftp), ftp),
+      seconds: recovery.seconds,
+    },
+    repeats,
+  };
+}
+
 /** Rounds to a whole step and keeps it inside the limits. */
 export function clampDuration(seconds: number): number {
   const steps = Math.round(seconds / DURATION_STEP) * DURATION_STEP;
@@ -176,6 +265,11 @@ export function zoneOfBlock(block: SteadyBlock, ftp: number): Zone {
   return zoneOfWatts(wattsOf(block.power, ftp), ftp);
 }
 
+/** The zone a part of an intervals block is in at an FTP. */
+export function zoneOfPart(part: IntervalPart, ftp: number): Zone {
+  return zoneOfWatts(wattsOf(part.power, ftp), ftp);
+}
+
 /** The zones a block starts and ends in: the same zone twice for a steady block. */
 export function zonesOfEnds(block: Block, ftp: number): { start: Zone; end: Zone } {
   return {
@@ -204,22 +298,36 @@ export interface ZoneStretch {
   seconds: number;
 }
 
+/** Adds a stretch after the others, joined to the last one when it is in the same zone. */
+function pushStretch(stretches: ZoneStretch[], zone: ZoneId, seconds: number): void {
+  const last = stretches[stretches.length - 1];
+  if (last?.zone === zone) last.seconds += seconds;
+  else stretches.push({ zone, seconds });
+}
+
 /**
  * The zones a block passes through, in order, with the seconds in each. A steady block is
- * one stretch. A ramp is counted a second at a time, each second at the target the engine
- * gives at its start, so its time in zones is that of the ride.
+ * one stretch; intervals are a work and a recovery for each round, joined where two
+ * follow in the same zone. A ramp is counted a second at a time, each second at the target
+ * the engine gives at its start, so its time in zones is that of the ride.
  */
 export function zoneStretches(block: Block, ftp: number): ZoneStretch[] {
-  if (!isRamp(block)) return [{ zone: zoneOfBlock(block, ftp).id, seconds: block.seconds }];
+  if (isSteady(block)) return [{ zone: zoneOfBlock(block, ftp).id, seconds: block.seconds }];
+  const stretches: ZoneStretch[] = [];
+  if (isIntervals(block)) {
+    const work = zoneOfPart(block.work, ftp).id;
+    const recovery = zoneOfPart(block.recovery, ftp).id;
+    for (let round = 0; round < block.repeats; round++) {
+      pushStretch(stretches, work, block.work.seconds);
+      pushStretch(stretches, recovery, block.recovery.seconds);
+    }
+    return stretches;
+  }
   const ranges = zoneRanges(ftp);
   const startW = wattsOf(block.from, ftp);
   const endW = wattsOf(block.to, ftp);
-  const stretches: ZoneStretch[] = [];
   for (let at = 0; at < block.seconds; at++) {
-    const zone = zoneIn(ranges, rampWattsAt(startW, endW, block.seconds, at)).id;
-    const last = stretches[stretches.length - 1];
-    if (last?.zone === zone) last.seconds += 1;
-    else stretches.push({ zone, seconds: 1 });
+    pushStretch(stretches, zoneIn(ranges, rampWattsAt(startW, endW, block.seconds, at)).id, 1);
   }
   return stretches;
 }
@@ -233,11 +341,23 @@ export function secondsInZones(blocks: readonly Block[], ftp: number): Record<Zo
   return seconds;
 }
 
-/** Whether two blocks are the same: same type, same targets, same duration. */
+const samePart = (a: IntervalPart, b: IntervalPart) =>
+  a.power === b.power && a.seconds === b.seconds;
+
+/** Whether two blocks are the same: same type, same targets, same durations, same rounds. */
 export function sameBlock(a: Block, b: Block): boolean {
+  if (isIntervals(a) || isIntervals(b)) {
+    return (
+      isIntervals(a) &&
+      isIntervals(b) &&
+      a.repeats === b.repeats &&
+      samePart(a.work, b.work) &&
+      samePart(a.recovery, b.recovery)
+    );
+  }
   if (a.type !== b.type || a.seconds !== b.seconds) return false;
   if (isRamp(a)) return isRamp(b) && a.from === b.from && a.to === b.to;
-  return !isRamp(b) && a.power === b.power;
+  return isSteady(b) && a.power === b.power;
 }
 
 /** Whether two lists hold the same blocks, in the same order. */
@@ -251,29 +371,64 @@ export function sameBlocks(a: readonly Block[], b: readonly Block[]): boolean {
   );
 }
 
-export function totalSeconds(blocks: readonly Block[]): number {
-  return blocks.reduce((sum, block) => sum + block.seconds, 0);
+/** What gives a workout its watts: its blocks, and its own FTP if it has one. */
+export interface Plan {
+  blocks: readonly Block[];
+  /** Absent when it follows the Profile FTP. */
+  ftp?: number;
 }
 
 /**
- * The steps of a workout in watts, for an FTP: one per block. A ramp's step has the whole
- * watts of both ends; the engine draws the straight line between them.
+ * The same workout to ride: the same blocks and the same FTP. A custom FTP of 220 W is not
+ * the same as following a Profile FTP of 220 W: only one of them changes with the Profile.
+ */
+export function samePlan(a: Plan, b: Plan): boolean {
+  return a.ftp === b.ftp && sameBlocks(a.blocks, b.blocks);
+}
+
+/** A copy with this FTP of its own, or without one (following the Profile) for undefined. */
+export function withFtp<T extends Plan>(item: T, ftp: number | undefined): T {
+  const copy = { ...item };
+  delete copy.ftp;
+  return ftp === undefined ? copy : { ...copy, ftp };
+}
+
+export function totalSeconds(blocks: readonly Block[]): number {
+  return blocks.reduce((sum, block) => sum + blockSeconds(block), 0);
+}
+
+/**
+ * The steps of a workout in watts, for an FTP: one per steady block or ramp, and two per
+ * round of intervals (the work, then the recovery), each with the index of its block. A
+ * ramp's step has the whole watts of both ends; the engine draws the straight line between
+ * them. The engine needs nothing else for intervals: their steps are steady steps.
  */
 export function expand(blocks: readonly Block[], ftp: number): Step[] {
   let start = 0;
-  return blocks.map((block, index) => {
-    const step: Step = isRamp(block)
-      ? {
-          start,
-          duration: block.seconds,
-          watts: wattsOf(block.from, ftp),
-          toWatts: wattsOf(block.to, ftp),
-          block: index,
-        }
-      : { start, duration: block.seconds, watts: wattsOf(block.power, ftp), block: index };
-    start += block.seconds;
-    return step;
+  const steps: Step[] = [];
+  const push = (duration: number, watts: number, block: number, toWatts?: number) => {
+    steps.push(
+      toWatts === undefined
+        ? { start, duration, watts, block }
+        : { start, duration, watts, toWatts, block },
+    );
+    start += duration;
+  };
+  blocks.forEach((block, index) => {
+    if (isRamp(block)) {
+      push(block.seconds, wattsOf(block.from, ftp), index, wattsOf(block.to, ftp));
+    } else if (isIntervals(block)) {
+      const work = wattsOf(block.work.power, ftp);
+      const recovery = wattsOf(block.recovery.power, ftp);
+      for (let round = 0; round < block.repeats; round++) {
+        push(block.work.seconds, work, index);
+        push(block.recovery.seconds, recovery, index);
+      }
+    } else {
+      push(block.seconds, wattsOf(block.power, ftp), index);
+    }
   });
+  return steps;
 }
 
 function isPower(value: unknown): value is number {
@@ -290,17 +445,57 @@ function isDuration(value: unknown): value is number {
   );
 }
 
+function isPart(value: unknown): value is IntervalPart {
+  if (typeof value !== "object" || value === null) return false;
+  const { power, seconds } = value as Record<string, unknown>;
+  return (
+    isPower(power) &&
+    typeof seconds === "number" &&
+    Number.isInteger(seconds) &&
+    seconds >= INTERVAL_MIN &&
+    seconds <= INTERVAL_MAX &&
+    seconds % INTERVAL_STEP === 0
+  );
+}
+
+function isIntervalsValue(record: Record<string, unknown>): boolean {
+  const { work, recovery, repeats } = record;
+  return (
+    isPart(work) &&
+    isPart(recovery) &&
+    typeof repeats === "number" &&
+    Number.isInteger(repeats) &&
+    repeats >= REPEATS_MIN &&
+    repeats <= maxRepeats(work.seconds, recovery.seconds)
+  );
+}
+
 /** Whether a value read from a file is a block the app can use. */
 export function isBlock(value: unknown): value is Block {
   if (typeof value !== "object" || value === null) return false;
-  const { type, power, from, to, seconds } = value as Record<string, unknown>;
+  const record = value as Record<string, unknown>;
+  const { type, power, from, to, seconds } = record;
+  if (type === "intervals") return isIntervalsValue(record);
   if (!isDuration(seconds)) return false;
   if (type === "steady") return isPower(power);
   return (type === "warm-up" || type === "cool-down") && isPower(from) && isPower(to);
 }
 
+const keptPart = (part: IntervalPart): IntervalPart => ({
+  power: part.power,
+  seconds: part.seconds,
+});
+
 /** A copy of a block read from a file with only what the app knows: nothing else is carried along. */
 export function keptBlock(block: Block): Block {
+  if (isIntervals(block)) {
+    return {
+      type: block.type,
+      work: keptPart(block.work),
+      recovery: keptPart(block.recovery),
+      repeats: block.repeats,
+    };
+  }
   return isRamp(block)
     ? { type: block.type, from: block.from, to: block.to, seconds: block.seconds }
     : { type: block.type, power: block.power, seconds: block.seconds };

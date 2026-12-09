@@ -52,29 +52,40 @@ One npm package, no monorepo tooling.
 
 ## The workout model, and the contract between interface and engine
 
-`src/domain/workout.ts` holds the model. A workout is a list of **blocks**, of two kinds so
-far (intervals join in a later slice):
+`src/domain/workout.ts` holds the model. A workout is a list of **blocks**, of three kinds:
 
 - **Steady** `{ type: "steady", power, seconds }`: a stretch at one power.
 - **Ramp** `{ type: "warm-up" | "cool-down", from, to, seconds }`: the power goes in a
   straight line from `from` to `to`. A new warm-up is 45 % → 75 % of the FTP (92 → 154 W at
   205 W, the same as a free ride's warm-up), a new cool-down 65 % → 40 % (133 → 82 W), both
   for 10:00. The type does not fix the direction: a warm-up may also go down.
+- **Intervals** `{ type: "intervals", work: { power, seconds }, recovery: { power, seconds },
+repeats }`: a work part then a recovery part, ridden `repeats` times. A round is one
+  work and one recovery; the last round ends with its recovery too. Its duration is not
+  stored: `blockSeconds` works it out, so it can never disagree with the parts. Work and
+  recovery last 0:15 to 60:00 in 15 s steps; there are 1 to 50 rounds, and the whole block
+  lasts at most 3 hours like any other block (`maxRepeats`): the engine rides at most
+  24 hours, and 50 rounds of 60 + 60 minutes would be 100.
 
 - **`power` is a share of the FTP** (1 is the FTP), not a number of watts and not a whole
   percent. The rider types watts; the block keeps `watts / ftp` in full precision, so the
   same watts come back at the same FTP (`Math.round(power × ftp)`: the product as the
   computer holds it, a half up; see `fixtures/README.md`), and another
   FTP gives other watts. The limits are 0 W and 150 % of the FTP.
-- **`seconds`** is a whole number of 30 s steps, from 30 s to 3 hours.
+- **`seconds`** of a steady block or a ramp is a whole number of 30 s steps, from 30 s to
+  3 hours (15 s steps inside intervals, above).
 - **The zone is not stored.** It follows the watts, with the same limits as the zone list
   (`zoneOfWatts`).
 
 Before a workout is ridden it is **expanded** (`expand(blocks, ftp)`) into a flat list of
-**steps**: `{ start, duration, watts, toWatts?, block }`, one per block, with times in
-seconds, the target in whole watts and the index of the block the step comes from. A ramp's
-step also has `toWatts`, the whole watts at its end; a steady step has none. The engine
-receives this list and never sees blocks or shares of the FTP.
+**steps**: `{ start, duration, watts, toWatts?, block }`, with times in seconds, the target
+in whole watts and the index of the block the step comes from. A steady block or a ramp
+gives one step; intervals give two steady steps per round, the work then the recovery, all
+with the block's index (the round is the step's place among them). A ramp's step also has
+`toWatts`, the whole watts at its end; a steady step has none. The engine receives this list
+and never sees blocks or shares of the FTP; intervals need nothing new from it. One intervals
+block gives up to 100 steps: the engine takes at most 2,000 steps and 24 hours of plan, and
+the Builder does not yet stop a workout before either (to settle in R0.1 slice 12).
 
 **The ramp rule** (shared with the engine): both ends are whole watts (`wattsOf`), and the
 target after `t` of `d` seconds is `round(watts + (toWatts − watts) × t / d)`, a half up:
@@ -424,9 +435,12 @@ front the phone does not sleep, and riding in the background has to revisit them
 workout, `ride.json` and `ride-summaries.json`. Recorded rides are in `sessions/`, written
 by the engine (see "Recorded rides" above).
 
-`draft.json` holds `{ version, blocks, editing }`: the workout in the Builder and, while it
-edits a planned workout, that workout's id. `editing` was added without raising the version:
-a file without it is a new workout, and an id the app cannot use is dropped, not the blocks.
+`draft.json` holds `{ version, blocks, editing, ftp }`: the workout in the Builder, while it
+edits a planned workout that workout's id, and its own FTP if it has one (see "Zones and
+FTP"). `editing` and `ftp` were added without raising the version: a file without them is a
+new workout that follows the Profile FTP, and an id or an FTP the app cannot use is dropped,
+not the blocks (the Builder then follows the Profile FTP, and its FTP row says so).
+`saveDraft` refuses an FTP outside the limits rather than write one that would be dropped.
 It is written after every change, and an emptied Builder is written as an empty list. All
 the files but the ride summaries are read before the app is shown (`src/app/Startup.tsx`),
 so no view has a loading state; the Completed list, which asks the engine, is the one
@@ -434,11 +448,13 @@ exception.
 
 **Planned workouts** (`src/storage/workoutFiles.ts`):
 
-- `workout-<id>.json` holds `{ version, id, name, created, blocks, tags }`. The id is a
-  random UUID made when the workout is saved first; `created` is an instant in ISO form;
+- `workout-<id>.json` holds `{ version, id, name, created, blocks, ftp, tags }`. The id is
+  a random UUID made when the workout is saved first; `created` is an instant in ISO form;
   `tags` is an empty list until tags exist, so adding them will not need a new version.
-  The workout has no FTP of its own yet (slice 9): its watts, zones and category come from
-  the Profile FTP.
+  `ftp` is the workout's own FTP, absent when it follows the Profile FTP. It was added
+  without raising the version: files saved before it have none and follow the Profile, as
+  they did. An `ftp` that is not a whole number from 50 to 600 makes the file unusable (kept
+  aside like any other): dropping it would quietly give the workout other watts.
 - `workouts.json` holds `{ version, ids }`: which workouts exist, in the order they were
   saved. The list comes from this file, never from listing the folder, which Android can
   report as empty when it failed to read it. A line that is not an id, or repeats one, is
@@ -495,7 +511,8 @@ so its summary is never kept.
 `ride.json` holds `{ version, mode }`: the tab of the Ride ready view the rider chose last
 (`"plan"` or `"free"`, `src/storage/rideFile.ts`). It is written in the background when the
 tab changes; a write that fails is not reported, and the next start of the app opens on the
-tab saved before. Without the file the view opens on Free ride. It is a preference, not
+tab saved before. Without the file the view opens on Free ride (until a planned workout can
+be ridden, R0.2 slice 12: until then Start workout only says it comes next). It is a preference, not
 the rider's data: if it cannot be read, the view also opens on Free ride, the app opens as
 usual, and the file is left as it is (the one exception to the next rule).
 
@@ -575,6 +592,8 @@ is shown, and which Workouts tab) in a reducer, and the rule for Android's syste
 
 - From a planned workout's view, back goes to the Workouts list, as its "‹ Workouts" does.
   From a completed ride's view, back goes to the Completed tab.
+- From the Planned list in Pick mode, back goes to the Ride ready view with nothing changed,
+  as its "‹ Ride" does.
 - From the Builder, Ride and Profile, back goes to the Workouts list. From the Builder while
   it edits a planned workout too: the edit stays in the Builder.
 - From the Workouts list, back leaves the app. The app goes to the background and keeps its
@@ -599,8 +618,18 @@ keyboard first and the app is not told.
 "Update the original" or "Cancel edit" in the Builder), `closeWorkout` ("‹ Workouts" and back:
 the list, with `focusWorkout` set so the row the view was opened from gets the focus again,
 through its `data-focus` mark), `workoutDeleted` (the list, with no row to return to) and
-`startWorkout` (the Ride destination, with the workout's id as `rideWorkout`). Going to
-another destination closes the view. A view whose workout no longer exists shows the list.
+`startWorkout` (the Ride destination, with the workout's id as `rideWorkout`; the shell
+also switches the Ride ready view to the Planned workout tab). Going to another destination
+closes the view. A view whose workout no longer exists shows the list.
+
+**Pick mode** is not a destination either: it is the Ride destination with `picking` set, so
+the Ride tab of the bottom bar stays active. The shell then shows the Planned list without
+tabs, with the title "Choose a workout" and "‹ Ride" in the top bar (`WorkoutsView` with
+`picking`). Its actions are `pickWorkout` ("Pick another" and "All planned workouts"),
+`workoutPicked` (a tap on a row: `rideWorkout` is set and Pick mode ends), and `cancelPick`
+("‹ Ride" and back). The Ride tab and any other destination end it too, and so does a ride
+that starts elsewhere (the shell then shows the ride). `rideWorkout` stays while the app is
+open; a workout that no longer exists counts as none chosen.
 
 **A completed ride's view** is the same: the Workouts destination with `openRide` set to the
 ride's id. `openRide` (from a Completed row), `closeRide` ("‹ Workouts" and back: the
@@ -621,8 +650,8 @@ navigation bar. Capacitor passes their sizes to CSS (`SystemBars`, `insetsHandli
 the bottom.
 
 Until the release that makes them work, some parts of the design are placeholders or left
-out: the Planned workout tab of the Ride ready view says it comes later, and the device
-status pill is not in the top bar. A destination stays so the bars and flows are final; a control that would do nothing
+out: Start workout on the Ride ready view says that riding a planned workout comes in the
+next version (R0.2 slice 12), and the device status pill is not in the top bar. A destination stays so the bars and flows are final; a control that would do nothing
 is left out.
 
 ## Zones and FTP
@@ -631,6 +660,19 @@ is left out.
 90, 105, 120 %), and the next starts 1 W above. Limits are rounded to whole watts, halves up.
 The FTP is a whole number from 50 to 600 W (`src/domain/ftp.ts`). The app never makes up an
 FTP: until the rider sets one, views say so.
+
+**Profile FTP and workout FTP.** The Profile FTP is the rider's. A planned workout follows it,
+or has a **custom FTP** of its own, set in the Builder's Workout FTP sheet and saved with it.
+Blocks keep their power as shares of the FTP, so nothing is converted: the FTP in use only
+turns the shares into watts. `workoutFtp(own, profile)` (`src/domain/ftp.ts`) gives that FTP,
+and every view of a planned workout uses it: the Builder (zones, graph, block sheets, the
+suggested name, the Save sheet), the Planned list (category and thumbnail) and the planned
+workout view. A planned ride must expand the blocks with it too. When the Profile FTP
+changes, the workouts that follow it get new watts and those with a custom FTP keep theirs,
+as the Edit FTP sheet says. A custom FTP equal to the Profile FTP is still custom: it stays
+when the Profile changes. **The same workout** is the same blocks at the same FTP
+(`samePlan`): "Cancel edit" without asking, "Replace your blocks?" and saving the same
+blocks again all compare both, so a change of FTP alone is a change that can be lost.
 
 **First launch.** While no FTP is saved, the Planned tab shows a welcome with one step, "Set
 your FTP", in place of the workout list (`src/features/workouts/FirstLaunch.tsx`). The step
@@ -645,9 +687,20 @@ lives above the views so it is still there after a change of tab.
 - **What is shown is what is saved,** as for the profile: a change is written to
   `draft.json` first and shown when the write is done. Every change starts in a sheet (or
   on "Undo"), which stays locked while the write runs and says so if it fails.
+- **Workout FTP** (`WorkoutFtpSheet.tsx`, board Sheet-FTP): the pencil after the FTP in the
+  FTP row opens it, once the Profile has an FTP. Two choices: "Profile FTP" ("Follows your
+  Profile", with its watts) or "Custom, only for this workout", with − / + and a field that
+  start from the FTP the workout is at. The six zones show old → new ("Zones in this
+  workout at 220 W", the same list as the Edit FTP sheet, `ZoneChanges.tsx`). "Apply 220 W"
+  writes the choice to the draft (`saveFtp` in `DraftContext.tsx`) and the Builder redraws
+  at that FTP; the Profile FTP does not change. The field shows only with "Custom" chosen
+  (the board draws only that state), and a number out of the limits says what to type.
+  Edit and Duplicate bring a workout's own FTP into the Builder; saving writes it with the
+  workout; a Builder emptied by a save or by Clear follows the Profile again. Deleting the
+  last block keeps the FTP, so Undo puts the block back at the same watts.
 - **Adding a block:** the dashed slot, or "Add block before / after" from a block's
-  actions, opens the block types (`AddBlockSheet.tsx`: Warm-up, the six zones, Cool-down, in
-  the order a workout has them), then the block's details. Without an FTP there are no
+  actions, opens the block types (`AddBlockSheet.tsx`: Warm-up, the six zones, Intervals,
+  Cool-down, in the order a workout has them), then the block's details. Without an FTP there are no
   watts to build with: the first tap opens "Set your FTP", and the block types follow when
   it is saved.
 - **The block's details** (`BlockSheet.tsx`): the zone follows the power. − and + move the
@@ -663,12 +716,27 @@ lives above the views so it is still there after a change of tab.
   duration, each stepped (5 W, 30 s) or typed, under a preview of the ramp
   (`RampPreview.tsx`) with its watts at both ends. Each power line says its share of the FTP
   and its zone ("45% FTP · Z1"). An end whose watts did not change keeps its stored share.
+- **Intervals' details** (`IntervalsSheet.tsx`): a Work card and a Recovery card, each with
+  the zone chips, power (5 W) and duration (15 s steps, 0:15 to 60:00), then Repeats and a
+  preview with a bar for every work and recovery (`IntervalsPreview.tsx`); the total time
+  is in the subtitle. A new block (`newIntervals`) is 5 rounds of 3:00 at the power a tap on
+  Z5 gives and 3:00 at the power a tap on Z1 gives (230 and 105 W at 205 W). The block lasts
+  at most 3 hours: Repeats stops at the most rounds that fit, a longer part lowers the rounds
+  at once, and the hint then reads "at most N in 3 hours". Typed text in these fields is
+  taken as for the zone block (a tap selects the value a frame later; browser tests type
+  after that, not with `fill`).
 - **Ramps in the graph** (`BlockShape.tsx`, shared with the planned workout view): a slope
   from the start power to the end power, its colour going from the zone it starts in to the
   zone it ends in (an SVG gradient between the two zone colours). The slot after a ramp is
   as tall as where it ends. Like a steady block, a ramp end above 132 % stops at the top of
   the plot, so a ramp between two powers above 132 % is drawn flat; the scale stays the
   board's for the rare ramp that high.
+- **Intervals in the graph** (`BlockShape.tsx`, geometry in `graph.ts`): a bar for every
+  work and every recovery in its zone's colour, a unit apart (touching when a bar is under
+  3 units). The Builder groups them as on the board: a faint box behind the rounds with
+  "Intervals · N rounds" at its top, "N×" in a narrow box, nothing in a tiny one. The
+  planned workout's profile draws the bars alone. The slot after intervals is as tall as
+  the last recovery.
 - **An edit keeps what it does not change.** Watts are a rounded share, so the details
   sheet gives back the block's stored share unless the watts were changed: an edit of the
   duration never moves the power, at any FTP. `saveDraft` refuses a draft that
@@ -784,7 +852,9 @@ the Workouts view have them, above the rows, as the design draws them.
 - **Kept:** each list has its own chip and order, in the navigation state (`listViews`):
   they last while the app is open, also through a workout's view and the other
   destinations, and start again at All, newest first. Saving a workout in the Builder
-  puts the Planned list back on All, so the new workout is in view; the order stays.
+  puts the Planned list back on All, so the new workout is in view; the order stays. The
+  list in Pick mode has its own chip and order (`pickListView`), apart from the Planned
+  list's.
 - Without items (the Empty state, the welcome, rides still being read) there are no chips
   and no Sort button.
 
@@ -794,7 +864,7 @@ the Workouts view have them, above the rows, as the design draws them.
 the screen: the top bar shows "‹ Workouts" and there is no bottom bar.
 
 - **What it shows:** the name with "⋯", the category, the duration and the FTP its watts
-  are at (the Profile FTP until workouts have their own, slice 9), "Created 5 Dec", the
+  are at (its own FTP, or the Profile's if it follows it), "Created 5 Dec", the
   graph, the time in each zone, and the blocks. "Start workout" stays at the bottom while
   the view scrolls under it.
 - **The graph** (`ProfileGraph.tsx`, geometry in `profileGeometry.ts`) is the Builder's
@@ -917,10 +987,25 @@ while one exists.
     taps Start again.
   - The hint and Start are pinned to the bottom of the view: on a phone shorter than the
     design the tiles scroll under them, so Start is always in reach.
+- **Planned workout tab** (`PlannedPanel.tsx`, board 1 of "Ride v1" in modes planned and
+  none): the chosen workout (`rideWorkout`) with its name, category, duration and FTP,
+  "Pick another" and the graph of the Planned workout view (`ProfileGraph`). The FTP is the
+  workout's own when it has one, else the Profile's (`workoutFtp`). A workout chosen from
+  the recent list moves the focus to its name, since the list it was in is gone. With none
+  chosen (or no FTP, since the watts come from it): "Choose a workout" with the three most
+  recent planned workouts, newest first as the Planned list opens, and "All planned
+  workouts"; Start is disabled and the hint says "Choose a workout to start." The design
+  shows when each was last done; a recorded ride does not say which planned workout it
+  was, so the rows say when it was created, as the Planned list does. Without any planned
+  workout the tab offers "Open the Builder"; with workouts but no FTP (a profile file that
+  could not be read), "Set your FTP" (neither is on the design). Until slice 12, Start
+  workout only shows "Riding a planned workout comes in the next version".
 - **Starting:** the start goes through `EngineProvider.startRide`, which holds it while its
   answer is on its way: a second tap, even from a Ride view left and opened again, gets the
   same answer instead of sending a second start. Both tab panels stay mounted (the other one
-  hidden), so the chosen tile survives a look at the other tab.
+  hidden), so the chosen tile survives a look at the other tab. The tile is held in
+  `RideSettingsContext` (not written to the phone), so it also survives Pick mode, which
+  closes the Ride ready view.
   `started` and `already_riding` read the state again; the view then shows the ride.
   `not_in_front`, `trainer_not_ready`, `invalid_setup` and a refused call (`RECORDING_FAILED`
   or any other code) say so above Start and start nothing. Start waits while the engine says
@@ -1150,5 +1235,7 @@ Measured with `npm run size` after `npm run build`.
 | 2026-12-09 | Slice 6: workout view, edit      | 302.9 kB (96.1 kB)  | 35.4 kB (6.7 kB) | 170.5 kB |
 | 2026-12-09 | Slice 10: chips, Sort (+ R0.2)   | 331 kB (105.7 kB)   | 41.6 kB (7.5 kB) | 170.5 kB |
 | 2026-12-09 | Slice 7: warm-up, cool-down      | 338.8 kB (108.0 kB) | 43.2 kB (7.7 kB) | 170.5 kB |
+| 2026-12-09 | Slice 9: workout FTP (+ R0.2)    | 354.7 kB (112.6 kB) | 50.8 kB (8.7 kB) | 170.5 kB |
+| 2026-12-09 | Slice 8: intervals (+ R0.2)      | 385.9 kB (122.0 kB) | 58.9 kB (9.9 kB) | 170.5 kB |
 
 The baseline is React itself plus the four font files. The debug APK is 9.1 MB.

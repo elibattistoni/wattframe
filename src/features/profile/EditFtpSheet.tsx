@@ -1,11 +1,10 @@
 import { useId, useState } from "react";
 import { clampFtp, FTP_MAX, FTP_MIN, ftpDigits, isValidFtp, parseFtp } from "../../domain/ftp";
-import { formatRange, zoneRanges } from "../../domain/zones";
+import { zoneRanges } from "../../domain/zones";
 import { PrimaryButton, SecondaryButton, StepButton } from "../../ui/Button";
-import { ArrowRightIcon } from "../../ui/icons";
 import { Sheet } from "../../ui/Sheet";
-import { ZoneBadge, ZoneName } from "../../ui/ZoneBadge";
 import styles from "./EditFtpSheet.module.css";
+import { ZoneChanges } from "./ZoneChanges";
 
 interface EditFtpSheetProps {
   /** The saved FTP; null when the rider sets it for the first time. */
@@ -101,42 +100,7 @@ export function EditFtpSheet({ current, onSave, onClose }: EditFtpSheetProps) {
             : "Not sure? A common estimate is 95% of your best 20-minute average power."}
         </p>
 
-        <div className={styles.zones}>
-          <span className={styles.label}>{zonesLabel}</span>
-          <ul aria-label={zonesLabel} className={styles.list}>
-            {(newRanges ?? oldRanges ?? zoneRanges(FTP_MIN)).map(({ zone }, index) => {
-              const oldRange = oldRanges?.[index];
-              const newRange = newRanges?.[index];
-              return (
-                <li key={zone.id} className={styles.zone}>
-                  <ZoneBadge zone={zone} size="small" />
-                  <span className={styles.zoneName}>
-                    <ZoneName zone={zone} />
-                  </span>
-                  {oldRange ? (
-                    <>
-                      <span className={styles.old}>{formatRange(oldRange)}</span>
-                      <span className={styles.arrow}>
-                        <ArrowRightIcon size={12} />
-                        <span className="visually-hidden">becomes</span>
-                      </span>
-                    </>
-                  ) : null}
-                  <span className={styles.new}>
-                    {newRange ? (
-                      `${formatRange(newRange)} W`
-                    ) : (
-                      <>
-                        <span aria-hidden="true">—</span>
-                        <span className="visually-hidden">not known yet</span>
-                      </>
-                    )}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
+        <ZoneChanges label={zonesLabel} from={oldRanges} to={newRanges} />
 
         <p className={styles.note}>
           {firstTime

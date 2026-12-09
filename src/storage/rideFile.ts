@@ -9,7 +9,10 @@ export interface RideSettings {
   mode: RideReadyMode;
 }
 
-/** Until planned workouts can be ridden (R0.2 slice 11), the view opens on Free ride. */
+/**
+ * Until planned workouts can be ridden (R0.2 slice 12), the view opens on Free ride: on the
+ * Planned workout tab, Start workout only says that riding one comes next.
+ */
 export const defaultRideSettings: RideSettings = { mode: "free" };
 
 const FILE = "ride.json";

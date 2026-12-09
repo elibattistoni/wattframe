@@ -1,0 +1,23 @@
+.icon {
+  flex: none;
+  display: block;
+}
+
+.part[data-zone="1"] {
+  fill: var(--zone-1);
+}
+.part[data-zone="2"] {
+  fill: var(--zone-2);
+}
+.part[data-zone="3"] {
+  fill: var(--zone-3);
+}
+.part[data-zone="4"] {
+  fill: var(--zone-4);
+}
+.part[data-zone="5"] {
+  fill: var(--zone-5);
+}
+.part[data-zone="6"] {
+  fill: var(--zone-6);
+}

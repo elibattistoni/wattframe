@@ -21,10 +21,12 @@ describe("navReducer", () => {
       openRide: null,
       focusRide: null,
       rideJustSaved: false,
+      picking: false,
       listViews: {
         planned: { category: null, sort: "newest" },
         completed: { category: null, sort: "newest" },
       },
+      pickListView: { category: null, sort: "newest" },
     });
   });
 
@@ -128,6 +130,52 @@ describe("a planned workout's view", () => {
   test("Start workout goes to the Ride view with the chosen workout", () => {
     expect(navReducer(at({ openWorkout: "w1" }), { type: "startWorkout", id: "w1" })).toEqual(
       at({ destination: "ride", rideWorkout: "w1" }),
+    );
+  });
+});
+
+describe("Pick mode", () => {
+  const ride = at({ destination: "ride", rideWorkout: "w1" });
+
+  test("Pick another opens the list in Pick mode; the Ride destination stays", () => {
+    expect(navReducer(ride, { type: "pickWorkout" })).toEqual({ ...ride, picking: true });
+  });
+
+  test("a tap on a workout comes back with it chosen", () => {
+    const picking = navReducer(ride, { type: "pickWorkout" });
+    expect(navReducer(picking, { type: "workoutPicked", id: "w2" })).toEqual({
+      ...ride,
+      rideWorkout: "w2",
+    });
+  });
+
+  test("Ride comes back with nothing changed, so do system back and the Ride tab", () => {
+    const picking = navReducer(ride, { type: "pickWorkout" });
+    expect(navReducer(picking, { type: "cancelPick" })).toEqual(ride);
+    expect(systemBack(picking)).toEqual(ride);
+    expect(navReducer(picking, { type: "go", destination: "ride" })).toEqual(ride);
+    expect(navReducer(ride, { type: "cancelPick" })).toBe(ride);
+  });
+
+  test("another destination ends it", () => {
+    const picking = navReducer(ride, { type: "pickWorkout" });
+    expect(navReducer(picking, { type: "go", destination: "profile" })).toEqual({
+      ...ride,
+      destination: "profile",
+    });
+  });
+
+  test("keeps its own chip and order, apart from the Planned list's", () => {
+    const view = { category: 2, sort: "nameAZ" } as const;
+    const next = navReducer(ride, { type: "setPickListView", view });
+    expect(next.pickListView).toEqual(view);
+    expect(next.listViews).toBe(ride.listViews);
+  });
+
+  test("Start workout on a planned workout ends a pick that was left open", () => {
+    const picking = at({ destination: "ride", picking: true });
+    expect(navReducer(picking, { type: "startWorkout", id: "w3" })).toEqual(
+      at({ destination: "ride", rideWorkout: "w3" }),
     );
   });
 });

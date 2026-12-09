@@ -228,6 +228,13 @@
   white-space: nowrap;
 }
 
+/* Intervals: the work above the recovery, as on the board. */
+.intervalFacts {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
 /* Start workout stays at the bottom; the view scrolls under it. No bottom bar here. */
 .footer {
   position: sticky;

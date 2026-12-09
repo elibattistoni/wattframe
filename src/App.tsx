@@ -5,8 +5,9 @@ import { DraftProvider } from "./app/DraftContext";
 import { EngineProvider, useEngine } from "./app/EngineContext";
 import { initialNavState, navReducer, systemBack, type Destination } from "./app/navigation";
 import { ProfileProvider, useProfile } from "./app/ProfileContext";
-import { RideSettingsProvider } from "./app/RideSettingsContext";
+import { RideSettingsProvider, useRideSettings } from "./app/RideSettingsContext";
 import { useWorkouts, WorkoutsProvider } from "./app/WorkoutsContext";
+import { workoutFtp } from "./domain/ftp";
 import { BuilderView } from "./features/builder/BuilderView";
 import { ProfileView } from "./features/profile/ProfileView";
 import { RideView } from "./features/ride/RideView";
@@ -71,6 +72,7 @@ function Shell() {
   const go = (destination: Destination) => dispatch({ type: "go", destination });
   const { workouts } = useWorkouts();
   const { ftp } = useProfile().profile;
+  const { chooseMode } = useRideSettings();
   // The planned workout whose view fills the screen. Its watts need an FTP.
   const open =
     nav.destination === "workouts" && ftp !== null
@@ -92,10 +94,10 @@ function Shell() {
   const engineState = useEngine().state;
   const rideOn = engineState !== null && engineState.state !== "none";
   useEffect(() => {
-    if (rideOn && (nav.destination !== "ride" || nav.openWorkout !== null)) {
+    if (rideOn && (nav.destination !== "ride" || nav.openWorkout !== null || nav.picking)) {
       dispatch({ type: "go", destination: "ride" });
     }
-  }, [rideOn, nav.destination, nav.openWorkout]);
+  }, [rideOn, nav.destination, nav.openWorkout, nav.picking]);
 
   // System back during a ride does nothing to it: a short note says how to stop.
   const [backNote, setBackNote] = useState(0);
@@ -129,7 +131,7 @@ function Shell() {
   // from a workout's view, to that workout's row in the list. Not at the start, and not
   // when only the Workouts tab changes.
   const viewRef = useRef<HTMLElement>(null);
-  const shown = `${nav.destination}/${open?.id ?? ""}/${openRide ?? ""}`;
+  const shown = `${nav.destination}/${open?.id ?? ""}/${openRide ?? ""}/${nav.picking ? "pick" : ""}`;
   const shownBefore = useRef(shown);
   // The row to return to, when the list did not have it yet: a ride just saved is listed
   // once the Completed list has read it again.
@@ -181,7 +183,9 @@ function Shell() {
             ? { label: "Workouts", onClick: () => dispatch({ type: "closeWorkout" }) }
             : openRide !== null
               ? { label: "Workouts", onClick: () => dispatch({ type: "closeRide" }) }
-              : undefined
+              : nav.picking
+                ? { label: "Ride", onClick: () => dispatch({ type: "cancelPick" }) }
+                : undefined
         }
       />
       <main ref={viewRef} className={styles.view}>
@@ -190,10 +194,14 @@ function Shell() {
             // Another workout is another view: its sheets do not carry over.
             key={open.id}
             workout={open}
-            ftp={ftp}
+            // A workout with a custom FTP is shown at it; the others follow the Profile.
+            ftp={workoutFtp(open.ftp, ftp)}
             onOpenBuilder={() => go("builder")}
             onDeleted={() => dispatch({ type: "workoutDeleted" })}
-            onStart={() => dispatch({ type: "startWorkout", id: open.id })}
+            onStart={() => {
+              chooseMode("plan");
+              dispatch({ type: "startWorkout", id: open.id });
+            }}
           />
         ) : openRide !== null ? (
           <CompletedWorkoutView
@@ -222,8 +230,29 @@ function Shell() {
             onOpenWorkout={(id) => dispatch({ type: "openWorkout", id })}
           />
         ) : null}
-        {nav.destination === "ride" ? (
-          <RideView onSaved={(id) => dispatch({ type: "rideSaved", id })} />
+        {nav.destination === "ride" && nav.picking ? (
+          <WorkoutsView
+            tab="planned"
+            savedWorkout={null}
+            onShowTab={() => undefined}
+            onGo={go}
+            onOpenWorkout={(id) => dispatch({ type: "workoutPicked", id })}
+            // Pick mode shows the Planned list only.
+            onOpenRide={() => undefined}
+            listViews={{ ...nav.listViews, planned: nav.pickListView }}
+            onListView={(_, view) => dispatch({ type: "setPickListView", view })}
+            picking
+          />
+        ) : nav.destination === "ride" ? (
+          <RideView
+            onSaved={(id) => dispatch({ type: "rideSaved", id })}
+            plan={{
+              workoutId: nav.rideWorkout,
+              onPick: () => dispatch({ type: "pickWorkout" }),
+              onChoose: (id) => dispatch({ type: "workoutPicked", id }),
+              onBuild: () => go("builder"),
+            }}
+          />
         ) : null}
         {nav.destination === "profile" ? <ProfileView /> : null}
       </main>

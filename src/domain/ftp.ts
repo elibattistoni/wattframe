@@ -21,3 +21,12 @@ export function parseFtp(digits: string): number | null {
 export function clampFtp(value: number): number {
   return Math.min(FTP_MAX, Math.max(FTP_MIN, value));
 }
+
+/**
+ * The FTP a planned workout's watts come from: its own (a custom FTP, saved with it), or
+ * the Profile FTP when it has none. Its blocks keep shares of the FTP, so this FTP is all
+ * that turns them into watts: in the Builder, the lists, the workout's view and the ride.
+ */
+export function workoutFtp(own: number | undefined, profile: number): number {
+  return own ?? profile;
+}

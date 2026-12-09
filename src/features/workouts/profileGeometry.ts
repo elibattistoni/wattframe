@@ -1,4 +1,4 @@
-import { totalSeconds, type Block } from "../../domain/workout";
+import { blockSeconds, totalSeconds, type Block } from "../../domain/workout";
 import { boxOfBlock, GRAPH, type BlockBox } from "../builder/graph";
 
 /**
@@ -31,7 +31,7 @@ export function profileBoxes(blocks: readonly Block[]): BlockBox[] {
   let start = 0;
   return blocks.map((block) => {
     const x = xOfSeconds(start, total);
-    start += block.seconds;
+    start += blockSeconds(block);
     return boxOfBlock(block, x, xOfSeconds(start, total), PROFILE.base, 2);
   });
 }

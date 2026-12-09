@@ -60,6 +60,33 @@ class RequestsTest {
     }
 
     @Test
+    fun `the rounds of an intervals block reach the engine as steady steps of one block`() {
+        // fixtures/workouts/intervals.json at 205 W, as expand() gives it: a warm-up, 3 rounds
+        // of 12:00 at 189 W and 4:00 at 103 W, 2 rounds of 0:45 at 246 W and 1:15 at 103 W,
+        // and a cool-down. Every work and every recovery is a step tagged with its block.
+        val steps = listOf(
+            step(0, 600, 92, 0) + ("toWatts" to 154),
+            step(600, 720, 189, 1),
+            step(1320, 240, 103, 1),
+            step(1560, 720, 189, 1),
+            step(2280, 240, 103, 1),
+            step(2520, 720, 189, 1),
+            step(3240, 240, 103, 1),
+            step(3480, 45, 246, 2),
+            step(3525, 75, 103, 2),
+            step(3600, 45, 246, 2),
+            step(3645, 75, 103, 2),
+            step(3720, 480, 133, 3) + ("toWatts" to 82),
+        )
+        val request = Requests.start(mapOf("mode" to "plan", "steps" to steps))
+        assertEquals(12, request.setup.steps.size)
+        assertEquals(4_200_000L, request.setup.steps.sumOf { it.durationMs })
+        assertEquals(listOf("0", "1", "1", "1", "1", "1", "1", "2", "2", "2", "2", "3"), request.setup.steps.map { it.tag })
+        assertEquals(listOf(189, 103, 189, 103, 189, 103), request.setup.steps.subList(1, 7).map { it.startW })
+        assertEquals(listOf(false, false), request.setup.steps.subList(7, 9).map { it.isRamp })
+    }
+
+    @Test
     fun `a ramp target that is a half only on paper is rounded as the interface rounds it`() {
         // 3 + 204 × 325/600 is 113.5 on paper, 113.49999999999999 as computed: 113 W, as
         // rampWattsAt in src/domain/workout.ts gives it (src/domain/ramp.test.ts).

@@ -31,15 +31,23 @@ export interface NavState {
   /** The open ride was just saved by "End and save": its view says so. */
   rideJustSaved: boolean;
   /**
-   * The planned workout chosen with "Start workout", by id, for the Ride view. Riding
-   * arrives in R0.2; until then the Ride view is a placeholder that does not read it.
+   * The planned workout chosen for the Ride ready view's "Planned workout" tab, by id: with
+   * "Start workout" on its own view, or picked in Pick mode. One that is no longer there
+   * (deleted) counts as none chosen.
    */
   rideWorkout: string | null;
+  /**
+   * Pick mode: the Planned list is shown to choose the workout of the Ride ready view. The
+   * destination stays Ride, so the Ride tab of the bottom bar stays active.
+   */
+  picking: boolean;
   /**
    * The category chip and the order of each list. They last while the app is open, also
    * when the rider goes to another view and comes back.
    */
   listViews: Record<WorkoutsTab, ListView>;
+  /** The chip and order of the list in Pick mode, apart from the Planned list's own. */
+  pickListView: ListView;
 }
 
 export type NavAction =
@@ -56,6 +64,13 @@ export type NavAction =
   /** A ride ended with "End and save": its view opens, with the message. */
   | { type: "rideSaved"; id: string }
   | { type: "setListView"; tab: WorkoutsTab; view: ListView }
+  /** "Pick another" or "All planned workouts" on the Ride ready view. */
+  | { type: "pickWorkout" }
+  /** A tap on a workout of the list in Pick mode. */
+  | { type: "workoutPicked"; id: string }
+  /** "‹ Ride": back to the Ride ready view with nothing changed. */
+  | { type: "cancelPick" }
+  | { type: "setPickListView"; view: ListView }
   /** Android's system back, when it does not leave the app (see `systemBack`). */
   | { type: "back" };
 
@@ -69,7 +84,9 @@ export const initialNavState: NavState = {
   openRide: null,
   focusRide: null,
   rideJustSaved: false,
+  picking: false,
   listViews: { planned: DEFAULT_LIST_VIEW, completed: DEFAULT_LIST_VIEW },
+  pickListView: DEFAULT_LIST_VIEW,
 };
 
 /** What leaving a view forgets: what was open, where the focus goes back to, the messages. */
@@ -80,14 +97,17 @@ const closed = {
   openRide: null,
   focusRide: null,
   rideJustSaved: false,
+  picking: false,
 } as const;
 
 export function navReducer(state: NavState, action: NavAction): NavState {
   switch (action.type) {
     case "go":
+      // The Ride tab in Pick mode goes back to the Ride ready view, as "‹ Ride" does.
       return state.destination === action.destination &&
         state.openWorkout === null &&
-        state.openRide === null
+        state.openRide === null &&
+        !state.picking
         ? state
         : { ...state, ...closed, destination: action.destination };
     case "showWorkoutsTab":
@@ -157,6 +177,14 @@ export function navReducer(state: NavState, action: NavAction): NavState {
       return { ...state, ...closed, workoutsTab: "completed" };
     case "setListView":
       return { ...state, listViews: { ...state.listViews, [action.tab]: action.view } };
+    case "pickWorkout":
+      return { ...state, ...closed, destination: "ride", picking: true };
+    case "workoutPicked":
+      return { ...state, picking: false, rideWorkout: action.id };
+    case "cancelPick":
+      return state.picking ? { ...state, picking: false } : state;
+    case "setPickListView":
+      return { ...state, pickListView: action.view };
     case "back": {
       const next = systemBack(state);
       return next === "leave" ? state : next;
@@ -167,13 +195,15 @@ export function navReducer(state: NavState, action: NavAction): NavState {
 /**
  * Android's system back, when no sheet is open (Android v1 rules of the design):
  * a planned workout's or a completed ride's view goes back to the list, as its "Workouts"
- * link does; Builder,
+ * link does; the list in Pick mode goes back to the Ride ready view, as its "‹ Ride" link
+ * does; Builder,
  * Ride and Profile go to the Workouts list; the Workouts list leaves the app.
  * Back follows these fixed rules, not a history of visited views.
  */
 export function systemBack(state: NavState): NavState | "leave" {
   if (state.openWorkout !== null) return navReducer(state, { type: "closeWorkout" });
   if (state.openRide !== null) return navReducer(state, { type: "closeRide" });
+  if (state.picking) return navReducer(state, { type: "cancelPick" });
   if (state.destination === "workouts") return "leave";
   return navReducer(state, { type: "go", destination: "workouts" });
 }
