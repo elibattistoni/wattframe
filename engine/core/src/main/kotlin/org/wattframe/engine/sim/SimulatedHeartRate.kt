@@ -18,9 +18,12 @@ class SimulatedHeartRate(
     private val clock: Clock,
     private val scheduler: Scheduler,
     private val trainer: SimulatedTrainer,
-    private val ftpW: Int,
+    ftpW: Int,
     seed: Long = 2L,
 ) : HeartRateLink {
+
+    /** The FTP the heart rate is shaped on. The app sets it to the rider's at each ride. */
+    var ftpW: Int = ftpW
 
     override var state: LinkState = LinkState.IDLE
         private set
