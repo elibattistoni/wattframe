@@ -1,0 +1,353 @@
+import type { RecordedRide, RecordedRows, RecordedStep } from "../platform/engine";
+import { categoryOf, type Category } from "./category";
+import { rideSecondsInZones, threeSecondPower } from "./rideSummary";
+import { wholePercents } from "./timeInZones";
+import { zoneOfWatts } from "./workout";
+import { ZONES, type Zone } from "./zones";
+
+/**
+ * What the Completed workout view shows of a recorded ride, worked out from its recording.
+ *
+ * Only the seconds ridden count: a row whose state is "running". Paused and held seconds
+ * are left out of every number and of the charts, whose time axis is the workout clock.
+ * A value the trainer or the heart rate monitor did not send is missing, never 0: a
+ * number that was never recorded is null, and the view shows no tile and no chart for it.
+ */
+export interface RideDetail {
+  /** The FTP the ride's zones are worked out at: the ride's own, or the rider's now. */
+  ftp: number;
+  /** Null when no power was recorded: there is nothing to tell the category from. */
+  category: Category | null;
+  /** Time ridden: the workout clock at the end. */
+  seconds: number;
+  power: { average: number; max: number } | null;
+  heartRate: { average: number; max: number } | null;
+  cadence: { average: number } | null;
+  /** Work in whole kilojoules: the sum of the power of each second ridden. */
+  workKj: number | null;
+  segments: Segment[];
+  /** Time in each zone of 3-second power, in zone order, only the zones ridden in. */
+  zones: RideZoneTime[];
+  /** The seconds ridden, as the charts draw them. */
+  series: RideSeries;
+}
+
+export interface RideZoneTime {
+  zone: Zone;
+  seconds: number;
+  /** A whole percent; the percents of a ride add up to 100. */
+  percent: number;
+}
+
+/**
+ * One stretch of the ride at one kind of target: in free mode, a zone the rider rode in, or
+ * a warm-up or cool-down ramp. Steady targets one after another in the same zone (the rider
+ * moved the target by 5 W, say) are one segment.
+ */
+export interface Segment {
+  kind: "steady" | "ramp";
+  /** The zone of a steady target; for a ramp, the zone of its end. */
+  zone: Zone;
+  /** "Endurance", "Warm-up", "Cool-down", "Ramp". */
+  name: string;
+  /** Time ridden in it. */
+  seconds: number;
+  /** The targets in it: one number, a range of steady targets, or a ramp's start and end. */
+  target: { from: number; to: number };
+  /** Whether a ramp goes up or down: its icon. */
+  rising: boolean;
+  averagePower: number | null;
+  averageHeartRate: number | null;
+  averageCadence: number | null;
+}
+
+/** One point a second at most, fewer for a long ride (see [CHART_POINTS]). */
+export interface RideSeries {
+  /** The workout clock of each point, in seconds. */
+  seconds: number[];
+  powerW: (number | null)[];
+  heartRateBpm: (number | null)[];
+  cadenceRpm: (number | null)[];
+  /** The targets as stretches of the workout clock, for the power chart. */
+  targets: { from: number; to: number; startW: number; endW: number; zone: Zone }[];
+  /** The end of the time axis, in seconds: the time ridden. */
+  totalSeconds: number;
+}
+
+/**
+ * The most points a chart line gets. A chart is about 320 px wide: two points a pixel are
+ * as sharp as it gets, and a 24-hour ride (86,400 seconds) stays light to draw.
+ */
+export const CHART_POINTS = 640;
+
+/** A number the recording holds, or null: anything else counts as not recorded. */
+function value(item: unknown): number | null {
+  return typeof item === "number" && Number.isFinite(item) ? item : null;
+}
+
+/** The rows of the seconds ridden, in order. */
+function riddenRows(rows: RecordedRows): number[] {
+  const out: number[] = [];
+  rows.state.forEach((state, index) => {
+    if (state === "running") out.push(index);
+  });
+  return out;
+}
+
+function average(values: readonly number[]): number | null {
+  if (values.length === 0) return null;
+  return values.reduce((sum, item) => sum + item, 0) / values.length;
+}
+
+/** The values of one column at [indexes], without the missing ones. */
+function present(column: readonly unknown[], indexes: readonly number[]): number[] {
+  const out: number[] = [];
+  for (const index of indexes) {
+    const item = value(column[index]);
+    if (item !== null) out.push(item);
+  }
+  return out;
+}
+
+function stats(values: readonly number[]): { average: number; max: number } | null {
+  const mean = average(values);
+  if (mean === null) return null;
+  return { average: Math.round(mean), max: Math.round(Math.max(...values)) };
+}
+
+/** Time in zones of 3-second power, as the Planned workout view shows a workout's. */
+export function rideZoneTimes(rows: RecordedRows, ftp: number): RideZoneTime[] {
+  const seconds = rideSecondsInZones(threeSecondPower(rows), ftp);
+  const used = ZONES.filter((zone) => seconds[zone.id] > 0);
+  const percents = wholePercents(used.map((zone) => seconds[zone.id]));
+  return used.map((zone, index) => ({
+    zone,
+    seconds: seconds[zone.id],
+    percent: percents[index] ?? 0,
+  }));
+}
+
+/** The name of a ramp from its label, as the Ride ready view labels a warm-up. */
+function rampName(label: string): string {
+  if (label === "warm-up") return "Warm-up";
+  if (label === "cool-down") return "Cool-down";
+  return "Ramp";
+}
+
+/**
+ * The segments of a ride: the seconds ridden, cut where the target's kind or zone changes.
+ * A row's target is the step it was ridden in; a row whose step is not in the recording
+ * (its steps file was lost) counts as a steady target at the watts the row holds.
+ */
+export function rideSegments(ride: Pick<RecordedRide, "rows" | "steps">, ftp: number): Segment[] {
+  const { rows } = ride;
+  const steps = new Map<number, RecordedStep>();
+  for (const step of ride.steps) steps.set(step.index, step);
+
+  interface Open {
+    segment: Segment;
+    stepIndex: number;
+    power: number[];
+    heartRate: number[];
+    cadence: number[];
+    startMs: number;
+    endMs: number;
+  }
+  const done: Open[] = [];
+  let open: Open | null = null;
+  // Where the last segment ended on the workout clock: the next one starts there.
+  let clockMs = 0;
+
+  for (const index of riddenRows(rows)) {
+    const stepIndex = value(rows.stepIndex[index]) ?? -1;
+    const step = steps.get(stepIndex);
+    const rowTarget = value(rows.targetW[index]) ?? 0;
+    const startW = step ? step.startW : rowTarget;
+    const endW = step ? step.endW : rowTarget;
+    const kind = startW === endW ? "steady" : "ramp";
+    const zone = zoneOfWatts(endW, ftp);
+    const workoutMs = value(rows.workoutMs[index]) ?? clockMs;
+
+    // A ramp is a segment of its own; steady targets join while their zone stays the same.
+    const same =
+      open !== null &&
+      (kind === "ramp"
+        ? open.stepIndex === stepIndex && open.segment.kind === "ramp"
+        : open.segment.kind === "steady" && open.segment.zone.id === zone.id);
+    if (!same) {
+      if (open) done.push(open);
+      open = {
+        segment: {
+          kind,
+          zone,
+          name: kind === "ramp" ? rampName(step?.label ?? "") : zone.name,
+          seconds: 0,
+          target: { from: startW, to: endW },
+          rising: endW >= startW,
+          averagePower: null,
+          averageHeartRate: null,
+          averageCadence: null,
+        },
+        stepIndex,
+        power: [],
+        heartRate: [],
+        cadence: [],
+        startMs: open ? open.endMs : clockMs,
+        endMs: workoutMs,
+      };
+    } else if (open && kind === "steady") {
+      open.stepIndex = stepIndex;
+      open.segment.target = {
+        from: Math.min(open.segment.target.from, startW),
+        to: Math.max(open.segment.target.to, startW),
+      };
+    }
+    if (!open) continue;
+    open.endMs = Math.max(open.endMs, workoutMs);
+    clockMs = open.endMs;
+    const power = value(rows.powerW[index]);
+    const heartRate = value(rows.heartRateBpm[index]);
+    const cadence = value(rows.cadenceRpm[index]);
+    if (power !== null) open.power.push(power);
+    if (heartRate !== null) open.heartRate.push(heartRate);
+    if (cadence !== null) open.cadence.push(cadence);
+  }
+  if (open) done.push(open);
+
+  return done.map(({ segment, power, heartRate, cadence, startMs, endMs }) => {
+    const round = (item: number | null) => (item === null ? null : Math.round(item));
+    return {
+      ...segment,
+      seconds: Math.max(0, Math.round((endMs - startMs) / 1000)),
+      averagePower: round(average(power)),
+      averageHeartRate: round(average(heartRate)),
+      averageCadence: round(average(cadence)),
+    };
+  });
+}
+
+/**
+ * The points of one chart line: the seconds ridden in [count] buckets of equal length, each
+ * the average of the values it holds, or null (a gap in the line) when it holds none.
+ */
+function bucketed(
+  column: readonly unknown[],
+  ridden: readonly number[],
+  count: number,
+): (number | null)[] {
+  const out: (number | null)[] = [];
+  for (let bucket = 0; bucket < count; bucket++) {
+    const from = Math.floor((bucket * ridden.length) / count);
+    const to = Math.floor(((bucket + 1) * ridden.length) / count);
+    const values = present(column, ridden.slice(from, to));
+    out.push(average(values));
+  }
+  return out;
+}
+
+/** The chart lines and target stretches of a ride. */
+export function rideSeries(
+  ride: Pick<RecordedRide, "rows" | "steps">,
+  ftp: number,
+  totalSeconds: number,
+): RideSeries {
+  const { rows } = ride;
+  const ridden = riddenRows(rows);
+  const count = Math.min(CHART_POINTS, ridden.length);
+  const seconds: number[] = [];
+  for (let bucket = 0; bucket < count; bucket++) {
+    const from = Math.floor((bucket * ridden.length) / count);
+    const to = Math.floor(((bucket + 1) * ridden.length) / count);
+    // The middle of the bucket on the workout clock, a row's clock being the end of its second.
+    const first = value(rows.workoutMs[ridden[from] ?? -1]) ?? 0;
+    const last = value(rows.workoutMs[ridden[to - 1] ?? -1]) ?? first;
+    seconds.push((first + last) / 2000 - 0.5);
+  }
+
+  // The target of each second ridden, joined while it stays on one step.
+  const targets: RideSeries["targets"] = [];
+  const steps = new Map<number, RecordedStep>();
+  for (const step of ride.steps) steps.set(step.index, step);
+  let previousMs = 0;
+  for (const index of ridden) {
+    const stepIndex = value(rows.stepIndex[index]) ?? -1;
+    const workoutMs = value(rows.workoutMs[index]) ?? previousMs;
+    const step = steps.get(stepIndex);
+    const target = value(rows.targetW[index]) ?? 0;
+    const last = targets[targets.length - 1];
+    const startW = step ? step.startW : target;
+    const endW = step ? step.endW : target;
+    if (last && last.startW === startW && last.endW === endW && last.to === previousMs / 1000) {
+      last.to = workoutMs / 1000;
+    } else {
+      targets.push({
+        from: previousMs / 1000,
+        to: workoutMs / 1000,
+        startW,
+        endW,
+        zone: zoneOfWatts(Math.max(startW, endW), ftp),
+      });
+    }
+    previousMs = workoutMs;
+  }
+
+  return {
+    seconds,
+    powerW: bucketed(rows.powerW, ridden, count),
+    heartRateBpm: bucketed(rows.heartRateBpm, ridden, count),
+    cadenceRpm: bucketed(rows.cadenceRpm, ridden, count),
+    targets,
+    totalSeconds,
+  };
+}
+
+/**
+ * Everything the Completed workout view shows of a ride. Its zones come from the FTP it was
+ * ridden at; [fallbackFtp] (the rider's FTP now) serves only a ride recorded without one.
+ */
+export function rideDetail(ride: RecordedRide, fallbackFtp: number): RideDetail {
+  const ftp = ride.ftp ?? fallbackFtp;
+  const { rows } = ride;
+  const ridden = riddenRows(rows);
+  const power = present(rows.powerW, ridden);
+  const lastMs = value(rows.workoutMs[rows.workoutMs.length - 1]) ?? 0;
+  const seconds = Math.round((ride.end?.workoutMs ?? lastMs) / 1000);
+  const zones = rideZoneTimes(rows, ftp);
+  const powerStats = stats(power);
+  const cadence = average(present(rows.cadenceRpm, ridden));
+  return {
+    ftp,
+    category: powerStats ? categoryOf(rideSecondsInZones(threeSecondPower(rows), ftp)) : null,
+    seconds,
+    power: powerStats,
+    heartRate: stats(present(rows.heartRateBpm, ridden)),
+    cadence: cadence === null ? null : { average: Math.round(cadence) },
+    // Each row is one second: watts × 1 s = joules.
+    workKj: powerStats ? Math.round(power.reduce((sum, item) => sum + item, 0) / 1000) : null,
+    segments: rideSegments(ride, ftp),
+    zones,
+    series: rideSeries(ride, ftp, seconds),
+  };
+}
+
+/** The most a name may change `info` by: the limit the engine keeps, in bytes. */
+const MAX_INFO_BYTES = 64 * 1024;
+
+/**
+ * The ride's `info` with [name] in place of its name, everything else as it was. `info` that
+ * is not a JSON object (none, or damaged) becomes `{ version: 1, name }`: what the Ride views
+ * write. Null if the result would be longer than the engine keeps.
+ */
+export function infoWithName(info: string | null, name: string): string | null {
+  let data: Record<string, unknown> = { version: 1 };
+  try {
+    const parsed: unknown = JSON.parse(info ?? "null");
+    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+      data = parsed as Record<string, unknown>;
+    }
+  } catch {
+    // Not JSON: a new info with the name.
+  }
+  const text = JSON.stringify({ ...data, name });
+  return new TextEncoder().encode(text).length > MAX_INFO_BYTES ? null : text;
+}
