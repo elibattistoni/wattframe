@@ -1,5 +1,5 @@
 import { createContext, use, useCallback, useRef, useState } from "react";
-import type { Block } from "../domain/workout";
+import { sameBlocks, type Block } from "../domain/workout";
 import { saveDraft, type Draft } from "../storage/draftFile";
 import type { FileStore } from "../storage/fileStore";
 import { newWorkoutId } from "../storage/workoutFiles";
@@ -45,21 +45,30 @@ interface DraftContextValue {
   /**
    * True when the Builder's workout was saved but the Builder could not be emptied: the
    * blocks still shown are saved already. Any change that is written ends it, so trying
-   * again never empties blocks the rider changed since.
+   * again never empties blocks the rider changed since. A write that leaves the same
+   * blocks is not a change.
    */
   notEmptied: boolean;
   /**
-   * The id and the first-save time for saving the Builder's blocks as a planned workout.
-   * The same as long as the blocks are not changed: saving them again (after an error
-   * that may have hidden a save that worked, or when the Builder could not be emptied)
-   * writes the same workout again instead of a copy of it.
+   * Starts saving the Builder's blocks as a planned workout under a name, and gives the id
+   * and the first-save time to write it with. Both stay the same as long as the blocks do:
+   * saving them again (after an error that may have hidden a save that worked, or when the
+   * Builder could not be emptied) writes the same workout again instead of a copy of it.
    */
-  saveAttempt: () => SaveAttempt;
+  beginSave: (name: string) => SaveAttempt;
+  /** The name the Builder's blocks were last saved under, while they are the same blocks. */
+  savedName: string | null;
 }
 
 export interface SaveAttempt {
   id: string;
   created: string;
+}
+
+/** A save of some blocks that was asked for: what saving the same blocks again reuses. */
+interface Attempt extends SaveAttempt {
+  blocks: Block[];
+  name: string;
 }
 
 const DraftContext = createContext<DraftContextValue | null>(null);
@@ -85,7 +94,9 @@ export function DraftProvider({ store, initial, children }: DraftProviderProps) 
   const [pending, setPending] = useState(0);
   const [undo, setUndo] = useState<Undo | null>(null);
   const [notEmptied, setNotEmptied] = useState(false);
-  const attempt = useRef<{ draft: Draft } & SaveAttempt>(null);
+  const [attempt, setAttempt] = useState<Attempt | null>(null);
+  /** The draft as the last write left it, for the write after it. */
+  const written = useRef(initial);
 
   function saveBlocks(blocks: Block[], change: { deleted?: Deleted } = {}): Promise<void> {
     setPending((count) => count + 1);
@@ -93,9 +104,11 @@ export function DraftProvider({ store, initial, children }: DraftProviderProps) 
       try {
         const next = { blocks };
         await saveDraft(store, next);
+        const changed = !sameBlocks(written.current.blocks, blocks);
+        written.current = next;
         setDraft(next);
         setUndo(change.deleted ? { deleted: change.deleted, state: "ready" } : null);
-        setNotEmptied(false);
+        if (changed) setNotEmptied(false);
       } finally {
         setPending((count) => count - 1);
       }
@@ -132,12 +145,12 @@ export function DraftProvider({ store, initial, children }: DraftProviderProps) 
     }
   }
 
-  function saveAttempt(): SaveAttempt {
-    // Every write shows a new draft, so the same draft means the same blocks.
-    if (attempt.current?.draft !== draft) {
-      attempt.current = { draft, id: newWorkoutId(), created: new Date().toISOString() };
-    }
-    const { id, created } = attempt.current;
+  /** The save that was asked for these blocks, if any. */
+  const same = attempt !== null && sameBlocks(attempt.blocks, draft.blocks) ? attempt : null;
+
+  function beginSave(name: string): SaveAttempt {
+    const { id, created } = same ?? { id: newWorkoutId(), created: new Date().toISOString() };
+    setAttempt({ blocks: draft.blocks, id, created, name });
     return { id, created };
   }
 
@@ -152,7 +165,8 @@ export function DraftProvider({ store, initial, children }: DraftProviderProps) 
         forgetUndo,
         emptyAfterSave,
         notEmptied,
-        saveAttempt,
+        beginSave,
+        savedName: same?.name ?? null,
       }}
     >
       {children}

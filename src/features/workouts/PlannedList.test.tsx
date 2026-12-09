@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { App } from "../../App";
 import { Startup } from "../../app/Startup";
 import { formatDay } from "../../domain/dates";
@@ -392,6 +392,64 @@ test("saving blocks the Builder could not empty writes the same workout again, n
   await screen.findByRole("list", { name: "Planned workouts" });
   expect(rows()).toHaveLength(1);
   expect(await loadWorkouts(store)).toHaveLength(1);
+});
+
+test("saving the same blocks again starts from the name they were saved under", async () => {
+  const store = openApp({ blocks: endurance });
+  goTo("Builder");
+  fireEvent.click(button("Save workout"));
+  fireEvent.change(nameField(), { target: { value: "Sunday long ride" } });
+  const write = store.write;
+  store.write = (name, ...rest) =>
+    name === "draft.json" ? Promise.reject(new Error("disk full")) : write(name, ...rest);
+  fireEvent.click(inSheet("Save"));
+  await screen.findByRole("list", { name: "Planned workouts" });
+  goTo("Builder");
+
+  fireEvent.click(await screen.findByRole("button", { name: "Save workout" }));
+  expect(nameField().value).toBe("Sunday long ride");
+  fireEvent.click(inSheet("Save"));
+
+  await screen.findByRole("list", { name: "Planned workouts" });
+  expect((await loadWorkouts(store)).map((workout) => workout.name)).toEqual(["Sunday long ride"]);
+});
+
+test("a block saved without a change is not a change: the Builder still offers to empty itself, and Save makes no copy", async () => {
+  const store = await saveWithoutEmptying();
+
+  fireEvent.click(button(/^Block 1 of 3/));
+  fireEvent.click(inSheet(/^Edit block/));
+  fireEvent.click(inSheet("Save changes"));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+  expect(screen.getByRole("status").textContent).toBe(
+    "Saved, but the Builder could not be emptiedTry again",
+  );
+  fireEvent.click(button("Save workout"));
+  fireEvent.click(inSheet("Save"));
+  await screen.findByRole("list", { name: "Planned workouts" });
+  expect(await loadWorkouts(store)).toHaveLength(1);
+});
+
+test("a workout is created when it is first saved, not when the Save sheet was first opened", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(new Date("2026-12-08T20:00:00.000Z"));
+    const store = openApp({ blocks: endurance });
+    goTo("Builder");
+    fireEvent.click(button("Save workout"));
+    fireEvent.click(inSheet("Cancel"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    vi.setSystemTime(new Date("2026-12-09T08:00:00.000Z"));
+    fireEvent.click(button("Save workout"));
+    fireEvent.click(inSheet("Save"));
+    await screen.findByRole("list", { name: "Planned workouts" });
+
+    expect((await loadWorkouts(store))[0]?.created).toBe("2026-12-09T08:00:00.000Z");
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("saving ends an Undo that failed: the Builder then offers only to empty itself", async () => {

@@ -130,6 +130,22 @@ export function secondsInZones(blocks: readonly Block[], ftp: number): Record<Zo
   return seconds;
 }
 
+/** Whether two lists hold the same blocks, in the same order. */
+export function sameBlocks(a: readonly Block[], b: readonly Block[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((block, index) => {
+      const other = b[index];
+      return (
+        other !== undefined &&
+        block.type === other.type &&
+        block.power === other.power &&
+        block.seconds === other.seconds
+      );
+    })
+  );
+}
+
 export function totalSeconds(blocks: readonly Block[]): number {
   return blocks.reduce((sum, block) => sum + block.seconds, 0);
 }

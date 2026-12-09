@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useDraft, type Deleted, type SaveAttempt } from "../../app/DraftContext";
+import { useDraft, type Deleted } from "../../app/DraftContext";
 import { useProfile } from "../../app/ProfileContext";
 import { useWorkouts } from "../../app/WorkoutsContext";
 import {
@@ -32,11 +32,7 @@ type Open =
   | { sheet: "edit"; index: number }
   | { sheet: "actions"; index: number }
   | { sheet: "clear" }
-  /**
-   * The saved workout's id and first-save time: the same for the same blocks, so trying
-   * again writes the same files.
-   */
-  | ({ sheet: "save" } & SaveAttempt);
+  | { sheet: "save" };
 
 interface BuilderViewProps {
   /** The workout was saved as a planned workout, under this id. */
@@ -60,7 +56,8 @@ export function BuilderView({ onSaved }: BuilderViewProps) {
     forgetUndo,
     emptyAfterSave,
     notEmptied,
-    saveAttempt,
+    beginSave,
+    savedName,
   } = useDraft();
   const [open, setOpen] = useState<Open | null>(null);
   const viewRef = useRef<HTMLDivElement>(null);
@@ -216,7 +213,7 @@ export function BuilderView({ onSaved }: BuilderViewProps) {
 
         {blocks.length > 0 && ftp !== null ? (
           <div className={styles.save}>
-            <PrimaryButton onClick={() => show({ sheet: "save", ...saveAttempt() })} held={saving}>
+            <PrimaryButton onClick={() => show({ sheet: "save" })} held={saving}>
               Save workout
             </PrimaryButton>
           </div>
@@ -225,12 +222,13 @@ export function BuilderView({ onSaved }: BuilderViewProps) {
 
       {open?.sheet === "save" && ftp !== null ? (
         <SaveWorkoutSheet
-          suggested={suggestName(blocks, ftp)}
+          // Blocks that were saved before keep the name they were saved under.
+          suggested={savedName ?? suggestName(blocks, ftp)}
           duration={formatDuration(total)}
           blocks={blocks.length}
           ftp={ftp}
           onSave={async (name) => {
-            const { id, created } = open;
+            const { id, created } = beginSave(name);
             await addWorkout({ id, name, created, blocks, tags: [] });
             // The workout is in Planned, and the Builder starts again empty. If the empty
             // draft cannot be written the blocks stay here, and the Builder says so; the
