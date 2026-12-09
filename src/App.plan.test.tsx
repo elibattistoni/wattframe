@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import { START_LATER } from "./features/ride/PlannedPanel";
@@ -293,5 +293,21 @@ test("without an FTP, planned workouts that exist lead to Set your FTP, not the 
   fireEvent.click(screen.getByRole("button", { name: "Set your FTP" }));
   expect(screen.getByRole("dialog")).toBeTruthy();
   expect(startWorkout().disabled).toBe(true);
+  stop();
+});
+
+test("after the FTP is saved there, the focus goes to Choose a workout", async () => {
+  const stop = renderApp({ ftp: null });
+  goTo("Ride");
+  fireEvent.click(screen.getByRole("button", { name: "Set your FTP" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "FTP in watts" }), {
+    target: { value: "205" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save 205 W" }));
+
+  // The save is written first; then the sheet closes and the list takes the button's place.
+  await screen.findByRole("list", { name: "Recent planned workouts" });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Choose a workout" }));
   stop();
 });

@@ -53,6 +53,18 @@ export function PlannedPanel({ workoutId, onPick, onChoose, onBuild }: PlannedPa
   const trainerReady = state === null || state.trainer === "ready";
   const [settingFtp, setSettingFtp] = useState(false);
 
+  // Saving the FTP replaces "Set your FTP", the button that opened the sheet, with the
+  // recent list: the browser has nothing to return the focus to, so the title gets it.
+  // After "Not now" the button is still there and the browser returns the focus itself.
+  const chooseTitleRef = useRef<HTMLHeadingElement>(null);
+  const wasSettingFtp = useRef(false);
+  useEffect(() => {
+    if (wasSettingFtp.current && !settingFtp && ftp !== null) {
+      chooseTitleRef.current?.focus();
+    }
+    wasSettingFtp.current = settingFtp;
+  }, [settingFtp, ftp]);
+
   // A workout chosen from the recent list replaces the list, and the button that had the
   // focus with it: the focus goes to the chosen workout's name.
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -85,6 +97,7 @@ export function PlannedPanel({ workoutId, onPick, onChoose, onBuild }: PlannedPa
           onPick={onPick}
           onBuild={onBuild}
           onSetFtp={() => setSettingFtp(true)}
+          titleRef={chooseTitleRef}
         />
       )}
 
@@ -158,9 +171,10 @@ interface NoneChosenProps {
   onPick: () => void;
   onBuild: () => void;
   onSetFtp: () => void;
+  titleRef: React.Ref<HTMLHeadingElement>;
 }
 
-function NoneChosen({ ftp, onChoose, onPick, onBuild, onSetFtp }: NoneChosenProps) {
+function NoneChosen({ ftp, onChoose, onPick, onBuild, onSetFtp, titleRef }: NoneChosenProps) {
   const { workouts } = useWorkouts();
   // Newest first, as the Planned list opens. Of two saved in the same instant the later
   // one comes first.
@@ -171,7 +185,7 @@ function NoneChosen({ ftp, onChoose, onPick, onBuild, onSetFtp }: NoneChosenProp
 
   return (
     <section className={styles.none} aria-labelledby="ride-choose-title">
-      <h2 id="ride-choose-title" className={styles.chooseTitle} tabIndex={-1}>
+      <h2 ref={titleRef} id="ride-choose-title" className={styles.chooseTitle} tabIndex={-1}>
         Choose a workout
       </h2>
       {recent.length > 0 && ftp === null ? (
