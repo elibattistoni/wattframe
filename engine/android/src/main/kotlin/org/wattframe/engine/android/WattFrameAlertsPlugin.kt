@@ -21,7 +21,8 @@ import com.getcapacitor.annotation.CapacitorPlugin
  * notifications only, and it goes to headphones when they are in. Before it plays, the app
  * asks for a short audio focus that lets other apps lower their sound ("duck") instead of
  * stopping: music playing goes on, quieter for the chime, and the focus is given back after
- * it. When the focus is refused (a phone call) the chime is skipped. The call answers at
+ * it. When the focus is refused (a phone call) the chime is skipped. A chime that fails gives
+ * the focus back at once, and its player is made again for the next one. The call answers at
  * once, whatever happens to the sound.
  *
  * In R0.2 the interface times the countdown and asks for the sound. The alert over other
@@ -33,25 +34,33 @@ class WattFrameAlertsPlugin : Plugin() {
     private val main = Handler(Looper.getMainLooper())
     private var player: Player? = null
 
+    /** Set when the activity goes: a play still on its way then makes no new player. */
+    private var destroyed = false
+
     @PluginMethod
     fun playBlockChange(call: PluginCall) {
         main.post {
+            if (destroyed) return@post
             try {
-                (player ?: Player(context.getSystemService(AudioManager::class.java)).also { player = it })
-                    .play()
+                val chime = player ?: Player(context.getSystemService(AudioManager::class.java))
+                player = chime
+                chime.play()
             } catch (e: Exception) {
-                // No sound this time; the edge of the screen still pulses.
+                // No sound this time; the edge of the screen still pulses. The player is made
+                // again for the next chime rather than reused broken.
                 Log.w(TAG, "the block change sound could not play", e)
+                player?.release()
+                player = null
             }
         }
         call.resolve()
     }
 
+    /** Called on the main thread, as every activity callback is. */
     override fun handleOnDestroy() {
-        main.post {
-            player?.release()
-            player = null
-        }
+        destroyed = true
+        player?.release()
+        player = null
     }
 
     /** The chime, made once and played again from its start each time. Main thread only. */
@@ -76,16 +85,32 @@ class WattFrameAlertsPlugin : Plugin() {
             .setTransferMode(AudioTrack.MODE_STATIC)
             .setBufferSizeInBytes(samples.size * 2)
             .build()
-            .also { it.write(samples, 0, samples.size) }
         private val giveBack = Runnable { audio.abandonAudioFocusRequest(focus) }
 
+        init {
+            // A static track holds the whole chime before it can play: one written short is
+            // released, not kept to fail at every alert.
+            val written = track.write(samples, 0, samples.size)
+            if (written != samples.size || track.state != AudioTrack.STATE_INITIALIZED) {
+                track.release()
+                throw IllegalStateException("the chime could not be written: $written")
+            }
+        }
+
+        /** Plays the chime from its start. Throws if it could not, with the focus given back. */
         fun play() {
             main.removeCallbacks(giveBack)
             if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return
-            // A static track plays its samples again from the start after stop and reload.
-            if (track.playState != AudioTrack.PLAYSTATE_STOPPED) track.stop()
-            track.reloadStaticData()
-            track.play()
+            try {
+                // A static track plays its samples again from the start after stop and reload.
+                if (track.playState != AudioTrack.PLAYSTATE_STOPPED) track.stop()
+                val reloaded = track.reloadStaticData()
+                check(reloaded == AudioTrack.SUCCESS) { "the chime could not be rewound: $reloaded" }
+                track.play()
+            } catch (e: Exception) {
+                audio.abandonAudioFocusRequest(focus)
+                throw e
+            }
             main.postDelayed(giveBack, BlockChangeChime.lengthMs + FOCUS_GRACE_MS)
         }
 
