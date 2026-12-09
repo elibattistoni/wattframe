@@ -119,6 +119,17 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
   const ftpSaved = useRef(false);
   /** The phone's file picker: a file field the Import button opens. */
   const fileInput = useRef<HTMLInputElement>(null);
+  /** Counts the files chosen: a read that ends after a newer one, or after the Builder was left, is dropped. */
+  const lastRead = useRef(0);
+  /**
+   * The Builder as it is now, for a file read that ends later: the blocks may have changed
+   * while it ran, and the question "Replace your blocks?" is about the ones left.
+   */
+  const current = useRef({ draft, workouts, confirmed, saving, open });
+  useLayoutEffect(() => {
+    current.current = { draft, workouts, confirmed, saving, open };
+  });
+  useEffect(() => () => void (lastRead.current += 1), []);
 
   const profileFtp = profile.ftp;
   // The FTP the watts come from: the workout's own, or the Profile's. Without a Profile FTP
@@ -208,7 +219,13 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
     replaceDraft({ blocks: imported.blocks, name: imported.name });
 
   async function importFile(file: File) {
+    const read = ++lastRead.current;
     const result = await readWorkoutFile(file);
+    const now = current.current;
+    // While the file was read the rider may have moved on: another file, another view, a
+    // sheet or a change being written. The import is then dropped, never applied to blocks
+    // it did not ask about.
+    if (read !== lastRead.current || now.open !== null || now.saving) return;
     if (!result.ok) {
       setOpen({ sheet: "importFailed", file: file.name, reason: result.reason });
       return;
@@ -217,7 +234,8 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
     // Builder is empty or a planned workout holds the same ones. After a failed write a
     // listed copy proves nothing until the list is read again.
     const unsaved =
-      blocks.length > 0 && !(confirmed && workouts.some((each) => samePlan(each, draft)));
+      now.draft.blocks.length > 0 &&
+      !(now.confirmed && now.workouts.some((each) => samePlan(each, now.draft)));
     if (unsaved) {
       setOpen({ sheet: "replace", file: file.name, imported: result.workout });
       return;

@@ -188,3 +188,37 @@ test("without a Profile FTP there is no Import: Set FTP comes first", async () =
   expect(screen.getByRole("button", { name: "Set FTP" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Import a .zwo file" })).toBeNull();
 });
+
+test("a slow read decides on the blocks the Builder holds when it ends", async () => {
+  const store = await openBuilder();
+  let finish: (text: string) => void = () => undefined;
+  const file = new File([""], "late.zwo");
+  file.text = () => new Promise((resolve) => (finish = resolve));
+  fireEvent.change(screen.getByTestId("import-file"), { target: { files: [file] } });
+
+  // While the file is read, the rider adds a block.
+  fireEvent.click(screen.getByRole("button", { name: "Add first block" }));
+  fireEvent.click(inSheet(/Endurance/));
+  fireEvent.click(inSheet("Add block"));
+  await noSheet();
+  await waitFor(() => expect(draftOf(store).blocks).toHaveLength(1));
+
+  finish(zwo("imported/no-name.zwo"));
+  expect(await screen.findByRole("dialog", { name: "Replace your blocks?" })).toBeTruthy();
+  expect(draftOf(store).blocks).toHaveLength(1);
+});
+
+test("a read that ends after another file was chosen is dropped", async () => {
+  const store = await openBuilder();
+  let finish: (text: string) => void = () => undefined;
+  const first = new File([""], "first.zwo");
+  first.text = () => new Promise((resolve) => (finish = resolve));
+  fireEvent.change(screen.getByTestId("import-file"), { target: { files: [first] } });
+  choose("no-name.zwo", zwo("imported/no-name.zwo"));
+  await waitFor(() => expect(blockNames()).toHaveLength(1));
+
+  finish(zwo("imported/sweet-spot-3x12.zwo"));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(blockNames()).toHaveLength(1);
+  expect(draftOf(store).name).toBe("no-name");
+});
