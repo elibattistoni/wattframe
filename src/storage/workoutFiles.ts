@@ -36,12 +36,18 @@ function parseJson(text: string): Record<string, unknown> | null {
   }
 }
 
+/**
+ * The ids an index lists, in order. An entry that is not an id, or that repeats one, is
+ * skipped and the others are kept: one bad line must not hide every workout. An index of
+ * another shape or version cannot be used at all.
+ */
 function parseIndex(text: string): string[] | null {
   const data = parseJson(text);
   if (data?.version !== VERSION || !Array.isArray(data.ids)) return null;
-  const ids = data.ids as unknown[];
-  if (!ids.every((id): id is string => typeof id === "string" && ID.test(id))) return null;
-  return new Set(ids).size === ids.length ? ids : null;
+  const ids = (data.ids as unknown[]).filter(
+    (id): id is string => typeof id === "string" && ID.test(id),
+  );
+  return [...new Set(ids)];
 }
 
 const isInstant = (value: unknown): value is string =>

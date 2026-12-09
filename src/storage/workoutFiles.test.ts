@@ -88,8 +88,7 @@ test("an index that cannot be used is set aside, and the list starts empty", asy
   for (const text of [
     "nonsense",
     JSON.stringify({ version: 2, ids: [] }),
-    JSON.stringify({ version: 1, ids: ["../profile"] }),
-    JSON.stringify({ version: 1, ids: [A, A] }),
+    JSON.stringify({ version: 1, ids: "none" }),
     JSON.stringify({ version: 1 }),
   ]) {
     const store = memoryFileStore({ "workouts.json": text });
@@ -97,6 +96,30 @@ test("an index that cannot be used is set aside, and the list starts empty", asy
     expect(store.files.has("workouts.json")).toBe(false);
     expect([...store.files.values()]).toEqual([text]);
   }
+});
+
+test("a bad or repeated line in the index is skipped; the other workouts stay, also after the next save", async () => {
+  const C = "33333333-3333-4333-8333-333333333333";
+  const first = workout(A, "First");
+  const second = workout(B, "Second");
+  const store = memoryFileStore({
+    "workouts.json": JSON.stringify({ version: 1, ids: [A, "../profile", A, 5, B] }),
+    [fileOf(A)]: JSON.stringify({ version: 1, ...first }),
+    [fileOf(B)]: JSON.stringify({ version: 1, ...second }),
+  });
+
+  const known = await loadWorkouts(store);
+  expect(known).toEqual([first, second]);
+  // The index is used as it is: nothing is set aside.
+  expect([...store.files.keys()].some((name) => name.includes("unreadable"))).toBe(false);
+
+  const third = workout(C, "Third");
+  await saveNewWorkout(store, third, known);
+  expect(JSON.parse(store.files.get("workouts.json") ?? "")).toEqual({
+    version: 1,
+    ids: [A, B, C],
+  });
+  expect(await loadWorkouts(store)).toEqual([first, second, third]);
 });
 
 test("a file is only a workout if everything in it is one", async () => {
