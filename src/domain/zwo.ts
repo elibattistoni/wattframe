@@ -1,3 +1,4 @@
+import { characters } from "./characters";
 import { cleanWorkoutName } from "./workoutName";
 import {
   BLOCKS_MAX,
@@ -105,6 +106,49 @@ function plainNumber(text: string): number | null {
 }
 
 /**
+ * Whether a plain number is whole as written: "600" and "600.0" are, "60.000000000000001"
+ * is not, although the computer holds it as 60.
+ */
+function wholeAsWritten(text: string): boolean {
+  return /^\d+(\.0+)?$/.test(text.trim());
+}
+
+/** A name or a value from the file, as a reason shows it: at most 20 characters. */
+function shown(text: string): string {
+  // Only the start is split into characters: the text can be as long as the file.
+  const start = characters(text.slice(0, 80));
+  return start.length > 20 ? `${start.slice(0, 20).join("")}…` : start.join("");
+}
+
+/**
+ * The element's name in lower case. An element in a namespace is another format's, even when
+ * its local name is one of ours, so the file is rejected.
+ */
+function tagOf(element: Element): string {
+  if (element.namespaceURI !== null) {
+    reject(`It has a “${shown(element.nodeName)}” element from another format.`);
+  }
+  return element.localName.toLowerCase();
+}
+
+/** An element that holds the workout or one of its settings takes no attributes. */
+function noAttributes(element: Element): void {
+  const attribute = element.attributes[0];
+  if (attribute !== undefined) {
+    reject(`It has a “${shown(attribute.name)}” setting, which WattFrame doesn't support.`);
+  }
+}
+
+/** The text of a setting such as `sportType`: text only, nothing inside it. */
+function settingText(element: Element): string {
+  noAttributes(element);
+  if (element.children.length > 0) {
+    reject(`Its “${shown(element.localName)}” setting isn't plain text.`);
+  }
+  return (element.textContent ?? "").trim().toLowerCase();
+}
+
+/**
  * Reads a .zwo file's text. `fileName` gives the workout its name when the file has none.
  * Never throws: a file the app cannot use comes back with the reason, in one sentence.
  */
@@ -131,26 +175,26 @@ function read(text: string, fileName: string): ImportedWorkout {
   if (root.localName.toLowerCase() !== "workout_file") {
     reject("It isn't a .zwo workout file.");
   }
+  tagOf(root);
+  noAttributes(root);
 
   let name: string | null = null;
   let workout: Element | null = null;
   for (const child of Array.from(root.children)) {
-    const tag = child.localName.toLowerCase();
+    const tag = tagOf(child);
     if (tag === "workout") {
       if (workout !== null) reject("It holds more than one workout.");
+      noAttributes(child);
       workout = child;
     } else if (tag === "sporttype") {
-      if ((child.textContent ?? "").trim().toLowerCase() !== "bike") {
-        reject("It isn't a cycling workout.");
-      }
+      if (settingText(child) !== "bike") reject("It isn't a cycling workout.");
     } else if (tag === "durationtype") {
-      if ((child.textContent ?? "").trim().toLowerCase() !== "time") {
-        reject("Its blocks are measured in distance, not time.");
-      }
+      if (settingText(child) !== "time") reject("Its blocks are measured in distance, not time.");
     } else if (METADATA.has(tag)) {
+      // Shown, never ridden: only the name is kept.
       if (tag === "name") name = child.textContent;
     } else {
-      reject(`It has a “${child.localName}” setting, which WattFrame doesn't support.`);
+      reject(`It has a “${shown(child.localName)}” setting, which WattFrame doesn't support.`);
     }
   }
   if (workout === null) reject("It holds no workout.");
@@ -160,7 +204,7 @@ function read(text: string, fileName: string): ImportedWorkout {
   let steps = 0;
   for (const element of Array.from(workout.children)) {
     // Text shown during the ride, between blocks: nothing the trainer is asked for.
-    if (element.localName.toLowerCase() === "textevent") continue;
+    if (tagOf(element) === "textevent") continue;
     if (blocks.length === BLOCKS_MAX) reject(`It has more than ${BLOCKS_MAX} blocks.`);
     const block = readBlock(element, blocks.length + 1);
     seconds += blockSeconds(block);
@@ -176,7 +220,9 @@ function read(text: string, fileName: string): ImportedWorkout {
 
 /** The file's own name, or the file name without ".zwo"; "Imported workout" without either. */
 function workoutName(own: string | null, fileName: string): string {
-  const spaced = (text: string) => text.replace(/\s+/g, " ");
+  // Only the start of the text is read: it can be as long as the file, and 60 characters
+  // are kept.
+  const spaced = (text: string) => text.slice(0, 1000).replace(/\s+/g, " ");
   return (
     cleanWorkoutName(spaced(own ?? "")) ??
     cleanWorkoutName(spaced(fileName.replace(/\.zwo$/i, ""))) ??
@@ -185,7 +231,7 @@ function workoutName(own: string | null, fileName: string): string {
 }
 
 function readBlock(element: Element, place: number): Block {
-  const tag = element.localName.toLowerCase();
+  const tag = tagOf(element);
   const which = `Block ${place}`;
   const noTarget = NO_TARGET[tag];
   if (noTarget !== undefined) {
@@ -193,25 +239,28 @@ function readBlock(element: Element, place: number): Block {
   }
   const wanted = BLOCK_ATTRIBUTES[tag];
   if (wanted === undefined) {
-    reject(`${which} is a “${element.localName}” block, which WattFrame doesn't support.`);
+    reject(`${which} is a “${shown(element.localName)}” block, which WattFrame doesn't support.`);
   }
 
   const values = new Map<string, Attr>();
   for (const attribute of Array.from(element.attributes)) {
     const key = attribute.name.toLowerCase();
-    if (wanted.includes(key)) values.set(key, attribute);
-    else if (!IGNORED_ATTRIBUTES.has(key)) {
-      reject(`${which} has a “${attribute.name}” setting, which WattFrame doesn't support.`);
+    if (wanted.includes(key)) {
+      // XML allows "Power" and "power" side by side: which one counts would depend on order.
+      if (values.has(key)) reject(`${which} gives ${shown(attribute.name)} twice.`);
+      values.set(key, attribute);
+    } else if (!IGNORED_ATTRIBUTES.has(key)) {
+      reject(`${which} has a “${shown(attribute.name)}” setting, which WattFrame doesn't support.`);
     }
   }
   for (const child of Array.from(element.children)) {
     // Text shown during the ride: nothing the trainer is asked for.
-    if (child.localName.toLowerCase() !== "textevent") {
-      reject(`${which} holds a “${child.localName}”, which WattFrame doesn't support.`);
+    if (tagOf(child) !== "textevent") {
+      reject(`${which} holds a “${shown(child.localName)}”, which WattFrame doesn't support.`);
     }
   }
 
-  const number = (key: string): number => {
+  const number = (key: string, whole = false): number => {
     const attribute = values.get(key);
     if (attribute === undefined) {
       reject(
@@ -222,7 +271,15 @@ function readBlock(element: Element, place: number): Block {
     }
     const parsed = plainNumber(attribute.value);
     if (parsed === null) {
-      reject(`${which} has ${attribute.name}="${attribute.value}", which WattFrame can't read.`);
+      reject(
+        `${which} has ${shown(attribute.name)}="${shown(attribute.value)}", which WattFrame can't read.`,
+      );
+    }
+    // Checked as written: converted first, 60.000000000000001 would be 60.
+    if (whole && !wholeAsWritten(attribute.value)) {
+      reject(
+        key === "repeat" ? `${which} repeats part of a round.` : `${which} lasts part of a second.`,
+      );
     }
     return parsed;
   };
@@ -236,8 +293,7 @@ function readBlock(element: Element, place: number): Block {
     return share;
   };
   const duration = (key: string, min: number, max: number, kind: string): number => {
-    const value = number(key);
-    if (!Number.isInteger(value)) reject(`${which} lasts part of a second.`);
+    const value = number(key, true);
     if (value < min || value > max) {
       reject(`${which} lasts ${formatDuration(value)}; ${kind}.`);
     }
@@ -245,8 +301,8 @@ function readBlock(element: Element, place: number): Block {
   };
 
   if (tag === "intervalst") {
-    const repeats = number("repeat");
-    if (!Number.isInteger(repeats) || repeats < REPEATS_MIN || repeats > REPEATS_MAX) {
+    const repeats = number("repeat", true);
+    if (repeats < REPEATS_MIN || repeats > REPEATS_MAX) {
       reject(
         `${which} repeats ${repeats} times; intervals have ${REPEATS_MIN} to ${REPEATS_MAX} rounds.`,
       );

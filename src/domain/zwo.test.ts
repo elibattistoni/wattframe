@@ -148,3 +148,60 @@ test("a file over 1 MB is not read", () => {
   expect(zwoSizeProblem(ZWO_BYTES_MAX)).toBeNull();
   expect(zwoSizeProblem(ZWO_BYTES_MAX + 1)).toBe("The file is larger than 1 MB.");
 });
+
+test("elements from another format, and settings on the workout itself, are rejected", () => {
+  const steady = '<SteadyState Duration="60" Power="0.5"/>';
+  expect(
+    reason(
+      parseZwo(`<workout_file xmlns="urn:other"><workout>${steady}</workout></workout_file>`, "x"),
+    ),
+  ).toBe("It has a “workout_file” element from another format.");
+  expect(
+    reason(parseZwo(file(`<o:SteadyState xmlns:o="urn:other" Duration="60" Power="0.5"/>`), "x")),
+  ).toBe("It has a “o:SteadyState” element from another format.");
+  expect(
+    reason(parseZwo(`<workout_file units="km"><workout>${steady}</workout></workout_file>`, "x")),
+  ).toBe("It has a “units” setting, which WattFrame doesn't support.");
+  expect(
+    reason(parseZwo(`<workout_file><workout scale="2">${steady}</workout></workout_file>`, "x")),
+  ).toBe("It has a “scale” setting, which WattFrame doesn't support.");
+  expect(reason(parseZwo(file(steady, "<sportType>bike<x/></sportType>"), "x"))).toBe(
+    "Its “sportType” setting isn't plain text.",
+  );
+  expect(reason(parseZwo(file(steady, "<sportType>bike</sportType>"), "x"))).toBeNull();
+});
+
+test("a setting given twice in two spellings is rejected", () => {
+  expect(reason(parseZwo(file('<SteadyState Duration="60" Power="0.5" power="1.4"/>'), "x"))).toBe(
+    "Block 1 gives power twice.",
+  );
+});
+
+test("durations and rounds are whole as written, not once converted", () => {
+  const steady = (duration: string) =>
+    reason(parseZwo(file(`<SteadyState Duration="${duration}" Power="0.5"/>`), "x"));
+  expect(steady("60.000000000000001")).toBe("Block 1 lasts part of a second.");
+  expect(steady("600.000")).toBeNull();
+  expect(
+    reason(
+      parseZwo(
+        file(
+          '<IntervalsT Repeat="3.0000000000000001" OnDuration="60" OffDuration="60" OnPower="1" OffPower="0.5"/>',
+        ),
+        "x",
+      ),
+    ),
+  ).toBe("Block 1 repeats part of a round.");
+});
+
+test("text from the file is shown and kept short", () => {
+  const long = "9".repeat(200_000);
+  expect(reason(parseZwo(file(`<SteadyState Duration="60" Power="${long}x"/>`), "x"))).toBe(
+    `Block 1 has Power="${"9".repeat(20)}…", which WattFrame can't read.`,
+  );
+  const name = `<name>${"Ü".repeat(200_000)}</name>`;
+  expect(parseZwo(file('<SteadyState Duration="60" Power="0.5"/>', name), "x")).toMatchObject({
+    ok: true,
+    workout: { name: "Ü".repeat(60) },
+  });
+});
