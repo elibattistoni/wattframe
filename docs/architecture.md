@@ -1073,7 +1073,8 @@ that cannot be read says so, with "Try again".
   would be missing.
 - **Footer** (boards 9, 10, 14): "Ride again", pinned to the bottom like the Planned workout
   view's Start. The ride's message ("Workout complete · saved in Completed") floats just
-  above it. Ride again opens the Ride ready view in plan mode (`rideAgain` in the navigation
+  above it; it is sticky in the view's flow, so at the bottom of the scroll it sits under
+  the last section instead of covering it. Ride again opens the Ride ready view in plan mode (`rideAgain` in the navigation
   state) with the workout `workoutOfRide` gives (`src/features/workouts/rideWorkout.ts`):
   for a planned ride, the workout kept with it, with its own FTP if it had one and the id of
   the planned workout it came from; for a free ride (or a planned ride that kept only its
@@ -1085,7 +1086,9 @@ that cannot be read says so, with "Try again".
   through `useLoadIntoBuilder` (`src/features/workouts/loadIntoBuilder.tsx`), the helper
   Edit and Duplicate use too: it asks "Replace your blocks?" first when the Builder holds
   blocks that are not a saved workout's own. A ride with nothing to make blocks from has
-  neither the button nor the action.
+  neither the button nor the action, and neither has a free ride that would make a workout
+  over the 24 hours the engine rides a plan for (`WORKOUT_SECONDS_MAX`), or one whose clock
+  is damaged.
 - **A free ride's segments as blocks** (`rideToBlocks` in `src/domain/rideToWorkout.ts`,
   the rule decided on 2026-12-07): it works from the targets ridden (`rideTargets`), never
   the power. (1) A stretch under 30 s (a zone change's ramp, a short tap) passes through
