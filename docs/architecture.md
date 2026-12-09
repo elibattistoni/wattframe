@@ -363,7 +363,13 @@ says there is no ride.
 - **Every call answers with the state right after it**, so the interface never waits for an
   event. `followEngine` reads the state at once, takes every update and reads again when the
   app comes back to the front: updates sent while Android paused the web view are lost. A
-  read whose answer is older than a state already passed on is dropped. A view that missed a
+  read whose answer is older than a state already passed on is dropped. So is a state the
+  engine made before the last one passed on, which can still arrive after it (an update that
+  crossed a read's answer on the bridge): one of the same ride with a lower `sessionMs` (that
+  clock never stops, unlike `workoutMs`; an equal one passes), or one of a ride the last
+  state's `lastEnded` says has ended. No ride, or a new one, always passes. An old "no ride"
+  that arrives after a new ride's first state is not caught: it cannot be told from a ride
+  that went away without an end. A view that missed a
   `rideEnded` (the web view was paused, or the activity was made again) finds it in
   `lastEnded`. `engineFollower` is the same with a `read()` that asks again, in the same
   order: a view calls it after a command, so it shows what the command did without waiting
