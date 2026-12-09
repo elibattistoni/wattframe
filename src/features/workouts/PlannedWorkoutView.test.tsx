@@ -353,7 +353,7 @@ test("Edit waits while the Builder is being written, then asks about the blocks 
   goTo("Builder");
   fireEvent.click(button(/^Block 1 of 1:/));
   fireEvent.click(inSheet(/^Delete/));
-  const undo = await screen.findByRole("button", { name: "Undo", exact: true });
+  const undo = await screen.findByRole("button", { name: /^Undo$/ });
 
   // The Undo is written slowly; meanwhile the rider opens a workout and taps Edit.
   const write = store.disk.write;
@@ -382,18 +382,18 @@ test("Edit waits while the Builder is being written, then asks about the blocks 
 test("Edit without a question keeps its sheet while it writes, and says so if it fails", async () => {
   const store = await openApp();
   openThreshold();
-  let fail: (() => void) | null = null;
+  const waiting: { fail?: () => void } = {};
   store.disk.write = () =>
-    new Promise((_, reject) => (fail = () => reject(new Error("storage is full"))));
+    new Promise((_, reject) => (waiting.fail = () => reject(new Error("storage is full"))));
   action(/^Edit/);
   // The write has reached the disk and waits there.
-  await waitFor(() => expect(fail).not.toBeNull());
+  await waitFor(() => expect(waiting.fail).toBeDefined());
 
   // Back does nothing while the Builder is written.
   pressBack();
   expect(screen.getByRole("dialog", { name: "Threshold 2×12" })).toBeTruthy();
 
-  fail?.();
+  waiting.fail?.();
   expect((await screen.findByRole("alert")).textContent).toBe(
     "The Builder could not be changed. Try again.",
   );
