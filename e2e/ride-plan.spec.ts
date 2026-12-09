@@ -94,8 +94,7 @@ test("a planned workout is ridden block by block, and saved when its last block 
 
   await page.clock.runFor("10:02");
   await expect(page.getByText("Block 2 of 3")).toBeVisible();
-  await expect(blockRows(page).nth(0)).toHaveText(/^10:00\d+ W$/);
-  await expect(blockRows(page).nth(0).getByLabel("done")).toBeVisible();
+  await expect(blockRows(page).nth(0)).toHaveText(/^10:00\d+ WDone$/);
   await expect(blockRows(page).nth(1)).toHaveAttribute("aria-current", "step");
   await expect(page.getByText(/Target \d+ W/)).toBeVisible();
   await expect(

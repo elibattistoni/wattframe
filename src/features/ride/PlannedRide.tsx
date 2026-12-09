@@ -122,8 +122,10 @@ export function PlannedRide({ state, notice, target }: PlannedRideProps) {
                   ) : null}
                 </span>
                 {done ? (
-                  <span className={styles.check} aria-label="done">
+                  <span className={styles.check}>
                     <CheckIcon size={14} />
+                    {/* Said, not only drawn: a label on a plain span is not reliably read. */}
+                    <span className="visually-hidden">Done</span>
                   </span>
                 ) : null}
               </li>

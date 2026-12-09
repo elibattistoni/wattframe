@@ -144,17 +144,17 @@ test("the workout, where the ride is in it, and the block list", async () => {
 
   const rows = within(blocks()).getAllByRole("listitem");
   expect(rows.map((row) => row.textContent)).toEqual([
-    "10:00Warm-up",
-    "12:00189 W · 1/3",
-    "4:00103 W",
+    "10:00Warm-upDone",
+    "12:00189 W · 1/3Done",
+    "4:00103 WDone",
     "NOW12:00 · Z4189 W · 2/3",
     "4:00103 W",
     "12:00189 W · 3/3",
     "4:00103 W",
     "8:00Cool-down",
   ]);
-  expect(rows.slice(0, 3).every((row) => within(row).queryByLabelText("done"))).toBe(true);
-  expect(within(rows[4] as HTMLElement).queryByLabelText("done")).toBeNull();
+  expect(rows.slice(0, 3).every((row) => within(row).queryByText("Done"))).toBe(true);
+  expect(within(rows[4] as HTMLElement).queryByText("Done")).toBeNull();
   expect(rows[3]?.getAttribute("aria-current")).toBe("step");
 });
 
