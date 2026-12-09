@@ -1,0 +1,56 @@
+/* "This ride so far" (board 2b of "Ride v1"). */
+
+.soFar {
+  margin: var(--space-2) var(--gutter) 0;
+}
+
+.title {
+  margin: 0 0 2px;
+  font: var(--text-field);
+  color: var(--color-text-muted);
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  height: 46px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.ramp {
+  width: 40px;
+  flex: none;
+  display: inline-flex;
+  justify-content: center;
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--text-body);
+}
+
+.time {
+  font: var(--text-body);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.power {
+  width: 92px;
+  flex: none;
+  text-align: right;
+  font: var(--text-detail);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-muted);
+}

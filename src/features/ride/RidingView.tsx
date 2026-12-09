@@ -11,6 +11,7 @@ import { useRideCommand } from "./useRideCommand";
 import { useTargetStep } from "./useTargetStep";
 import { followZone, inZoneMs, type ZoneClock } from "./zoneClock";
 import { choiceTarget, currentChoice, RAMP_LABELS, type RideChoice } from "./rideChoices";
+import { RideSoFar } from "./RideSoFar";
 import { RideTiles } from "./RideTiles";
 import { ZoneChangeSheet } from "./ZoneChangeSheet";
 import styles from "./RidingView.module.css";
@@ -178,6 +179,7 @@ export function RidingView({ state }: { state: EngineState }) {
       </div>
 
       {state.mode === "free" && !hold && ftp !== null ? <RideIn state={state} ftp={ftp} /> : null}
+      {state.mode === "free" && ftp !== null ? <RideSoFar state={state} ftp={ftp} /> : null}
 
       {asking && running ? (
         <PauseOrEndSheet state={state} onClose={() => setAsking(false)} />

@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { useState } from "react";
 import { EngineProvider } from "../../app/EngineContext";
 import { ProfileProvider } from "../../app/ProfileContext";
@@ -8,6 +8,7 @@ import type { CommandAnswer, EngineState, RideEnded, StartAnswer } from "../../p
 import { dispatchBack } from "../../platform/systemBack";
 import { memoryFileStore } from "../../storage/fileStore";
 import type { RideSettings } from "../../storage/rideFile";
+import { recordedRide } from "../../test/recordedRide";
 import { RideView } from "./RideView";
 
 // The engine, faked: the view's follower, its reads, and the commands.
@@ -20,6 +21,7 @@ const fake = vi.hoisted(() => ({
   pause: vi.fn(),
   end: vi.fn(),
   changeTarget: vi.fn(),
+  readRideSoFar: vi.fn(),
 }));
 
 vi.mock("../../platform/engine", () => ({
@@ -30,6 +32,7 @@ vi.mock("../../platform/engine", () => ({
     pause: fake.pause,
     end: fake.end,
     changeTarget: fake.changeTarget,
+    readRideSoFar: fake.readRideSoFar,
   },
   engineFollower: (onState: (state: EngineState) => void) => {
     fake.onState = onState;
@@ -46,6 +49,12 @@ afterEach(() => {
   fake.pause.mockReset();
   fake.end.mockReset();
   fake.changeTarget.mockReset();
+  fake.readRideSoFar.mockReset();
+});
+
+beforeEach(() => {
+  // "This ride so far": nothing recorded, unless a test says otherwise.
+  fake.readRideSoFar.mockResolvedValue({ ride: null });
 });
 
 const noRide: EngineState = {
@@ -1213,4 +1222,72 @@ test("when the warm-up ends the view says so, and the power stays", () => {
 
   engineSays(riding({ stepIndex: 1, stepLabel: "Z2", targetW: 159, stepRemainingMs: null }));
   expect(screen.getByRole("status").textContent).toBe("");
+});
+
+// "This ride so far".
+
+const soFar = (stretches: Parameters<typeof recordedRide>[0]) => ({
+  ride: recordedRide(stretches, { id: riding().rideId as string, ftp: 205 }),
+});
+
+test("“This ride so far” lists the segments that ended, newest first; it is read again when the segment changes", async () => {
+  fake.readRideSoFar.mockResolvedValue(
+    soFar([
+      {
+        seconds: 600,
+        watts: 120,
+        target: { watts: 92, toWatts: 154, seconds: 600, label: "warm-up" },
+      },
+      { seconds: 750, watts: 141, target: { watts: 140, label: "Z2" } },
+      { seconds: 192, watts: 172, target: { watts: 170, label: "Z3" } },
+    ]),
+  );
+  renderRide({ state: riding({ stepIndex: 2 }) });
+  await flush();
+
+  const list = screen.getByRole("region", { name: "This ride so far" });
+  expect(
+    within(list)
+      .getAllByRole("listitem")
+      .map((item) => item.textContent),
+  ).toEqual(["Z2Endurance12:30avg 141 W", "Warm-up10:0092→154 W"]);
+  expect(fake.readRideSoFar).toHaveBeenCalledTimes(1);
+
+  // A ±5 W step inside the zone is the same segment: nothing is read.
+  engineSays(riding({ stepIndex: 3, targetW: 175 }));
+  await flush();
+  expect(fake.readRideSoFar).toHaveBeenCalledTimes(1);
+
+  // Another zone: the Z3 segment has ended, and is listed first.
+  fake.readRideSoFar.mockResolvedValue(
+    soFar([
+      {
+        seconds: 600,
+        watts: 120,
+        target: { watts: 92, toWatts: 154, seconds: 600, label: "warm-up" },
+      },
+      { seconds: 750, watts: 141, target: { watts: 140, label: "Z2" } },
+      { seconds: 192, watts: 172, target: { watts: 170, label: "Z3" } },
+    ]),
+  );
+  engineSays(riding({ stepIndex: 4, stepLabel: "Z4", targetW: 175, stepRemainingMs: 3_000 }));
+  await flush();
+  expect(fake.readRideSoFar).toHaveBeenCalledTimes(2);
+  expect(
+    within(screen.getByRole("region", { name: "This ride so far" }))
+      .getAllByRole("listitem")
+      .map((item) => item.textContent),
+  ).toEqual(["Z3Tempo3:12avg 172 W", "Z2Endurance12:30avg 141 W", "Warm-up10:0092→154 W"]);
+});
+
+test("“This ride so far” is not shown before a segment has ended, nor for another ride's recording", async () => {
+  fake.readRideSoFar.mockResolvedValueOnce({
+    ride: recordedRide([{ seconds: 60, watts: 170, target: { watts: 170, label: "Z3" } }], {
+      id: "20261209-060000",
+      ftp: 205,
+    }),
+  });
+  renderRide({ state: riding() });
+  await flush();
+  expect(screen.queryByRole("region", { name: "This ride so far" })).toBeNull();
 });
