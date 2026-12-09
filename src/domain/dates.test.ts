@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { formatDay, formatMinutes } from "./dates";
+import { formatDay, formatMinutes, formatRideDay } from "./dates";
 
 /** Noon of a day in the time zone the tests run in, so the day is the same in every zone. */
 const noon = (year: number, month: number, day: number) =>
@@ -57,4 +57,15 @@ test("a duration in a list is in whole minutes, and never 0", () => {
   expect(formatMinutes(5490)).toBe("92 min");
   expect(formatMinutes(30)).toBe("1 min");
   expect(formatMinutes(10800)).toBe("180 min");
+});
+
+test("the day of a ride has its weekday, and its year when it is not this one", () => {
+  expect(formatRideDay(Date.parse(noon(2026, 12, 4)), now)).toBe("Fri 4 Dec");
+  expect(formatRideDay(Date.parse(noon(2026, 11, 30)), now)).toBe("Mon 30 Nov");
+  expect(formatRideDay(Date.parse(noon(2025, 12, 4)), now)).toBe("Thu 4 Dec 2025");
+});
+
+test("the day of a ride is the day in the phone's time zone, late in the evening too", () => {
+  const late = new Date(2026, 11, 7, 23, 59).getTime();
+  expect(formatRideDay(late, now)).toBe("Mon 7 Dec");
 });

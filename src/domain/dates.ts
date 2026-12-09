@@ -15,6 +15,17 @@ export function formatDay(instant: string, now: Date = new Date()): string {
   return date.getFullYear() === now.getFullYear() ? day : `${day} ${date.getFullYear()}`;
 }
 
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/**
+ * The day a ride was ridden, as the Completed list shows it: "Thu 4 Dec", or "Thu 4 Dec 2025"
+ * when it is not in the current year. In the phone's time zone, as `formatDay`.
+ */
+export function formatRideDay(wallMs: number, now: Date = new Date()): string {
+  const date = new Date(wallMs);
+  return `${WEEKDAYS[date.getDay()] ?? ""} ${formatDay(date.toISOString(), now)}`;
+}
+
 /** "58 min": a duration in a list, in whole minutes and never "0 min". */
 export function formatMinutes(seconds: number): string {
   return `${Math.max(1, Math.round(seconds / 60))} min`;

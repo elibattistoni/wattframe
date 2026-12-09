@@ -25,10 +25,10 @@ test("a new rider sees the welcome in place of the Planned list, with one step",
   expect(screen.queryByText("No planned workouts yet")).toBeNull();
 });
 
-test("the Completed tab of a new rider is the usual empty one", () => {
+test("the Completed tab of a new rider is the usual empty one", async () => {
   openApp(null);
 
-  fireEvent.click(screen.getByRole("tab", { name: "Completed 0" }));
+  fireEvent.click(await screen.findByRole("tab", { name: "Completed 0" }));
 
   expect(screen.getByRole("heading", { name: "No completed rides yet" })).toBeTruthy();
   // The welcome is in the Planned panel, which is hidden now.

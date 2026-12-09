@@ -1,0 +1,90 @@
+import type { RideSummary } from "../domain/rideSummary";
+import { ZONES, type ZoneId } from "../domain/zones";
+import type { FileStore } from "./fileStore";
+
+/**
+ * What the Completed list shows of each ride, kept so it is not worked out again from the
+ * whole recording every time the list opens (an hour of riding is 3,600 rows).
+ *
+ * It is only a copy: the rides are the engine's recordings, and everything here can be
+ * worked out from them again. A summary that is missing or cannot be used is worked out
+ * again; a ride that no longer exists is dropped at the next write.
+ */
+const FILE = "ride-summaries.json";
+
+/**
+ * Raise it when what a summary holds, or how it is worked out, changes (the category rule,
+ * the thumbnail): every summary is then worked out again.
+ */
+export const SUMMARY_VERSION = 1;
+
+const ZONE_IDS = new Set<number>(ZONES.map((zone) => zone.id));
+const isZone = (value: unknown): value is ZoneId =>
+  typeof value === "number" && ZONE_IDS.has(value);
+const isCount = (value: unknown): value is number =>
+  typeof value === "number" && Number.isInteger(value) && value >= 0;
+
+function isSummary(value: unknown): value is RideSummary {
+  if (typeof value !== "object" || value === null) return false;
+  const s = value as Record<string, unknown>;
+  return (
+    typeof s.id === "string" &&
+    typeof s.name === "string" &&
+    isCount(s.startedWallMs) &&
+    isZone(s.category) &&
+    isCount(s.seconds) &&
+    typeof s.damaged === "boolean" &&
+    Array.isArray(s.shape) &&
+    s.shape.every(
+      (part: unknown) =>
+        typeof part === "object" &&
+        part !== null &&
+        isZone((part as Record<string, unknown>).zone) &&
+        isCount((part as Record<string, unknown>).seconds),
+    )
+  );
+}
+
+function parse(text: string): RideSummary[] | null {
+  try {
+    const data: unknown = JSON.parse(text);
+    if (typeof data !== "object" || data === null) return null;
+    const { version, rides } = data as Record<string, unknown>;
+    if (version !== SUMMARY_VERSION || !Array.isArray(rides)) return null;
+    // One summary that cannot be used is worked out again; the others are kept.
+    return rides
+      .filter(isSummary)
+      .map(({ id, name, startedWallMs, category, seconds, shape, damaged }) => ({
+        id,
+        name,
+        startedWallMs,
+        category,
+        seconds,
+        shape: shape.map(({ zone, seconds: partSeconds }) => ({ zone, seconds: partSeconds })),
+        damaged,
+      }));
+  } catch {
+    return null;
+  }
+}
+
+const isFile = (text: string) => parse(text) !== null;
+
+/**
+ * The summaries kept, by ride id. None if there is no file, or it is of another version.
+ * Rejects if the storage cannot be read.
+ */
+export async function loadRideSummaries(store: FileStore): Promise<Map<string, RideSummary>> {
+  const text = await store.read(FILE, isFile);
+  const summaries = (text === null ? null : parse(text)) ?? [];
+  return new Map(summaries.map((summary) => [summary.id, summary]));
+}
+
+/** Keeps [summaries], and only them. Rejects if they could not be written. */
+export async function saveRideSummaries(
+  store: FileStore,
+  summaries: readonly RideSummary[],
+): Promise<void> {
+  const text = JSON.stringify({ version: SUMMARY_VERSION, rides: summaries });
+  await store.write(FILE, text, isFile);
+}

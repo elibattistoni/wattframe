@@ -1,11 +1,12 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { useCompletedRides, type CompletedRides } from "../../app/CompletedRidesContext";
 import { useProfile } from "../../app/ProfileContext";
 import { useWorkouts } from "../../app/WorkoutsContext";
 import type { Destination, WorkoutsTab } from "../../app/navigation";
 import { categoryOfWorkout } from "../../domain/category";
-import { formatDay, formatMinutes } from "../../domain/dates";
+import { formatDay, formatMinutes, formatRideDay } from "../../domain/dates";
 import { totalSeconds, zoneOfBlock } from "../../domain/workout";
-import { PrimaryButton } from "../../ui/Button";
+import { PrimaryButton, SecondaryButton } from "../../ui/Button";
 import { EmptyState } from "../../ui/EmptyState";
 import { EmptyBlocksArt, EmptyRideArt } from "../../ui/icons";
 import { Message } from "../../ui/Message";
@@ -30,7 +31,7 @@ interface WorkoutsViewProps {
 
 /**
  * The Workouts view: the Planned list, with the workouts saved from the Builder, and the
- * Completed list, which stays empty until rides are recorded.
+ * Completed list, with the rides the engine recorded.
  */
 export function WorkoutsView({ tab, savedWorkout, onShowTab, onGo }: WorkoutsViewProps) {
   const id = useId();
@@ -38,6 +39,9 @@ export function WorkoutsView({ tab, savedWorkout, onShowTab, onGo }: WorkoutsVie
   const { workouts, refresh } = useWorkouts();
   // A save that failed may have reached the phone all the same: the list is read again.
   useEffect(() => void refresh(), [refresh]);
+  // Rides are recorded and removed elsewhere (the Ride views): read every time the view opens.
+  const { completed, reload } = useCompletedRides();
+  useEffect(() => reload(), [reload]);
   // Newest first. The list is kept in the order of saving, so of two workouts saved in
   // the same instant the later one comes first as well.
   const planned = [...workouts].reverse().sort((a, b) => b.created.localeCompare(a.created));
@@ -49,7 +53,11 @@ export function WorkoutsView({ tab, savedWorkout, onShowTab, onGo }: WorkoutsVie
   const tabRefs = useRef(new Map<WorkoutsTab, HTMLButtonElement>());
   const plannedPanelRef = useRef<HTMLDivElement>(null);
   const wasSettingFtp = useRef(false);
-  const counts: Record<WorkoutsTab, number> = { planned: workouts.length, completed: 0 };
+  const counts: Record<WorkoutsTab, number | null> = {
+    planned: workouts.length,
+    // Not known until the rides are read.
+    completed: completed.status === "ready" ? completed.rides.length : null,
+  };
 
   // Saving the first FTP replaces the welcome, and with it the button that opened the sheet:
   // the browser has nothing to return the focus to. The list that took its place gets it.
@@ -92,7 +100,13 @@ export function WorkoutsView({ tab, savedWorkout, onShowTab, onGo }: WorkoutsVie
             className={styles.tab}
             onClick={() => onShowTab(item)}
           >
-            {label} <span className={styles.count}>{counts[item]}</span>
+            {label}
+            {counts[item] === null ? null : (
+              <>
+                {" "}
+                <span className={styles.count}>{counts[item]}</span>
+              </>
+            )}
           </button>
         ))}
       </div>
@@ -147,12 +161,7 @@ export function WorkoutsView({ tab, savedWorkout, onShowTab, onGo }: WorkoutsVie
               }
             />
           ) : (
-            <EmptyState
-              art={<EmptyRideArt />}
-              title="No completed rides yet"
-              text="Every ride you finish is saved here, planned or free."
-              action={<PrimaryButton onClick={() => onGo("ride")}>Go to Ride</PrimaryButton>}
-            />
+            <CompletedPanel completed={completed} onRetry={reload} onGo={onGo} />
           )}
         </div>
       ))}
@@ -161,5 +170,53 @@ export function WorkoutsView({ tab, savedWorkout, onShowTab, onGo }: WorkoutsVie
         <EditFtpSheet current={null} onSave={saveFtp} onClose={() => setSettingFtp(false)} />
       ) : null}
     </>
+  );
+}
+
+interface CompletedPanelProps {
+  completed: CompletedRides;
+  onRetry: () => void;
+  onGo: (destination: Destination) => void;
+}
+
+/** The Completed tab: the recorded rides, newest first, or why there are none to show. */
+function CompletedPanel({ completed, onRetry, onGo }: CompletedPanelProps) {
+  // While the rides are read the tab stays empty: a phone lists them in a moment, and the
+  // Empty state would be wrong if there are some.
+  if (completed.status === "loading") return null;
+  if (completed.status === "failed") {
+    return (
+      <EmptyState
+        art={<EmptyRideArt />}
+        title="Rides could not be read"
+        text="Your rides are still on the phone. Try again in a moment."
+        action={<SecondaryButton onClick={onRetry}>Try again</SecondaryButton>}
+      />
+    );
+  }
+  if (completed.rides.length === 0) {
+    return (
+      <EmptyState
+        art={<EmptyRideArt />}
+        title="No completed rides yet"
+        text="Every ride you finish is saved here, planned or free."
+        action={<PrimaryButton onClick={() => onGo("ride")}>Go to Ride</PrimaryButton>}
+      />
+    );
+  }
+  return (
+    <ul aria-label="Completed workouts" className={styles.list}>
+      {completed.rides.map((ride) => (
+        <li key={ride.id}>
+          <WorkoutRow
+            name={ride.name}
+            category={ride.category}
+            duration={formatMinutes(ride.seconds)}
+            shape={ride.shape}
+            dates={[formatRideDay(ride.startedWallMs)]}
+          />
+        </li>
+      ))}
+    </ul>
   );
 }

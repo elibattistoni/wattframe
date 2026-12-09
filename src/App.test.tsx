@@ -58,10 +58,11 @@ test("the bottom bar switches the view", () => {
   expect(screen.getByRole("heading", { level: 1, name: "New workout" })).toBeTruthy();
 });
 
-test("the Completed tab shows its empty state, and Go to Ride opens Ride", () => {
+test("the Completed tab shows its empty state, and Go to Ride opens Ride", async () => {
   renderApp();
 
-  fireEvent.click(screen.getByRole("tab", { name: "Completed 0" }));
+  // The count is known once the engine listed the rides: none here.
+  fireEvent.click(await screen.findByRole("tab", { name: "Completed 0" }));
   expect(screen.getByRole("heading", { name: "No completed rides yet" })).toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { name: "Go to Ride" }));
@@ -79,7 +80,7 @@ test("arrow keys move between the two tabs", () => {
   renderApp();
 
   fireEvent.keyDown(screen.getByRole("tab", { name: "Planned 0" }), { key: "ArrowRight" });
-  const completed = screen.getByRole("tab", { name: "Completed 0" });
+  const completed = screen.getByRole("tab", { name: /^Completed/ });
   expect(completed.getAttribute("aria-selected")).toBe("true");
   expect(document.activeElement).toBe(completed);
 });
@@ -95,12 +96,12 @@ test.each(["Builder", "Ride", "Profile"])("system back from %s goes to Workouts"
 
 test("system back keeps the Workouts tab that was open", () => {
   renderApp();
-  fireEvent.click(screen.getByRole("tab", { name: "Completed 0" }));
+  fireEvent.click(screen.getByRole("tab", { name: /^Completed/ }));
   goTo("Profile");
 
   pressBack();
 
-  expect(screen.getByRole("tab", { name: "Completed 0" }).getAttribute("aria-selected")).toBe(
+  expect(screen.getByRole("tab", { name: /^Completed/ }).getAttribute("aria-selected")).toBe(
     "true",
   );
 });
@@ -121,17 +122,17 @@ test("each tab controls its own panel, and only the selected panel is shown", ()
   renderApp();
 
   const planned = screen.getByRole("tab", { name: "Planned 0" });
-  const completed = screen.getByRole("tab", { name: "Completed 0" });
+  const completed = screen.getByRole("tab", { name: /^Completed/ });
   const plannedPanel = screen.getByRole("tabpanel", { name: "Planned 0" });
   expect(planned.getAttribute("aria-controls")).toBe(plannedPanel.id);
   expect(
     within(plannedPanel).getByRole("heading", { name: "No planned workouts yet" }),
   ).toBeTruthy();
-  expect(screen.queryByRole("tabpanel", { name: "Completed 0" })).toBeNull();
+  expect(screen.queryByRole("tabpanel", { name: /^Completed/ })).toBeNull();
 
   fireEvent.click(completed);
 
-  const completedPanel = screen.getByRole("tabpanel", { name: "Completed 0" });
+  const completedPanel = screen.getByRole("tabpanel", { name: /^Completed/ });
   expect(completed.getAttribute("aria-controls")).toBe(completedPanel.id);
   expect(completedPanel.id).not.toBe(plannedPanel.id);
   expect(completedPanel.tabIndex).toBe(0);
@@ -142,7 +143,7 @@ test("the focus is left alone at the start and when only the tab changes", () =>
   renderApp();
   expect(document.activeElement).toBe(document.body);
 
-  const completed = screen.getByRole("tab", { name: "Completed 0" });
+  const completed = screen.getByRole("tab", { name: /^Completed/ });
   completed.focus();
   fireEvent.click(completed);
 
