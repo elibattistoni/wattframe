@@ -256,3 +256,27 @@ test("seconds skipped while a read is on its way are read once more after it", a
   await act(() => Promise.resolve());
   expect(fake.readRideSoFar).toHaveBeenCalledTimes(2);
 });
+
+test("the graph's time axis is the engine's, even with a step missing from the recording", async () => {
+  const partial = recording();
+  fake.readRideSoFar.mockResolvedValue({ ride: { ...partial, steps: partial.steps.slice(0, -1) } });
+  await renderRide(riding());
+  expect(screen.getByRole("img", { name: /Workout progress/ }).getAttribute("aria-label")).toMatch(
+    /^Workout progress: 30:19 of 1:06:00 done\./,
+  );
+});
+
+test("after a first read that failed, skipped seconds read again without waiting for a step", async () => {
+  fake.readRideSoFar.mockRejectedValueOnce(new Error("busy"));
+  await renderRide(riding());
+  expect(fake.readRideSoFar).toHaveBeenCalledTimes(1);
+
+  act(() => fake.onState?.(riding({ workoutMs: 1_830_000 })));
+  await act(() => Promise.resolve());
+  expect(fake.readRideSoFar).toHaveBeenCalledTimes(2);
+  expect(within(blocks()).getAllByRole("listitem")).toHaveLength(8);
+  // The read that answered cancels the retry planned at the next step.
+  act(() => fake.onState?.(riding({ workoutMs: 1_831_000, stepIndex: 4 })));
+  await act(() => Promise.resolve());
+  expect(fake.readRideSoFar).toHaveBeenCalledTimes(2);
+});

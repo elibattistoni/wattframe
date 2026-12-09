@@ -58,6 +58,8 @@ export function usePlannedRide(state: EngineState, fallbackFtp: number | null): 
         trace.load(read.rows);
         setTraceRevision(trace.revision);
         setRide(read);
+        // A read that answered makes any retry planned for a failed one needless.
+        setFailedAt(null);
       },
       () => {
         if (!present) return;
@@ -88,7 +90,9 @@ export function usePlannedRide(state: EngineState, fallbackFtp: number | null): 
   }
   // Seconds skipped, even while a read was on its way (the trace keeps that until the next
   // read is asked for): read once more, after the read that is on its way.
-  if (trace.wantsRead && !pending && ride !== null) readAgain();
+  // Also before a read has answered (a first read that failed): each read asked for clears
+  // the flag, so one that keeps failing is asked for again only after a new skip.
+  if (trace.wantsRead && !pending) readAgain();
 
   const current = ride !== null && ride.id === rideId ? ride : null;
   const ftp = current ? (current.ftp ?? fallbackFtp) : null;
