@@ -8,6 +8,7 @@ import type { RideReadyMode } from "../../storage/rideFile";
 import { Message } from "../../ui/Message";
 import { ZoneFill } from "../../ui/ZoneBadge";
 import { EditFtpSheet } from "../profile/EditFtpSheet";
+import { PlannedPanel, type PlannedPanelProps } from "./PlannedPanel";
 import { freeRideInfo, freeTarget, WARM_UP, warmUpWatts, type FreeStart } from "./freeStart";
 import { PlayIcon, WarmUpShape } from "./rideIcons";
 import styles from "./RideReadyView.module.css";
@@ -44,6 +45,8 @@ interface RideReadyViewProps {
   saved?: "whole" | "partly" | null;
   /** The rider tapped Start: what the view said about the last ride is old news. */
   onStart?: () => void;
+  /** The "Planned workout" tab: the workout chosen and the ways to choose another. */
+  plan: PlannedPanelProps;
 }
 
 /**
@@ -52,7 +55,7 @@ interface RideReadyViewProps {
  * starts (the warm-up, or steady in a zone) and starts it. Without an FTP, Start asks for
  * one first: every watt target comes from it.
  */
-export function RideReadyView({ saved = null, onStart }: RideReadyViewProps) {
+export function RideReadyView({ saved = null, onStart, plan }: RideReadyViewProps) {
   const id = useId();
   const { settings, chooseMode } = useRideSettings();
   const mode = settings.mode;
@@ -109,28 +112,18 @@ export function RideReadyView({ saved = null, onStart }: RideReadyViewProps) {
           tabIndex={0}
           className={styles.panel}
         >
-          {item === "free" ? <FreeRidePanel saved={saved} onStart={onStart} /> : <PlannedPanel />}
+          {item === "free" ? (
+            <FreeRidePanel saved={saved} onStart={onStart} />
+          ) : (
+            <PlannedPanel {...plan} />
+          )}
         </div>
       ))}
     </>
   );
 }
 
-/** Until planned workouts can be ridden (R0.2 slice 11). The text is not on the design. */
-function PlannedPanel() {
-  return (
-    <div className={styles.intro}>
-      <h2 className={styles.title} tabIndex={-1}>
-        Planned workout
-      </h2>
-      <p className={styles.text}>
-        Riding a planned workout comes in a later version. For now, choose Free ride.
-      </p>
-    </div>
-  );
-}
-
-function FreeRidePanel({ saved, onStart }: RideReadyViewProps) {
+function FreeRidePanel({ saved, onStart }: Pick<RideReadyViewProps, "saved" | "onStart">) {
   const name = useId();
   const { profile, saveFtp } = useProfile();
   const { state, refresh, startRide, starting } = useEngine();

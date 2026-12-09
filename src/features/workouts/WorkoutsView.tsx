@@ -46,6 +46,11 @@ interface WorkoutsViewProps {
   /** The category chip and the order of each list. */
   listViews: Record<WorkoutsTab, ListView>;
   onListView: (tab: WorkoutsTab, view: ListView) => void;
+  /**
+   * Pick mode: the Planned list alone, to choose the Ride ready view's workout. No tabs; a
+   * tap on a workout chooses it (`onOpenWorkout`) instead of opening its view.
+   */
+  picking?: boolean;
 }
 
 /**
@@ -61,6 +66,7 @@ export function WorkoutsView({
   onOpenRide,
   listViews,
   onListView,
+  picking = false,
 }: WorkoutsViewProps) {
   const id = useId();
   const { profile, saveFtp } = useProfile();
@@ -113,6 +119,86 @@ export function WorkoutsView({
     event.preventDefault();
   }
 
+  // The Planned list, under its tab or, in Pick mode, on its own.
+  const plannedBody = firstLaunch ? (
+    <FirstLaunch onSetFtp={() => setSettingFtp(true)} />
+  ) : ftp !== null && planned.length > 0 ? (
+    <>
+      <ListControls
+        view={listViews.planned}
+        onCategory={showCategory("planned")}
+        onSort={() => setSorting("planned")}
+      />
+      <FilteredList
+        label="Planned workouts"
+        items={planned.map((workout) => ({
+          ...workout,
+          category: categoryOfWorkout(workout.blocks, ftp),
+        }))}
+        view={listViews.planned}
+        row={(workout) => (
+          <li key={workout.id}>
+            <WorkoutRow
+              name={workout.name}
+              category={workout.category}
+              duration={formatMinutes(totalSeconds(workout.blocks))}
+              // A ramp is drawn as the zones it passes through, as steps.
+              shape={workout.blocks.flatMap((block) => zoneStretches(block, ftp))}
+              dates={[`Created ${formatDay(workout.created)}`]}
+              isNew={workout.id === savedWorkout}
+              onOpen={() => onOpenWorkout(workout.id)}
+              focusId={`workout-${workout.id}`}
+            />
+          </li>
+        )}
+      />
+      <Message
+        text={saved ? "Saved" : null}
+        detail={saved ? `${saved.name} is in Planned` : undefined}
+      />
+    </>
+  ) : (
+    <EmptyState
+      art={<EmptyBlocksArt />}
+      title="No planned workouts yet"
+      text="Build a workout from power zones, or import a .zwo file."
+      action={<PrimaryButton onClick={() => onGo("builder")}>Open the Builder</PrimaryButton>}
+    />
+  );
+
+  const sheets = (
+    <>
+      {sorting ? (
+        <SortSheet
+          current={listViews[sorting].sort}
+          note={SORT_NOTES[sorting]}
+          onChoose={showSorted(sorting)}
+          onClose={() => setSorting(null)}
+        />
+      ) : null}
+      {settingFtp ? (
+        <EditFtpSheet current={null} onSave={saveFtp} onClose={() => setSettingFtp(false)} />
+      ) : null}
+    </>
+  );
+
+  if (picking) {
+    return (
+      <>
+        <div className={styles.pickHead}>
+          <h1 className={styles.pickTitle} tabIndex={-1}>
+            Choose a workout
+          </h1>
+          <p className={styles.pickText}>Tap a planned workout to ride it.</p>
+        </div>
+        <div ref={plannedPanelRef} className={styles.panel}>
+          {plannedBody}
+        </div>
+        {sheets}
+      </>
+    );
+  }
+
   return (
     <>
       <ViewTitle>Workouts</ViewTitle>
@@ -160,52 +246,8 @@ export function WorkoutsView({
           tabIndex={0}
           className={styles.panel}
         >
-          {item === "planned" && firstLaunch ? (
-            <FirstLaunch onSetFtp={() => setSettingFtp(true)} />
-          ) : item === "planned" && ftp !== null && planned.length > 0 ? (
-            <>
-              <ListControls
-                view={listViews.planned}
-                onCategory={showCategory("planned")}
-                onSort={() => setSorting("planned")}
-              />
-              <FilteredList
-                label="Planned workouts"
-                items={planned.map((workout) => ({
-                  ...workout,
-                  category: categoryOfWorkout(workout.blocks, ftp),
-                }))}
-                view={listViews.planned}
-                row={(workout) => (
-                  <li key={workout.id}>
-                    <WorkoutRow
-                      name={workout.name}
-                      category={workout.category}
-                      duration={formatMinutes(totalSeconds(workout.blocks))}
-                      // A ramp is drawn as the zones it passes through, as steps.
-                      shape={workout.blocks.flatMap((block) => zoneStretches(block, ftp))}
-                      dates={[`Created ${formatDay(workout.created)}`]}
-                      isNew={workout.id === savedWorkout}
-                      onOpen={() => onOpenWorkout(workout.id)}
-                      focusId={`workout-${workout.id}`}
-                    />
-                  </li>
-                )}
-              />
-              <Message
-                text={saved ? "Saved" : null}
-                detail={saved ? `${saved.name} is in Planned` : undefined}
-              />
-            </>
-          ) : item === "planned" ? (
-            <EmptyState
-              art={<EmptyBlocksArt />}
-              title="No planned workouts yet"
-              text="Build a workout from power zones, or import a .zwo file."
-              action={
-                <PrimaryButton onClick={() => onGo("builder")}>Open the Builder</PrimaryButton>
-              }
-            />
+          {item === "planned" ? (
+            plannedBody
           ) : (
             <CompletedPanel
               completed={completed}
@@ -220,17 +262,7 @@ export function WorkoutsView({
         </div>
       ))}
 
-      {sorting ? (
-        <SortSheet
-          current={listViews[sorting].sort}
-          note={SORT_NOTES[sorting]}
-          onChoose={showSorted(sorting)}
-          onClose={() => setSorting(null)}
-        />
-      ) : null}
-      {settingFtp ? (
-        <EditFtpSheet current={null} onSave={saveFtp} onClose={() => setSettingFtp(false)} />
-      ) : null}
+      {sheets}
     </>
   );
 }
