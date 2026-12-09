@@ -286,16 +286,23 @@ Rules, each with a test:
   it by mistake.
 - **An interrupted ride is finished from what its files hold, and nothing else is written**
   (`SessionStore.finishInterrupted`, R0.2 slice 10). A ride with a header and no `end.csv`
-  that can be read whole, and that is not being recorded, is interrupted
-  (`interruptedIds`). "Save what was recorded" writes only its `end.csv`, whole, with the
-  reason `interrupted`: it ended at its last row or event (or its start), with the session
-  and workout time of that moment; its rows are the whole rows `rows.csv` holds, and every
-  second up to the last row without one is missed. `rows.csv`, `events.csv` and `steps.csv`
-  are never touched: a line cut off stays dropped, as the reader reports it. A second Save is
-  `true` and writes nothing; a discarded ride is not saved. `discardInterrupted` removes only
-  a ride without an end; a completed ride is deleted with `deleteRecorded`, which still
-  refuses an interrupted one. An `end.csv` that cannot be read whole (cut off by a power cut
-  while it was written) also makes a ride interrupted, and Save replaces it.
+  at all, and that is not being recorded, is interrupted (`interruptedIds`). "Save what was
+  recorded" writes only its `end.csv`, whole, with the reason `interrupted`: it ended at its
+  last row or event (or its start), with the session and workout time of that moment (the
+  session never shorter than the workout: a row's slot is a whole second, its workout time
+  is not); its rows are the whole rows `rows.csv` holds, and every whole second up to that
+  moment without one is missed, as at a normal end (also seconds after the last row: the
+  engine writes `tick_gap` before the row that follows it). `rows.csv`, `events.csv` and
+  `steps.csv` are never touched: a line cut off stays dropped, as the reader reports it. A
+  second Save is `true` and writes nothing; a discarded ride is not saved. `discardInterrupted`
+  removes only a ride without an end; a completed ride is deleted with `deleteRecorded`, which
+  still refuses an interrupted one.
+- **An `end.csv` that is there but cannot be read is never replaced or removed** as
+  interrupted: one cut off, from a newer version, with a reason this version does not know,
+  not a plain file, or that cannot be opened. The ride may have ended, so it is neither
+  offered, saved nor discarded, and it is not listed among the completed rides either; its
+  files stay as they are. An end file is always written whole (a temporary file, then
+  renamed), so a stop while it was written leaves the whole file or none.
 
 Decisions:
 
@@ -390,7 +397,8 @@ says there is no ride.
   stand-in's disk; the app never reads it. Each stored ride is checked alone, so a damaged one
   hides only itself. A ride is kept only once it ends, so a reload during a ride loses it
   rather than leaving it interrupted: the tests put an interrupted ride (`end: null`,
-  `interruptedRide()`) there instead. Capacitor loads the stand-in only in a browser
+  `interruptedRide()`) there instead. An interrupted record whose times are not numbers is
+  never offered or saved, and stays as it is. Capacitor loads the stand-in only in a browser
   (`registerPlugin`'s `web`), so it is a separate chunk that the phone never runs. The
   stand-in is made once (`standIn` in `engine.ts`): Capacitor calls the `web` factory again
   for every call that arrives before the first one has loaded it, so the first listener and
@@ -1149,7 +1157,9 @@ while one exists.
   is no ride, so a ride still running (a web view made again) is never offered; the sheet is
   not shown while a ride exists. Closing the sheet (system back, a tap outside, a swipe)
   decides nothing: the rides stay, and the sheet comes back at the next launch. A ride that
-  cannot be read, or is gone or saved meanwhile, is passed over. Continuing the ride is not
+  cannot be read, or is gone or saved meanwhile, is passed over, also when a Discard is
+  refused because of that (the ride is read again; one still interrupted says "Try again").
+  Continuing the ride is not
   offered.
 - **On hold after an interruption** (board 20) is the hold of the app leaving the front (see
   "Paused and on hold are different"): the notice "Ride paused at 30:18 · WattFrame was
