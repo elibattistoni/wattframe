@@ -62,8 +62,10 @@ test("5 s before the change the sound plays once and the edge pulses in the next
   await expect(edge(page)).toHaveCSS("animation-duration", "0.6s");
   expect(await soundsPlayed(page)).toHaveLength(1);
 
-  // The longer pulse at the change, then the next block, and no second sound.
+  // The longer pulse at the change: a full second. Then the next block, and no second sound.
   await page.clock.runFor("00:05");
+  await expect(edge(page)).toHaveAttribute("data-count", "0");
+  await expect(edge(page)).toHaveCSS("animation-duration", "1s");
   await expect(page.getByText("Block 2 of 2")).toBeVisible();
   expect(await soundsPlayed(page)).toHaveLength(1);
   await page.clock.runFor("00:02");
@@ -81,6 +83,17 @@ test("with Remove animations on, the edge stays lit for the last 5 s instead of 
   await page.clock.runFor("09:57");
   await expect(edge(page)).toHaveCSS("opacity", "1");
   await expect(edge(page)).toHaveCSS("animation-name", "none");
+  const before = await edge(page).getAttribute("data-count");
+
+  // Across a beat: the next second's edge, still lit.
+  await page.clock.runFor(1000);
+  await expect(edge(page)).not.toHaveAttribute("data-count", before ?? "");
+  await expect(edge(page)).toHaveCSS("opacity", "1");
+
+  // At the change it goes dark.
+  await page.clock.runFor("00:03");
+  await expect(edge(page)).toBeHidden();
+  await expect(page.getByText("Block 2 of 2")).toBeVisible();
 });
 
 test("Block change alerts off on Profile: no sound and no pulse, and still off after a reload", async ({
