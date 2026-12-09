@@ -3,7 +3,7 @@ import { App } from "../App";
 import { loadDraft, type Draft } from "../storage/draftFile";
 import type { FileStore } from "../storage/fileStore";
 import { loadProfile, type Profile } from "../storage/profileFile";
-import { loadRideSettings, type RideSettings } from "../storage/rideFile";
+import { defaultRideSettings, loadRideSettings, type RideSettings } from "../storage/rideFile";
 import { loadWorkouts, type Workout } from "../storage/workoutFiles";
 import { PrimaryButton } from "../ui/Button";
 import styles from "./Startup.module.css";
@@ -47,7 +47,9 @@ export function Startup({ store }: { store: FileStore }) {
       loadProfile(store),
       loadDraft(store),
       loadWorkouts(store),
-      loadRideSettings(store),
+      // A preference, not the rider's data: if it cannot be read, the Ride ready view opens on
+      // Free ride and the app opens as usual. The file is left as it is.
+      loadRideSettings(store).catch(() => defaultRideSettings),
     ]).then(
       ([profile, draft, workouts, rideSettings]) =>
         current && setState({ status: "ready", profile, draft, workouts, rideSettings }),
