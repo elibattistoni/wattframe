@@ -14,33 +14,54 @@ export const TARGET_STEP_W = 5;
  * way add up: the next change starts from the target asked for, not from the one the
  * engine last showed, so two quick taps on + give +10 W. Only the last target asked for is
  * sent once the change on its way has answered.
+ *
+ * Every accepted change is a new step of the ride. Once the engine shows that step, or a
+ * newer one (another change, from elsewhere), the stepper follows the engine again. Nothing
+ * asked for outlives the ride it was asked on: a ride that stops running, or a view that
+ * goes, drops it, and each change is sent only while the same ride is still running.
  */
 export function useTargetStep(state: EngineState, ftp: number) {
   const { refresh } = useEngine();
+  // The view is made again for each ride (its key is the ride's id): this one never changes.
+  const rideId = state.rideId;
   /** The target asked for that the engine does not show yet; null when there is none. */
   const [asked, setAsked] = useState<number | null>(null);
   const askedRef = useRef<number | null>(null);
   const sentRef = useRef<number | null>(null);
+  /** The step the last accepted change made. */
+  const acceptedStep = useRef<number | null>(null);
   const sending = useRef(false);
   const [problem, setProblem] = useState<string | null>(null);
-  // The engine's target as last drawn, for the end of a send (the closure has an old one).
-  const shownTarget = useRef(state.targetW);
+  // The state as last drawn, for a send already on its way (its closure has an old one).
+  const latest = useRef(state);
   useEffect(() => {
-    shownTarget.current = state.targetW;
+    latest.current = state;
   });
+  const present = useRef(true);
+  useEffect(() => {
+    present.current = true;
+    return () => {
+      present.current = false;
+    };
+  }, []);
 
-  function ask(watts: number | null) {
-    askedRef.current = watts;
-    sentRef.current = watts === null ? null : sentRef.current;
-    setAsked(watts);
+  function drop() {
+    askedRef.current = null;
+    sentRef.current = null;
+    acceptedStep.current = null;
+    setAsked(null);
   }
 
-  // The engine shows the target asked for: the stepper follows the engine again.
+  /** The engine shows the change asked for, or something newer, or the ride stopped. */
+  function settled(now: EngineState): boolean {
+    if (now.state !== "running") return true;
+    return acceptedStep.current !== null && now.stepIndex >= acceptedStep.current;
+  }
+
   useEffect(() => {
-    if (!sending.current && askedRef.current !== null && state.targetW === askedRef.current) {
-      ask(null);
-    }
-  }, [state.targetW]);
+    if (!sending.current && askedRef.current !== null && settled(state)) drop();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.stepIndex, state.state]);
 
   const canStep = state.state === "running" && state.targetW !== null;
   const shown = asked ?? state.targetW;
@@ -52,25 +73,37 @@ export function useTargetStep(state: EngineState, ftp: number) {
     setProblem(null);
     try {
       while (askedRef.current !== null && askedRef.current !== sentRef.current) {
+        const now = latest.current;
+        if (!present.current || now.rideId !== rideId || now.state !== "running") {
+          drop();
+          break;
+        }
         const watts = askedRef.current;
         sentRef.current = watts;
-        const { done } = await engine.changeTarget({
+        const answer = await engine.changeTarget({
           watts,
           label: `Z${zoneOfWatts(watts, ftp).id}`,
         });
         // Refused: the ride is no longer running (paused, on hold or ended). The state that
         // follows shows it; what was asked for is dropped.
-        if (!done) {
-          ask(null);
+        if (!answer.done || answer.state.rideId !== rideId) {
+          drop();
           break;
         }
+        acceptedStep.current = answer.state.stepIndex;
       }
     } catch {
-      ask(null);
+      drop();
       setProblem("The target could not be changed. Try again.");
     } finally {
       sending.current = false;
-      if (askedRef.current !== null && askedRef.current === shownTarget.current) ask(null);
+      if (
+        askedRef.current !== null &&
+        askedRef.current === sentRef.current &&
+        settled(latest.current)
+      ) {
+        drop();
+      }
       refresh();
     }
   }
@@ -81,7 +114,8 @@ export function useTargetStep(state: EngineState, ftp: number) {
     if (from === null) return;
     const watts = Math.min(top, Math.max(0, from + delta));
     if (watts === from) return;
-    ask(watts);
+    askedRef.current = watts;
+    setAsked(watts);
     void send();
   }
 

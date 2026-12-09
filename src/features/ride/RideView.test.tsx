@@ -656,7 +656,7 @@ test("+ and − change the target by 5 W, with the zone of the new watts", async
   renderRide({ state: riding() });
   expect(stepperValue()).toBe("170 WTarget · 83% FTP");
 
-  fake.changeTarget.mockResolvedValueOnce(done(riding({ targetW: 175 })));
+  fake.changeTarget.mockResolvedValueOnce(done(riding({ targetW: 175, stepIndex: 1 })));
   fireEvent.click(plus());
   expect(stepperValue()).toBe("175 WTarget · 85% FTP");
   await flush();
@@ -664,7 +664,7 @@ test("+ and − change the target by 5 W, with the zone of the new watts", async
   expect(fake.reads).toBe(1);
   engineSays(riding({ targetW: 175, stepIndex: 1, stepElapsedMs: 0 }));
 
-  fake.changeTarget.mockResolvedValueOnce(done(riding({ targetW: 170 })));
+  fake.changeTarget.mockResolvedValueOnce(done(riding({ targetW: 170, stepIndex: 2 })));
   fireEvent.click(minus());
   await flush();
   expect(fake.changeTarget).toHaveBeenLastCalledWith({ watts: 170, label: "Z3" });
@@ -674,7 +674,7 @@ test("a step across a zone limit changes the zone without asking", async () => {
   renderRide({ state: riding({ targetW: 185 }) });
   expect(screen.getByText("Z3 Tempo")).toBeTruthy();
 
-  fake.changeTarget.mockResolvedValueOnce(done(riding({ targetW: 190 })));
+  fake.changeTarget.mockResolvedValueOnce(done(riding({ targetW: 190, stepIndex: 1 })));
   fireEvent.click(plus());
   await flush();
   expect(fake.changeTarget).toHaveBeenCalledWith({ watts: 190, label: "Z4" });
@@ -687,7 +687,7 @@ test("quick taps add up: the next change starts from the target asked for", asyn
   renderRide({ state: riding() });
   let first: (answer: CommandAnswer) => void = () => {};
   fake.changeTarget.mockReturnValueOnce(new Promise<CommandAnswer>((settle) => (first = settle)));
-  fake.changeTarget.mockResolvedValueOnce(done(riding({ targetW: 185 })));
+  fake.changeTarget.mockResolvedValueOnce(done(riding({ targetW: 185, stepIndex: 2 })));
 
   fireEvent.click(plus());
   fireEvent.click(plus());
@@ -696,7 +696,7 @@ test("quick taps add up: the next change starts from the target asked for", asyn
   // One change at a time: the taps after the first wait, and only the last one is sent.
   expect(fake.changeTarget).toHaveBeenCalledTimes(1);
 
-  await act(async () => first(done(riding({ targetW: 175 }))));
+  await act(async () => first(done(riding({ targetW: 175, stepIndex: 1 }))));
   await flush();
   expect(fake.changeTarget.mock.calls).toEqual([
     [{ watts: 175, label: "Z3" }],
@@ -737,6 +737,48 @@ test("the stepper stays between 0 W and 150 % of the FTP, and waits while the ri
   engineSays(riding({ state: "paused" }));
   expect(plus().disabled).toBe(true);
   expect(minus().disabled).toBe(true);
+});
+
+test("a change asked for while another is on its way is not sent once the ride is paused", async () => {
+  renderRide({ state: riding() });
+  let first: (answer: CommandAnswer) => void = () => {};
+  fake.changeTarget.mockReturnValueOnce(new Promise<CommandAnswer>((settle) => (first = settle)));
+  fireEvent.click(plus());
+  fireEvent.click(plus());
+
+  engineSays(riding({ state: "paused" }));
+  await act(async () => first(done(riding({ targetW: 175, stepIndex: 1 }))));
+  await flush();
+  expect(fake.changeTarget).toHaveBeenCalledTimes(1);
+});
+
+test("a change asked for on one ride is never sent to the ride that replaces it", async () => {
+  renderRide({ state: riding() });
+  let first: (answer: CommandAnswer) => void = () => {};
+  fake.changeTarget.mockReturnValueOnce(new Promise<CommandAnswer>((settle) => (first = settle)));
+  fireEvent.click(plus());
+  fireEvent.click(plus());
+
+  engineSays(riding({ rideId: "20261209-073000", targetW: 220 }));
+  await act(async () => first(done(riding({ targetW: 175, stepIndex: 1 }))));
+  await flush();
+  expect(fake.changeTarget).toHaveBeenCalledTimes(1);
+  expect(stepperValue()).toBe("220 WTarget · 107% FTP");
+});
+
+test("a newer target than the one asked for is shown, and the next step starts from it", async () => {
+  renderRide({ state: riding() });
+  fake.changeTarget.mockResolvedValueOnce(done(riding({ targetW: 175, stepIndex: 1 })));
+  fireEvent.click(plus());
+  await flush();
+
+  // Another change (a zone tile, later) came after it: the engine's target wins.
+  engineSays(riding({ targetW: 200, stepIndex: 2, stepElapsedMs: 0 }));
+  expect(stepperValue()).toBe("200 WTarget · 98% FTP");
+  fake.changeTarget.mockResolvedValueOnce(done(riding({ targetW: 205, stepIndex: 3 })));
+  fireEvent.click(plus());
+  await flush();
+  expect(fake.changeTarget).toHaveBeenLastCalledWith({ watts: 205, label: "Z4" });
 });
 
 // A ride on hold: not paused by the rider.

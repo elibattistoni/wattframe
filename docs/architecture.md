@@ -811,12 +811,18 @@ while one exists.
   - **±5 W** (`useTargetStep.ts`): `changeTarget({ watts, label: "Z<n>" })`, from 0 W to
     the Builder's highest target (150 % of the FTP). The zone follows the watts without
     asking. The stepper shows the target asked for at once; taps while a change is on its
-    way add up, and only the last target asked for is sent next. A refused change (the
-    ride is no longer running) drops what was asked for. The stepper waits while the ride
-    is paused; on hold it is not shown.
+    way add up, and only the last target asked for is sent next. Each accepted change is a
+    new step: once the engine shows that step or a newer one (a change from elsewhere),
+    the stepper shows the engine's target again; it never waits for its own watts to come
+    back. A refused change, a ride that stops running and a view that goes (another ride)
+    drop what was asked for, and nothing is sent after that: a change asked for on one ride
+    never reaches the next. The stepper waits while the ride is paused; on hold it is not
+    shown.
   - **Commands** (`useRideCommand.ts`): one at a time; after each answer the state is read
     again. A refusal is told to the rider only while the same ride is still there: an
-    answer that arrives after the ride ended says nothing.
+    answer that arrives after the ride ended says nothing. It stays only while the ride is
+    as the refusal found it (its state, why it is on hold, the trainer's link): a refusal
+    that arrives after the trainer came back, or outlives a change, goes.
 - **Pause, and the end of a ride** (`RideSheets.tsx`). There is no End button: Pause opens
   "Pause or end?" (Pause, End and save, Keep riding; back, a tap outside and a swipe are
   Keep riding). The view shows the **Paused sheet whenever the state is `paused`**, also
