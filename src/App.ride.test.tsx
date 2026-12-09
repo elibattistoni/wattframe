@@ -11,7 +11,11 @@ const fake = vi.hoisted(() => ({
 }));
 
 vi.mock("./platform/engine", () => ({
-  engine: {},
+  // The Completed list reads the recorded rides: there are none.
+  engine: {
+    listRides: () => Promise.resolve({ rides: [] }),
+    addListener: () => Promise.resolve({ remove: () => Promise.resolve() }),
+  },
   engineFollower: (onState: (state: EngineState) => void) => {
     fake.onState = onState;
     return { stop: () => (fake.onState = null), read: () => undefined };
