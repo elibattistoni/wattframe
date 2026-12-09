@@ -768,7 +768,11 @@ lives above the views so it is still there after a change of tab.
   Profile FTP. When the Builder holds blocks no planned workout holds, "Replace your
   blocks?" asks first, as for Edit and Duplicate. A file that cannot be imported opens
   "This file can't be imported" with the file's name, the reason in one sentence and "OK";
-  the Builder stays as it was (`ImportFailedSheet.tsx`, not on the design).
+  the Builder stays as it was (`ImportFailedSheet.tsx`, not on the design). A file read
+  that ends while a sheet is open or a change is being written waits until the Builder is
+  free, and is then decided on the blocks it holds. A read is dropped when another file was
+  chosen meanwhile or the Builder was left; leaving is counted in a layout-effect cleanup,
+  because React removes the view before it runs passive cleanups after a system Back.
 - **What an import reads.** `SteadyState` is a zone block, `Warmup` a warm-up, `Cooldown` a
   cool-down, `IntervalsT` an intervals block; `Ramp` is a warm-up when the power rises, a
   cool-down when it falls and a zone block when it stays the same. Every ramp goes from

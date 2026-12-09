@@ -23,7 +23,7 @@ import {
   type RampType,
 } from "../../domain/workout";
 import { suggestName } from "../../domain/workoutName";
-import { parseZwo, zwoSizeProblem, type ImportedWorkout } from "../../domain/zwo";
+import { parseZwo, zwoSizeProblem, type ImportedWorkout, type ZwoResult } from "../../domain/zwo";
 import { formatRange, zoneRanges, type ZoneId } from "../../domain/zones";
 import { emptyDraft } from "../../storage/draftFile";
 import { PrimaryButton, SmallButton } from "../../ui/Button";
@@ -121,15 +121,18 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
   const fileInput = useRef<HTMLInputElement>(null);
   /** Counts the files chosen: a read that ends after a newer one, or after the Builder was left, is dropped. */
   const lastRead = useRef(0);
+  // Counted when the Builder leaves the screen, not later: React removes it first and runs
+  // passive cleanups afterwards, and a read ending in between must not reach the draft.
+  useLayoutEffect(() => () => void (lastRead.current += 1), []);
   /**
-   * The Builder as it is now, for a file read that ends later: the blocks may have changed
-   * while it ran, and the question "Replace your blocks?" is about the ones left.
+   * A file that was read and waits for the Builder to be free: no sheet open, nothing being
+   * written. It is then decided on the blocks the Builder holds at that moment.
    */
-  const current = useRef({ draft, workouts, confirmed, saving, open });
-  useLayoutEffect(() => {
-    current.current = { draft, workouts, confirmed, saving, open };
-  });
-  useEffect(() => () => void (lastRead.current += 1), []);
+  const [readFile, setReadFile] = useState<{
+    read: number;
+    file: string;
+    result: ZwoResult;
+  } | null>(null);
 
   const profileFtp = profile.ftp;
   // The FTP the watts come from: the workout's own, or the Profile's. Without a Profile FTP
@@ -221,35 +224,41 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
   async function importFile(file: File) {
     const read = ++lastRead.current;
     const result = await readWorkoutFile(file);
-    const now = current.current;
-    // While the file was read the rider may have moved on: another file, another view, a
-    // sheet or a change being written. The import is then dropped, never applied to blocks
-    // it did not ask about.
-    if (read !== lastRead.current || now.open !== null || now.saving) return;
+    // Another file was chosen meanwhile, or the Builder was left: this one is dropped.
+    if (read === lastRead.current) setReadFile({ read, file: file.name, result });
+  }
+
+  // While the file was read the rider may have opened a sheet or changed a block, so the
+  // file waits until the Builder is free, and the question is about the blocks left then.
+  useEffect(() => {
+    if (readFile === null || open !== null || saving) return;
+    // The read ended outside React, earlier; this is the moment it meets a free Builder.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setReadFile(null);
+    if (readFile.read !== lastRead.current) return;
+    const { file, result } = readFile;
     if (!result.ok) {
-      setOpen({ sheet: "importFailed", file: file.name, reason: result.reason });
+      setOpen({ sheet: "importFailed", file, reason: result.reason });
       return;
     }
     // As for Edit and Duplicate: ask unless the blocks are lost to nothing, because the
     // Builder is empty or a planned workout holds the same ones. After a failed write a
     // listed copy proves nothing until the list is read again.
     const unsaved =
-      now.draft.blocks.length > 0 &&
-      !(now.confirmed && now.workouts.some((each) => samePlan(each, now.draft)));
+      draft.blocks.length > 0 && !(confirmed && workouts.some((each) => samePlan(each, draft)));
     if (unsaved) {
-      setOpen({ sheet: "replace", file: file.name, imported: result.workout });
+      setOpen({ sheet: "replace", file, imported: result.workout });
       return;
     }
-    try {
-      await putImported(result.workout);
-    } catch {
+    const { blocks: imported, name } = result.workout;
+    replaceDraft({ blocks: imported, name }).catch(() =>
       setOpen({
         sheet: "importFailed",
-        file: file.name,
+        file,
         reason: "The phone could not keep it in the Builder. Try again.",
-      });
-    }
-  }
+      }),
+    );
+  }, [readFile, open, saving, draft, confirmed, workouts, replaceDraft]);
 
   async function emptyAgain() {
     if (await emptyAfterSave()) focusNext.current = "slot";

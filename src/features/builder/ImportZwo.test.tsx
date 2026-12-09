@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { App } from "../../App";
+import { dispatchBack } from "../../platform/systemBack";
 import type { Block } from "../../domain/workout";
 import { saveDraft, type Draft } from "../../storage/draftFile";
 import { memoryFileStore } from "../../storage/fileStore";
@@ -221,4 +222,53 @@ test("a read that ends after another file was chosen is dropped", async () => {
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(blockNames()).toHaveLength(1);
   expect(draftOf(store).name).toBe("no-name");
+});
+
+/** Chooses a file whose read ends only when the test says so. */
+function chooseSlowly(name: string): (text: string) => void {
+  let finish: (text: string) => void = () => undefined;
+  const file = new File([""], name);
+  file.text = () => new Promise((resolve) => (finish = resolve));
+  fireEvent.change(screen.getByTestId("import-file"), { target: { files: [file] } });
+  return (text) => finish(text);
+}
+
+test("a read that ends while a sheet is open waits for it to close", async () => {
+  const store = await openBuilder();
+  const finish = chooseSlowly("no-name.zwo");
+  fireEvent.click(screen.getByRole("button", { name: "Add first block" }));
+  finish(zwo("imported/no-name.zwo"));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  // Nothing happens under the open sheet.
+  expect(screen.getByRole("dialog", { name: "Add block" })).toBeTruthy();
+  expect(draftOf(store).blocks).toHaveLength(0);
+
+  fireEvent.click(inSheet("Close"));
+  await waitFor(() => expect(draftOf(store).name).toBe("no-name"));
+  expect(blockNames()).toHaveLength(1);
+});
+
+test("a read that ends after leaving the Builder changes nothing", async () => {
+  const store = await openBuilder();
+  const finish = chooseSlowly("no-name.zwo");
+  // The read ends the moment the Builder leaves the page, before React's later cleanups.
+  const input = screen.getByTestId("import-file");
+  const watch = new MutationObserver(() => {
+    if (!input.isConnected) finish(zwo("imported/no-name.zwo"));
+  });
+  watch.observe(document.body, { childList: true, subtree: true });
+  // System Back on the phone arrives from outside the page, like this: React then runs its
+  // later cleanups after the Builder has left the page, not at once as for a tap.
+  setTimeout(() => dispatchBack());
+  await waitFor(() => expect(input.isConnected).toBe(false));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  watch.disconnect();
+  expect(input.isConnected).toBe(false);
+  expect(draftOf(store)).toMatchObject({ blocks: [] });
+  expect(draftOf(store).name).toBeUndefined();
+
+  const nav = screen.getByRole("navigation", { name: "Main" });
+  fireEvent.click(within(nav).getByRole("button", { name: "Builder" }));
+  expect(await screen.findByRole("button", { name: "Add first block" })).toBeTruthy();
+  expect(screen.queryByRole("dialog")).toBeNull();
 });
