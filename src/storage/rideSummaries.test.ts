@@ -35,6 +35,8 @@ test("a summary that cannot be used is left out, and the others are kept", async
         { ...summary("20261205-080000"), category: 9 },
         { ...summary("20261206-080000"), shape: [{ zone: 2, seconds: -1 }] },
         { ...summary("20261207-080000"), extra: "dropped" },
+        // Later than any date JavaScript can show.
+        { ...summary("20261208-080000"), startedWallMs: 8.64e15 + 1 },
         "not a summary",
       ],
     }),

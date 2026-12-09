@@ -23,6 +23,9 @@ const isZone = (value: unknown): value is ZoneId =>
   typeof value === "number" && ZONE_IDS.has(value);
 const isCount = (value: unknown): value is number =>
   typeof value === "number" && Number.isInteger(value) && value >= 0;
+/** The latest time a JavaScript date can hold: a later one cannot be shown as a day. */
+const MAX_DATE_MS = 8.64e15;
+const isTime = (value: unknown): value is number => isCount(value) && value <= MAX_DATE_MS;
 
 function isSummary(value: unknown): value is RideSummary {
   if (typeof value !== "object" || value === null) return false;
@@ -30,7 +33,7 @@ function isSummary(value: unknown): value is RideSummary {
   return (
     typeof s.id === "string" &&
     typeof s.name === "string" &&
-    isCount(s.startedWallMs) &&
+    isTime(s.startedWallMs) &&
     isZone(s.category) &&
     isCount(s.seconds) &&
     typeof s.damaged === "boolean" &&

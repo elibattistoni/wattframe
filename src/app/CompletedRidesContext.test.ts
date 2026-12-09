@@ -100,3 +100,21 @@ test("the list fails when the engine cannot list the rides", async () => {
   source.listRides.mockRejectedValue(new Error("ENGINE_ERROR"));
   await expect(loadCompleted(memoryFileStore(), source, 250)).rejects.toThrow("ENGINE_ERROR");
 });
+
+test("a kept summary of another ride under the same id is worked out again", async () => {
+  const store = memoryFileStore();
+  const old = ride(0, "Deleted");
+  await loadCompleted(store, sourceOf([old]), 250);
+
+  // Another ride got the same id: it started in the same second, a few ms later.
+  const replacement = recordedRide([{ seconds: 300, watts: 250 }], {
+    id: old.id,
+    startedWallMs: old.startedWallMs + 400,
+    name: "New",
+  });
+  const source = sourceOf([replacement]);
+  const rides = await loadCompleted(store, source, 250);
+  expect(rides.map((item) => [item.name, item.category])).toEqual([["New", 4]]);
+  expect(source.readRide).toHaveBeenCalledTimes(1);
+  expect((await loadRideSummaries(store)).get(old.id)?.name).toBe("New");
+});

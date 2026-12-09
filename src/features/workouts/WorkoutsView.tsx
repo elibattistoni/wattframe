@@ -39,9 +39,10 @@ export function WorkoutsView({ tab, savedWorkout, onShowTab, onGo }: WorkoutsVie
   const { workouts, refresh } = useWorkouts();
   // A save that failed may have reached the phone all the same: the list is read again.
   useEffect(() => void refresh(), [refresh]);
-  // Rides are recorded and removed elsewhere (the Ride views): read every time the view opens.
-  const { completed, reload } = useCompletedRides();
-  useEffect(() => reload(), [reload]);
+  // Rides are recorded and removed elsewhere (the Ride views): read every time the view
+  // opens, and again whenever a ride ends while it is open.
+  const { completed, reload, follow } = useCompletedRides();
+  useEffect(() => follow(), [follow]);
   // Newest first. The list is kept in the order of saving, so of two workouts saved in
   // the same instant the later one comes first as well.
   const planned = [...workouts].reverse().sort((a, b) => b.created.localeCompare(a.created));
