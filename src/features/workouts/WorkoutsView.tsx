@@ -1,5 +1,9 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { useCompletedRides, type CompletedRides } from "../../app/CompletedRidesContext";
+import {
+  useCompletedRides,
+  useDoneByWorkout,
+  type CompletedRides,
+} from "../../app/CompletedRidesContext";
 import { useProfile } from "../../app/ProfileContext";
 import { useWorkouts } from "../../app/WorkoutsContext";
 import type { Destination, WorkoutsTab } from "../../app/navigation";
@@ -7,6 +11,7 @@ import { categoryOfWorkout, type Category } from "../../domain/category";
 import { formatDay, formatMinutes, formatRideDay } from "../../domain/dates";
 import { workoutFtp } from "../../domain/ftp";
 import { viewOf, type ListView, type SortOrder } from "../../domain/listOrder";
+import { byLatestActivity, doneDay } from "../../domain/plannedDone";
 import { totalSeconds, zoneStretches } from "../../domain/workout";
 import { ZONES } from "../../domain/zones";
 import { PrimaryButton, SecondaryButton } from "../../ui/Button";
@@ -28,9 +33,8 @@ const TABS: { tab: WorkoutsTab; label: string }[] = [
 
 /** Under the Sort sheet's choices: what a list's dates are. */
 const SORT_NOTES: Record<WorkoutsTab, string> = {
-  // The design dates them by their latest activity (last done, else created). A recorded
-  // ride does not say which planned workout it was, so for now it is the day of creation.
-  planned: "Planned workouts are dated by the day they were created.",
+  planned:
+    "Planned workouts are dated by their latest activity: last done, or created if never done.",
   completed: "Completed workouts are dated by the day they were ridden.",
 };
 
@@ -78,9 +82,15 @@ export function WorkoutsView({
   // opens, and again whenever a ride ends while it is open.
   const { completed, reload, follow } = useCompletedRides();
   useEffect(() => follow(), [follow]);
-  // Newest first. The list is kept in the order of saving, so of two workouts saved in
-  // the same instant the later one comes first as well.
-  const planned = [...workouts].reverse().sort((a, b) => b.created.localeCompare(a.created));
+  // Followed just above: the hook does not follow them a second time.
+  const done = useDoneByWorkout({ follow: false });
+  // Newest first, by latest activity (last done, else created). Until the rides are read,
+  // by creation.
+  const planned = byLatestActivity(workouts, done ?? new Map());
+  const doneOf = (workoutId: string) => {
+    const ridden = done?.get(workoutId);
+    return ridden === undefined ? undefined : doneDay(ridden);
+  };
   const saved = planned.find((workout) => workout.id === savedWorkout);
   const { ftp } = profile;
   const [settingFtp, setSettingFtp] = useState(false);
@@ -147,6 +157,7 @@ export function WorkoutsView({
               // A ramp is drawn as the zones it passes through, as steps.
               shape={workout.blocks.flatMap((block) => zoneStretches(block, workout.atFtp))}
               dates={[`Created ${formatDay(workout.created)}`]}
+              done={doneOf(workout.id)}
               isNew={workout.id === savedWorkout}
               onOpen={() => onOpenWorkout(workout.id)}
               focusId={`workout-${workout.id}`}

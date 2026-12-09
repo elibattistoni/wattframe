@@ -1,7 +1,7 @@
 import { expect, test, vi } from "vitest";
 import type { RecordedRide } from "../platform/engine";
 import { memoryFileStore } from "../storage/fileStore";
-import { loadRideSummaries } from "../storage/rideSummaries";
+import { loadRideSummaries, saveRideSummaries } from "../storage/rideSummaries";
 import { entryOf, recordedRide } from "../test/recordedRide";
 import { loadCompleted, type RideSource } from "./CompletedRidesContext";
 
@@ -141,4 +141,42 @@ test("a ride whose recording cannot be summed up hides only itself", async () =>
   const rides = await loadCompleted(store, sourceOf([intact, farFuture, badPower, broken]), 250);
   expect(rides.map((item) => item.name)).toEqual(["Intact"]);
   expect([...(await loadRideSummaries(store)).keys()]).toEqual([intact.id]);
+});
+
+test("a planned ride's summary keeps its workout's id, also once kept and read back", async () => {
+  const store = memoryFileStore();
+  const workoutId = "0b5c1a5e-1f6e-4c1e-9a43-6d2f0e3b7a11";
+  const info = (id?: string) => JSON.stringify({ version: 1, name: "Sweet Spot", workoutId: id });
+  const rides = [
+    ride(0, "", { mode: "plan", info: info(workoutId) }),
+    // Recorded before rides kept the id.
+    ride(1, "", { mode: "plan", info: info() }),
+    // A free ride's info never names a planned workout, whatever it holds.
+    ride(2, "", { mode: "free", info: info(workoutId) }),
+  ];
+  const source = sourceOf(rides);
+
+  const first = await loadCompleted(store, source, 250);
+  expect(first.map((item) => item.workoutId)).toEqual([null, null, workoutId]);
+  const again = await loadCompleted(store, source, 250);
+  expect(again).toEqual(first);
+  expect(source.readRide).toHaveBeenCalledTimes(3);
+});
+
+test("a kept summary that gives a free ride a workout is worked out again", async () => {
+  const store = memoryFileStore();
+  const free = ride(0, "Spin", { mode: "free" });
+  const source = sourceOf([free]);
+  const first = await loadCompleted(store, source, 250);
+  expect(first.map((item) => item.workoutId)).toEqual([null]);
+  // A damaged or edited file: the free ride's summary names a planned workout.
+  const workoutId = "0b5c1a5e-1f6e-4c1e-9a43-6d2f0e3b7a11";
+  await saveRideSummaries(
+    store,
+    first.map((item) => ({ ...item, workoutId })),
+  );
+
+  const [again] = await loadCompleted(store, source, 250);
+  expect(again?.workoutId).toBeNull();
+  expect(source.readRide).toHaveBeenCalledTimes(2);
 });

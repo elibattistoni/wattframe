@@ -82,7 +82,7 @@ test("a ride's summary: category from its own FTP, time ridden, damage", () => {
     ],
     { ftp: 250, name: "Tempo" },
   );
-  const summary = summarizeRide(ride, 400);
+  const summary = summarizeRide(ride, 400, null);
   expect(summary).toMatchObject({
     id: ride.id,
     name: "Tempo",
@@ -92,11 +92,12 @@ test("a ride's summary: category from its own FTP, time ridden, damage", () => {
     // The pause does not count.
     seconds: 2100,
     damaged: false,
+    workoutId: null,
   });
   // At the rider's FTP now (400 W) the same ride would be Endurance: it keeps its own. Only
   // a ride recorded without an FTP uses the rider's.
-  expect(summarizeRide({ ...ride, ftp: null }, 400).category).toBe(2);
+  expect(summarizeRide({ ...ride, ftp: null }, 400, null).category).toBe(2);
 
-  expect(summarizeRide({ ...ride, droppedLines: 1 }, 250).damaged).toBe(true);
-  expect(summarizeRide({ ...ride, unreadableFiles: ["rows.csv"] }, 250).damaged).toBe(true);
+  expect(summarizeRide({ ...ride, droppedLines: 1 }, 250, null).damaged).toBe(true);
+  expect(summarizeRide({ ...ride, unreadableFiles: ["rows.csv"] }, 250, null).damaged).toBe(true);
 });

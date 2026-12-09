@@ -138,3 +138,16 @@ button.row:focus-visible {
   color: var(--color-text-secondary);
   font-variant-numeric: tabular-nums;
 }
+
+/* A planned workout that was ridden: "✓ Done 4 Dec" in green, "Created …" smaller below. */
+.done {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-positive);
+}
+
+.under {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}

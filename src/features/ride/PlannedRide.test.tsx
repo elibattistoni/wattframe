@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { CompletedRidesProvider } from "../../app/CompletedRidesContext";
 import { EngineProvider } from "../../app/EngineContext";
 import { ProfileProvider } from "../../app/ProfileContext";
 import { RideSettingsProvider } from "../../app/RideSettingsContext";
@@ -7,6 +8,7 @@ import { WorkoutsProvider } from "../../app/WorkoutsContext";
 import { expand, type Block } from "../../domain/workout";
 import type { EngineState, RecordedRide } from "../../platform/engine";
 import { memoryFileStore } from "../../storage/fileStore";
+import { noRides } from "../../test/noRides";
 import { defaultRideSettings, type RideSettings } from "../../storage/rideFile";
 import { planRideInfo } from "./planStart";
 import { RideView } from "./RideView";
@@ -119,16 +121,18 @@ async function renderRide(state: EngineState, settings: Partial<RideSettings> = 
           store={store}
           initial={{ ...defaultRideSettings, mode: "plan", ...settings }}
         >
-          <EngineProvider>
-            <RideView
-              plan={{
-                workoutId: null,
-                onPick: () => undefined,
-                onChoose: () => undefined,
-                onBuild: () => undefined,
-              }}
-            />
-          </EngineProvider>
+          <CompletedRidesProvider store={store} source={noRides}>
+            <EngineProvider>
+              <RideView
+                plan={{
+                  workoutId: null,
+                  onPick: () => undefined,
+                  onChoose: () => undefined,
+                  onBuild: () => undefined,
+                }}
+              />
+            </EngineProvider>
+          </CompletedRidesProvider>
         </RideSettingsProvider>
       </WorkoutsProvider>
     </ProfileProvider>,
