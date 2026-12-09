@@ -1017,8 +1017,15 @@ are read. The count comes from the kept summaries, so no ride is read whole for 
   a planned ride keeps the id, and so does an edit of the workout: both count for it.
 - **What does not:** free rides, and planned rides recorded before R0.2 slice 14, which
   kept no id (decision of 9 Dec 2026 on the slice 14 task).
-- **Following:** the Ride ready view and the Planned workout view read the rides as they
-  open and whenever a ride ends (`follow`); the Workouts view already does.
+- **Following:** the Planned workout view reads the rides as it opens and whenever a ride
+  ends (`follow`); the Workouts view already does. The Ride ready view does only while its
+  Planned workout tab is shown with the recent workouts (both tabs stay mounted).
+- **Order:** by the last ride when there is one, even one the phone's clock put before the
+  workout's creation (the row shows that day); else by the creation. When the rides arrive
+  and a recent row that had the focus leaves the three, the focus goes to "Choose a
+  workout".
+- **A kept summary** that gives a free ride a workout id (a damaged file) is worked out
+  again from the recording.
 
 ## Completed workouts list
 
