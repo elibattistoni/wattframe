@@ -545,6 +545,25 @@ test("a completed ride is deleted, and one that is not there is gone already", a
   expect(await standIn.deleteRide({ id: first.id })).toEqual({ done: true });
 });
 
+test("only a ride the Completed list shows is deleted, as on the phone", async () => {
+  const interrupted = interruptedRide([{ seconds: 3, watts: 150 }]);
+  const damaged = { id: "20261206-080000", rows: {} };
+  const ride = recordedRide([{ seconds: 3, watts: 150 }], {
+    startedWallMs: Date.UTC(2026, 11, 7, 8),
+  });
+  const discarded = { ...ride, end: { ...ride.end, reason: "discarded" } };
+  const stored = JSON.stringify([interrupted, damaged, discarded]);
+  localStorage.setItem(STORE_KEY, stored);
+
+  // An interrupted ride is saved or discarded, a damaged record and a discarded ride are left
+  // alone: each is refused, and nothing is written.
+  for (const id of [interrupted.id, damaged.id, discarded.id]) {
+    expect(await standIn.deleteRide({ id })).toEqual({ done: false });
+  }
+  expect(localStorage.getItem(STORE_KEY)).toBe(stored);
+  expect(await standIn.discardInterrupted({ id: interrupted.id })).toEqual({ done: true });
+});
+
 test("rename and delete take only the requests the phone takes", async () => {
   const ride = recordedRide([{ seconds: 3, watts: 150 }]);
   localStorage.setItem(STORE_KEY, JSON.stringify([ride]));
