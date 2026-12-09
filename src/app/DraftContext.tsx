@@ -1,6 +1,6 @@
 import { createContext, use, useCallback, useRef, useState } from "react";
 import { sameBlocks, type Block } from "../domain/workout";
-import { saveDraft, type Draft } from "../storage/draftFile";
+import { emptyDraft, saveDraft, type Draft } from "../storage/draftFile";
 import type { FileStore } from "../storage/fileStore";
 import { newWorkoutId } from "../storage/workoutFiles";
 
@@ -24,9 +24,14 @@ interface DraftContextValue {
   /**
    * Writes the new blocks to the phone, then shows them. Rejects if they could not be
    * written. A change that deletes a block says so, and the block can then be put back;
-   * any other change ends that offer.
+   * any other change ends that offer. A draft that edits a planned workout still does.
    */
   saveBlocks: (blocks: Block[], change?: { deleted?: Deleted }) => Promise<void>;
+  /**
+   * Puts another workout in the Builder: a planned workout to edit, a copy of one, or
+   * nothing. Like `saveBlocks`, it shows once it is written, and rejects if it is not.
+   */
+  replaceDraft: (draft: Draft) => Promise<void>;
   /**
    * True while a save is running or waiting. What is shown is then about to change, so
    * nothing that builds on it may start.
@@ -98,13 +103,15 @@ export function DraftProvider({ store, initial, children }: DraftProviderProps) 
   /** The draft as the last write left it, for the write after it. */
   const written = useRef(initial);
 
-  function saveBlocks(blocks: Block[], change: { deleted?: Deleted } = {}): Promise<void> {
+  /** Writes the draft `make` builds from the one before it, after the writes asked for before. */
+  function write(make: (before: Draft) => Draft, change: { deleted?: Deleted } = {}) {
     setPending((count) => count + 1);
-    const write = lastSave.current.then(async () => {
+    const run = lastSave.current.then(async () => {
       try {
-        const next = { blocks };
+        const before = written.current;
+        const next = make(before);
         await saveDraft(store, next);
-        const changed = !sameBlocks(written.current.blocks, blocks);
+        const changed = !sameBlocks(before.blocks, next.blocks) || before.editing !== next.editing;
         written.current = next;
         setDraft(next);
         setUndo(change.deleted ? { deleted: change.deleted, state: "ready" } : null);
@@ -119,9 +126,14 @@ export function DraftProvider({ store, initial, children }: DraftProviderProps) 
       }
     });
     // A save that failed does not hold up the next one.
-    lastSave.current = write.catch(() => undefined);
-    return write;
+    lastSave.current = run.catch(() => undefined);
+    return run;
   }
+
+  const saveBlocks = (blocks: Block[], change: { deleted?: Deleted } = {}) =>
+    write((before) => ({ ...before, blocks }), change);
+
+  const replaceDraft = (next: Draft) => write(() => next);
 
   async function putBack(): Promise<boolean> {
     if (undo === null || pending > 0) return false;
@@ -142,7 +154,8 @@ export function DraftProvider({ store, initial, children }: DraftProviderProps) 
     // The blocks are saved: a block deleted before that is no longer offered back.
     setUndo(null);
     try {
-      await saveBlocks([]);
+      // Empty, and no longer an edit: the edit is saved too.
+      await write(() => emptyDraft);
       return true;
     } catch {
       setNotEmptied(true);
@@ -164,6 +177,7 @@ export function DraftProvider({ store, initial, children }: DraftProviderProps) 
       value={{
         draft,
         saveBlocks,
+        replaceDraft,
         saving: pending > 0,
         undo,
         putBack,

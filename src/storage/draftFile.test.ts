@@ -84,3 +84,23 @@ test("if the storage cannot be read, loading fails and does not pretend the Buil
 
   await expect(loadDraft(store)).rejects.toThrow("the disk failed");
 });
+
+test("a draft that edits a planned workout keeps which one, and one without it is a new workout", async () => {
+  const store = memoryFileStore();
+  const editing = "11111111-1111-4111-8111-111111111111";
+  await saveDraft(store, { blocks, editing });
+
+  expect(await loadDraft(store)).toEqual({ blocks, editing });
+  expect(JSON.parse(store.files.get("draft.json") ?? "")).toEqual({ version: 1, blocks, editing });
+
+  await saveDraft(store, { blocks });
+  expect(await loadDraft(store)).toEqual({ blocks });
+  expect(JSON.parse(store.files.get("draft.json") ?? "")).toEqual({ version: 1, blocks });
+});
+
+test("an editing id that is not an id is dropped; the blocks stay, as a new workout", async () => {
+  const text = JSON.stringify({ version: 1, blocks, editing: "../profile" });
+  const store = memoryFileStore({ "draft.json": text });
+
+  expect(await loadDraft(store)).toEqual({ blocks });
+});
