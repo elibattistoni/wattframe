@@ -1,13 +1,16 @@
 import { useEffect, useRef } from "react";
 import { useProfile } from "../../app/ProfileContext";
+import { useRideSettings } from "../../app/RideSettingsContext";
 import { formatDuration, zoneOfWatts } from "../../domain/workout";
 import type { ZoneId } from "../../domain/zones";
 import type { EngineState } from "../../platform/engine";
 import { CheckIcon } from "../../ui/icons";
 import { ZoneFill } from "../../ui/ZoneBadge";
+import { BlockChangeEdge } from "./BlockChangeEdge";
 import { planPlace, secondsLeft, stepProgress, workoutLeftMs, type PlanRow } from "./planProgress";
 import { RideProgressGraph } from "./RideProgressGraph";
 import { rideTime } from "./RideSheets";
+import { useBlockCountdown } from "./useBlockCountdown";
 import { usePlannedRide } from "./usePlannedRide";
 import styles from "./PlannedRide.module.css";
 
@@ -30,6 +33,9 @@ function Measured({ value, unit }: { value: number | null; unit: string }) {
   );
 }
 
+/** No steps before the first read answers: one list for all, so the countdown keeps its timers. */
+const NO_ROWS: PlanRow[] = [];
+
 /** A zone's colour, from the design tokens. */
 const colour = (zone: ZoneId) => `var(--zone-${zone})`;
 
@@ -45,7 +51,9 @@ function zoneLabel(row: PlanRow): string {
  * buttons: the workout's name and where the ride is in it; the block list, one row for each
  * step, done steps dimmed with a check and the current one marked "NOW" with its progress;
  * the power with the target and its zone; "Block ends in"; heart rate, cadence, the time
- * ridden and the workout left; the workout graph.
+ * ridden and the workout left; the workout graph. Before each block change, the countdown
+ * pulses the edge of the screen and plays the alert sound (board 19 of "Android v1"), unless
+ * "Block change alerts" is off.
  */
 export function PlannedRide({ state, notice, target }: PlannedRideProps) {
   const { ftp: profileFtp } = useProfile().profile;
@@ -53,7 +61,8 @@ export function PlannedRide({ state, notice, target }: PlannedRideProps) {
   const hold = state.state === "hold";
   const ftp = ride?.ftp ?? profileFtp;
   const zone = ftp !== null && state.targetW !== null ? zoneOfWatts(state.targetW, ftp) : null;
-  const rows = ride?.rows ?? [];
+  const rows = ride?.rows ?? NO_ROWS;
+  const beat = useBlockCountdown(state, rows, useRideSettings().settings.blockAlerts);
   const current = rows.find((row) => row.index === state.stepIndex) ?? null;
   const place = planPlace(rows, state.stepIndex);
   const left = secondsLeft(state.stepRemainingMs);
@@ -71,6 +80,7 @@ export function PlannedRide({ state, notice, target }: PlannedRideProps) {
 
   return (
     <>
+      <BlockChangeEdge beat={beat} />
       <div className={styles.head}>
         <h2 className={styles.title} tabIndex={-1}>
           {ride?.name ?? "Planned workout"}
