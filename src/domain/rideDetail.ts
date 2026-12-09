@@ -134,6 +134,40 @@ function rampName(label: string): string {
   return "Ramp";
 }
 
+/** The target of one row: part of a ramp, or steady; `endW` is where it had got to. */
+interface RowTarget {
+  ramp: boolean;
+  startW: number;
+  endW: number;
+}
+
+/**
+ * The target a row was ridden at. A ramp's step lasts until the next target in free mode: the
+ * engine holds the ramp's last power once the ramp is over, so a row whose second starts after
+ * the ramp's end is steady at that power. A ramp left early (a new target, the end of the ride)
+ * reached only the power of its last row. A row whose step is not in the recording (its steps
+ * file was lost) is steady at the watts it holds.
+ */
+function rowTarget(
+  step: RecordedStep | undefined,
+  rowWatts: number,
+  workoutMs: number,
+): RowTarget & { elapsedMs: number } {
+  if (!step) return { ramp: false, startW: rowWatts, endW: rowWatts, elapsedMs: 0 };
+  const elapsedMs = workoutMs - step.startMs;
+  const ramp = step.startW !== step.endW && step.durationMs > 0;
+  if (!ramp || elapsedMs - 1000 >= step.durationMs) {
+    return { ramp: false, startW: step.endW, endW: step.endW, elapsedMs };
+  }
+  return { ramp: true, startW: step.startW, endW: rampAt(step, elapsedMs), elapsedMs };
+}
+
+/** A ramp's target [elapsedMs] into it, on the workout clock. */
+function rampAt(step: RecordedStep, elapsedMs: number): number {
+  const part = Math.min(1, Math.max(0, elapsedMs / step.durationMs));
+  return Math.round(step.startW + (step.endW - step.startW) * part);
+}
+
 /**
  * The segments of a ride: the seconds ridden, cut where the target's kind or zone changes.
  * A row's target is the step it was ridden in; a row whose step is not in the recording
@@ -161,12 +195,12 @@ export function rideSegments(ride: Pick<RecordedRide, "rows" | "steps">, ftp: nu
   for (const index of riddenRows(rows)) {
     const stepIndex = value(rows.stepIndex[index]) ?? -1;
     const step = steps.get(stepIndex);
-    const rowTarget = value(rows.targetW[index]) ?? 0;
-    const startW = step ? step.startW : rowTarget;
-    const endW = step ? step.endW : rowTarget;
-    const kind = startW === endW ? "steady" : "ramp";
-    const zone = zoneOfWatts(endW, ftp);
     const workoutMs = value(rows.workoutMs[index]) ?? clockMs;
+    const target = rowTarget(step, value(rows.targetW[index]) ?? 0, workoutMs);
+    const { startW, endW } = target;
+    const kind = target.ramp ? "ramp" : "steady";
+    // A ramp's zone is the one it climbs or falls to, as the step was set.
+    const zone = zoneOfWatts(target.ramp && step ? step.endW : endW, ftp);
 
     // A ramp is a segment of its own; steady targets join while their zone stays the same.
     const same =
@@ -183,7 +217,7 @@ export function rideSegments(ride: Pick<RecordedRide, "rows" | "steps">, ftp: nu
           name: kind === "ramp" ? rampName(step?.label ?? "") : zone.name,
           seconds: 0,
           target: { from: startW, to: endW },
-          rising: endW >= startW,
+          rising: step && target.ramp ? step.endW >= step.startW : true,
           averagePower: null,
           averageHeartRate: null,
           averageCadence: null,
@@ -195,6 +229,8 @@ export function rideSegments(ride: Pick<RecordedRide, "rows" | "steps">, ftp: nu
         startMs: open ? open.endMs : clockMs,
         endMs: workoutMs,
       };
+    } else if (open && kind === "ramp") {
+      open.segment.target = { from: open.segment.target.from, to: endW };
     } else if (open && kind === "steady") {
       open.stepIndex = stepIndex;
       open.segment.target = {
@@ -266,6 +302,7 @@ export function rideSeries(
 
   // The target of each second ridden, joined while it stays on one step.
   const targets: RideSeries["targets"] = [];
+  const keys: string[] = [];
   const steps = new Map<number, RecordedStep>();
   for (const step of ride.steps) steps.set(step.index, step);
   let previousMs = 0;
@@ -273,20 +310,26 @@ export function rideSeries(
     const stepIndex = value(rows.stepIndex[index]) ?? -1;
     const workoutMs = value(rows.workoutMs[index]) ?? previousMs;
     const step = steps.get(stepIndex);
-    const target = value(rows.targetW[index]) ?? 0;
+    const target = rowTarget(step, value(rows.targetW[index]) ?? 0, workoutMs);
     const last = targets[targets.length - 1];
-    const startW = step ? step.startW : target;
-    const endW = step ? step.endW : target;
-    if (last && last.startW === startW && last.endW === endW && last.to === previousMs / 1000) {
+    const lastKey = keys[keys.length - 1];
+    // A ramp's rows join while they stay on its step; steady rows while the watts stay.
+    const key = target.ramp ? `ramp ${stepIndex}` : `steady ${target.endW}`;
+    if (last && lastKey === key && last.to === previousMs / 1000) {
       last.to = workoutMs / 1000;
+      last.endW = target.endW;
+      last.zone = zoneOfWatts(Math.max(last.startW, last.endW), ftp);
     } else {
+      // A ramp's stretch starts where the ramp was when its first row began.
+      const startW = target.ramp && step ? rampAt(step, previousMs - step.startMs) : target.startW;
       targets.push({
         from: previousMs / 1000,
         to: workoutMs / 1000,
         startW,
-        endW,
-        zone: zoneOfWatts(Math.max(startW, endW), ftp),
+        endW: target.endW,
+        zone: zoneOfWatts(Math.max(startW, target.endW), ftp),
       });
+      keys.push(key);
     }
     previousMs = workoutMs;
   }

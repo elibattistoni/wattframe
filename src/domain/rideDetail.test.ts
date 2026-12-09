@@ -167,6 +167,45 @@ test("the targets are drawn as stretches of the workout clock", () => {
   ]);
 });
 
+test("a free ramp held at its last power is a ramp, then a steady segment", () => {
+  // 60 s from 90 to 150 W, then the engine holds 150 W on the same step for 60 s.
+  const ride = recordedRide(
+    [
+      {
+        seconds: 120,
+        watts: 140,
+        target: { watts: 90, toWatts: 150, seconds: 60, label: "warm-up" },
+      },
+    ],
+    { ftp: FTP },
+  );
+  expect(
+    rideSegments(ride, FTP).map(({ kind, seconds, target }) => [kind, seconds, target]),
+  ).toEqual([
+    ["ramp", 60, { from: 90, to: 150 }],
+    ["steady", 60, { from: 150, to: 150 }],
+  ]);
+  const { targets } = rideDetail(ride, FTP).series;
+  expect(targets.map(({ from, to, startW, endW }) => [from, to, startW, endW])).toEqual([
+    [0, 60, 90, 150],
+    [60, 120, 150, 150],
+  ]);
+});
+
+test("a ramp left early reached only the power of its last second", () => {
+  const ride = recordedRide(
+    [
+      { seconds: 30, watts: 110, target: { watts: 90, toWatts: 150, seconds: 60 } },
+      { seconds: 20, watts: 170, target: { watts: 170, label: "Z3" } },
+    ],
+    { ftp: FTP },
+  );
+  const [ramp] = rideSegments(ride, FTP);
+  expect(ramp).toMatchObject({ kind: "ramp", seconds: 30, target: { from: 90, to: 120 } });
+  const { targets } = rideDetail(ride, FTP).series;
+  expect(targets[0]).toMatchObject({ from: 0, to: 30, startW: 90, endW: 120 });
+});
+
 test("a new name keeps the rest of the ride's info", () => {
   const info = JSON.stringify({ version: 1, name: "Free ride", workout: { blocks: [1] } });
   expect(JSON.parse(infoWithName(info, "Hills") ?? "")).toEqual({
