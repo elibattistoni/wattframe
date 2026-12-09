@@ -1,10 +1,16 @@
 import { App as CapacitorApp } from "@capacitor/app";
 import { Capacitor, type PluginListenerHandle } from "@capacitor/core";
 import { createContext, use, useCallback, useRef, useState } from "react";
-import { summarizeRide, type RideSummary } from "../domain/rideSummary";
+import { infoWithName } from "../domain/rideDetail";
+import { rideName, summarizeRide, type RideSummary } from "../domain/rideSummary";
 import { engine, type RecordedRide, type WattFrameEnginePlugin } from "../platform/engine";
 import type { FileStore } from "../storage/fileStore";
-import { isSummary, loadRideSummaries, saveRideSummaries } from "../storage/rideSummaries";
+import {
+  isSummary,
+  loadRideSummaries,
+  renameRideSummary,
+  saveRideSummaries,
+} from "../storage/rideSummaries";
 import { useProfile } from "./ProfileContext";
 
 /** The completed rides as the Completed list shows them, newest first. */
@@ -21,16 +27,33 @@ interface CompletedRidesValue {
    * while the rider looks at the list.
    */
   follow: () => () => void;
+  /** One recorded ride, whole; null if there is none by that id. Rejects if it cannot be read. */
+  readRide: (id: string) => Promise<RecordedRide | null>;
+  /**
+   * Gives a completed ride a new name, kept in its `info`, and reads the list again. False if
+   * the ride is not there any more. Rejects if the name could not be written: the old one
+   * stays.
+   */
+  renameRide: (ride: RecordedRide, name: string) => Promise<boolean>;
+  /**
+   * Removes a completed ride and reads the list again. Rejects if it could not be removed: it
+   * is then still whole.
+   */
+  deleteRide: (id: string) => Promise<void>;
 }
 
 /** Where the recorded rides come from: the engine, or a fake in tests. */
 export type RideSource = Pick<WattFrameEnginePlugin, "listRides" | "readRide">;
 
+/** What the views change of the recorded rides. */
+export type RideChanges = Pick<WattFrameEnginePlugin, "setRideInfo" | "deleteRide">;
+
 /**
  * The engine, or a fake in tests, as the provider uses it: the rides, the end of a ride, and
  * the app coming back to the front (events sent while Android paused the web view are lost).
  */
-export type CompletedSource = RideSource & {
+export type CompletedSource = RideSource &
+  RideChanges & {
   addListener(event: "rideEnded", listener: () => void): Promise<PluginListenerHandle>;
   onFront(listener: () => void): Promise<PluginListenerHandle>;
 };
@@ -40,6 +63,8 @@ const nothingToRemove: PluginListenerHandle = { remove: () => Promise.resolve() 
 const engineSource: CompletedSource = {
   listRides: () => engine.listRides(),
   readRide: (request) => engine.readRide(request),
+  setRideInfo: (request) => engine.setRideInfo(request),
+  deleteRide: (request) => engine.deleteRide(request),
   addListener: (event, listener) => engine.addListener(event, listener),
   onFront: (listener) =>
     Capacitor.isNativePlatform()
@@ -114,8 +139,45 @@ export function CompletedRidesProvider({
     };
   }, [source, reload]);
 
+  const readRide = useCallback(
+    (id: string) => source.readRide({ id }).then((answer) => answer.ride),
+    [source],
+  );
+
+  const renameRide = useCallback(
+    async (ride: RecordedRide, name: string) => {
+      const info = infoWithName(ride.info, name);
+      if (info === null) throw new Error("the ride's info would be too long");
+      const { done } = await source.setRideInfo({ id: ride.id, info });
+      if (done) {
+        // The kept summary matches its ride by start and time ridden, not by name: it gets the
+        // new one. After any read in progress, so that one cannot write the old name back.
+        const named = rideName({ info, mode: ride.mode });
+        const change = lastRead.current.then(() => renameRideSummary(store, ride.id, named));
+        lastRead.current = change.catch(() => undefined);
+        // A summary that keeps the old name is a copy only: the next read without it fixes it.
+        await change.catch(() => undefined);
+      }
+      reload();
+      return done;
+    },
+    [source, store, reload],
+  );
+
+  const deleteRide = useCallback(
+    async (id: string) => {
+      const { done } = await source.deleteRide({ id });
+      if (!done) throw new Error("the ride could not be removed");
+      // Its kept summary is dropped by this read: the engine no longer lists the ride.
+      reload();
+    },
+    [source, reload],
+  );
+
   return (
-    <CompletedRidesContext value={{ completed, reload, follow }}>{children}</CompletedRidesContext>
+    <CompletedRidesContext value={{ completed, reload, follow, readRide, renameRide, deleteRide }}>
+      {children}
+    </CompletedRidesContext>
   );
 }
 

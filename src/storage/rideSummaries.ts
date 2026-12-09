@@ -92,3 +92,16 @@ export async function saveRideSummaries(
   const text = JSON.stringify({ version: SUMMARY_VERSION, rides: summaries });
   await store.write(FILE, text, isFile);
 }
+
+/**
+ * Gives the kept summary of a ride its new name; nothing if none is kept. Rejects if the
+ * summaries could not be read or written: the list then shows the old name until the next
+ * read works the summary out again.
+ */
+export async function renameRideSummary(store: FileStore, id: string, name: string): Promise<void> {
+  const kept = await loadRideSummaries(store);
+  const summary = kept.get(id);
+  if (!summary || summary.name === name) return;
+  kept.set(id, { ...summary, name });
+  await saveRideSummaries(store, [...kept.values()]);
+}
