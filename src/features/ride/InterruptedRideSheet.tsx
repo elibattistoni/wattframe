@@ -165,7 +165,14 @@ export function InterruptedRideSheet({
           failure="The ride could not be discarded."
           onConfirm={async () => {
             const { done } = await engine.discardInterrupted({ id: ride.id });
-            if (!done) throw new Error("the ride could not be discarded");
+            if (!done) {
+              // Refused: the ride may have been saved or removed since the sheet read it.
+              // Then there is nothing left to decide; otherwise the rider can try again.
+              const { ride: now } = await engine.readRide({ id: ride.id });
+              if (now !== null && now.end === null) {
+                throw new Error("the ride could not be discarded");
+              }
+            }
             onDone();
           }}
           onClose={() => setDiscarding(false)}

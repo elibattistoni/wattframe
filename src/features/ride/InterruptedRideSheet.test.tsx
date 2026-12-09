@@ -9,6 +9,15 @@ import { interruptedSummary, recordedPart } from "./interruptedRide";
 
 // The engine is the browser's stand-in: an interrupted ride is one stored with no end, put
 // there before the app opens, as the phone finds a folder without an end file at launch.
+// A test can make one of its calls answer otherwise (`answers`).
+const answers = vi.hoisted(() => new Map<PropertyKey, unknown>());
+vi.mock("../../platform/engine", async (original) => {
+  const real = await original<typeof import("../../platform/engine")>();
+  const engine = new Proxy(real.engine, {
+    get: (target, key) => (answers.has(key) ? answers.get(key) : Reflect.get(target, key)),
+  });
+  return { ...real, engine };
+});
 
 const at = (day: number, hour: number, minute = 0) =>
   new Date(2026, 10, day, hour, minute).getTime();
@@ -41,6 +50,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 9, 12) });
 });
 afterEach(() => {
+  answers.clear();
   vi.useRealTimers();
 });
 
@@ -106,6 +116,32 @@ test("Discard ride asks first; Keep ride changes nothing, Discard removes it", a
   expect((await engine.readRide({ id: free.id })).ride).toBeNull();
   // The app is where it was: the Workouts list.
   expect(screen.getByRole("tab", { name: /^Planned/ })).toBeTruthy();
+});
+
+test("a Discard refused because the ride was saved meanwhile moves on to the next ride", async () => {
+  launch([planned, free]);
+  const sheet = await sheetOf();
+  fireEvent.click(sheet.getByRole("button", { name: "Discard ride" }));
+  const confirm = within(await screen.findByRole("dialog", { name: "Discard this ride?" }));
+  // Saved elsewhere while the question is open.
+  expect(await engine.finishInterrupted({ id: free.id })).toEqual({ done: true });
+  fireEvent.click(confirm.getByRole("button", { name: "Discard" }));
+  await screen.findByText(/^Sweet Spot 3×12 ·/);
+  expect(screen.queryByText(/could not be discarded/)).toBeNull();
+  expect((await engine.readRide({ id: free.id })).ride?.end?.reason).toBe("interrupted");
+});
+
+test("a Discard refused for a ride still interrupted can be tried again", async () => {
+  launch([free]);
+  const sheet = await sheetOf();
+  const refuse = vi.fn(() => Promise.resolve({ done: false }));
+  answers.set("discardInterrupted", refuse);
+  fireEvent.click(sheet.getByRole("button", { name: "Discard ride" }));
+  const confirm = within(await screen.findByRole("dialog", { name: "Discard this ride?" }));
+  fireEvent.click(confirm.getByRole("button", { name: "Discard" }));
+  await screen.findByText("The ride could not be discarded. Try again.");
+  expect(refuse).toHaveBeenCalledTimes(1);
+  expect((await engine.listInterrupted()).rides).toHaveLength(1);
 });
 
 test("several interrupted rides are offered one after another, newest first", async () => {
