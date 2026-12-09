@@ -970,6 +970,46 @@ class RecordingTest {
     }
 
     @Test
+    fun `a late tick never makes the session shorter than the workout`() {
+        val ride = start(RideMode.FREE, listOf(steady(0, 120, "Z2")))
+        ride.bench.time.advance(3_000)
+        val rows = file(ride, Format.ROWS_FILE)
+        val last = ride.memory.rows.last()
+        // The last tick came 250 ms late: its slot is a whole second, its workout time is not.
+        val late = last.copy(workoutMs = last.slot * 1000 + 250)
+        rows.writeText(ride.memory.rows.dropLast(1).plus(late).joinToString("") { Format.rowLine(it) + "\n" })
+        file(ride, Format.EVENTS_FILE).writeText(
+            ride.memory.events.filter { it.sessionMs < last.slot * 1000 }.joinToString("") { Format.eventLine(it) + "\n" },
+        )
+
+        val store = nextLaunch()
+        assertTrue(store.finishInterrupted(ride.id))
+        val end = assertNotNull(assertNotNull(store.read(ride.id)).end)
+        assertEquals(late.workoutMs, end.workoutMs)
+        assertEquals(late.workoutMs, end.sessionMs)
+        assertEquals(0L, end.missedSeconds)
+    }
+
+    @Test
+    fun `seconds missed after the last row are counted, from the gap event before it`() {
+        val ride = start(RideMode.FREE, listOf(steady(0, 120, "Z2")))
+        ride.bench.time.advance(1_000)
+        val first = ride.memory.rows.first()
+        // Stopped after the engine wrote tick_gap and before the row that follows it.
+        file(ride, Format.ROWS_FILE).writeText(Format.rowLine(first) + "\n")
+        val gap = RideEvent(first.wallMs + 6_000, 6_000, 6_000, Events.TICK_GAP, "missed=5 first_missing_slot=1")
+        file(ride, Format.EVENTS_FILE).appendText(Format.eventLine(gap) + "\n")
+
+        val store = nextLaunch()
+        assertTrue(store.finishInterrupted(ride.id))
+        val end = assertNotNull(assertNotNull(store.read(ride.id)).end)
+        assertEquals(1L, end.rows)
+        assertEquals(6_000L, end.sessionMs)
+        assertEquals(5L, end.missedSeconds)
+        assertEquals(gap.wallMs, end.endedWallMs)
+    }
+
+    @Test
     fun `an end file that is there but cannot be read is never replaced or removed`() {
         val ride = start(RideMode.PLAN, listOf(steady(3, 100)))
         ride.bench.time.advance(3_000)

@@ -324,22 +324,32 @@ class SessionStore internal constructor(private val root: File, private val sink
         /**
          * How an interrupted ride ended, from what its files hold:
          * - it ended at the latest moment they hold (its last row or event, or its start),
-         *   with the session and workout time of that moment;
-         * - its rows are the whole rows the file holds, and every second up to the last row
-         *   without one is missed. Lines that cannot be read stay dropped, as [read] reports.
+         *   with the session and workout time of that moment (the session never shorter
+         *   than the workout);
+         * - its rows are the whole rows the file holds, and every whole second up to that
+         *   moment without one is missed. Lines that cannot be read stay dropped, as [read]
+         *   reports.
          */
         internal fun interruptedEnd(r: Recording): RideResult {
             val lastRow = r.rows.lastOrNull()
             val lastEvent = r.events.lastOrNull()
             val rows = r.rows.size.toLong()
+            val workoutMs = maxOf(lastRow?.workoutMs ?: 0L, lastEvent?.workoutMs ?: 0L)
+            // A row's slot is its whole second, while its workout time keeps the milliseconds:
+            // the session is never shorter than the workout ridden in it.
+            val sessionMs = maxOf((lastRow?.slot ?: 0L) * 1000, lastEvent?.sessionMs ?: 0L, workoutMs)
+            // Every whole second up to the end has a row or is missed, as at a normal end (the
+            // second the ride ended in is not a whole one). Seconds after the last row count
+            // too: a tick_gap event is written before the row that follows it.
+            val seconds = maxOf((lastRow?.slot ?: -1L) + 1, sessionMs / 1000)
             return RideResult(
                 reason = EndReason.INTERRUPTED,
                 mode = r.header.mode,
                 endedWallMs = maxOf(r.header.startedWallMs, lastRow?.wallMs ?: 0L, lastEvent?.wallMs ?: 0L),
-                sessionMs = maxOf((lastRow?.slot ?: 0L) * 1000, lastEvent?.sessionMs ?: 0L),
-                workoutMs = maxOf(lastRow?.workoutMs ?: 0L, lastEvent?.workoutMs ?: 0L),
+                sessionMs = sessionMs,
+                workoutMs = workoutMs,
                 rows = rows,
-                missedSeconds = if (lastRow == null) 0L else maxOf(0L, lastRow.slot + 1 - rows),
+                missedSeconds = maxOf(0L, seconds - rows),
                 logErrors = 0,
             )
         }
