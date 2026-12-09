@@ -1176,6 +1176,72 @@ test("a zone change waits for the ±5 W change on its way, starts from its targe
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
+test("a zone change waiting behind a ±5 W change is dropped by a Pause, even one resumed before its answer", async () => {
+  renderRide({ state: riding() });
+  let first: (answer: CommandAnswer) => void = () => {};
+  fake.changeTarget.mockReturnValueOnce(new Promise<CommandAnswer>((settle) => (first = settle)));
+  fireEvent.click(plus());
+  fireEvent.click(tile(/Threshold/));
+  // Should the zone change be sent after all, the engine takes it.
+  fake.changeTarget.mockResolvedValue(
+    done(riding({ stepIndex: 2, stepLabel: "Z4", targetW: 175, stepRemainingMs: 3000 })),
+  );
+  fireEvent.click(switchButton());
+
+  engineSays(riding({ state: "paused" }));
+  expect(screen.queryByRole("dialog", { name: "Change zone?" })).toBeNull();
+  engineSays(riding());
+  await act(async () => first(done(riding({ targetW: 175, stepIndex: 1 }))));
+  await flush();
+  // Its sheet closed with the pause: the zone change is never sent after it.
+  expect(fake.changeTarget).toHaveBeenCalledTimes(1);
+});
+
+test("a zone change waiting behind a ±5 W change is not sent when that change's answer shows a pause", async () => {
+  renderRide({ state: riding() });
+  let first: (answer: CommandAnswer) => void = () => {};
+  fake.changeTarget.mockReturnValueOnce(new Promise<CommandAnswer>((settle) => (first = settle)));
+  fireEvent.click(plus());
+  fireEvent.click(tile(/Threshold/));
+  // Should the zone change be sent after all, the engine takes it.
+  fake.changeTarget.mockResolvedValue(
+    done(riding({ stepIndex: 2, stepLabel: "Z4", targetW: 175, stepRemainingMs: 3000 })),
+  );
+  fireEvent.click(switchButton());
+
+  // The answer shows the pause before the view does.
+  await act(async () => first(done(riding({ state: "paused", targetW: 175, stepIndex: 1 }))));
+  await flush();
+  expect(fake.changeTarget).toHaveBeenCalledTimes(1);
+});
+
+test("the answer of a zone change sent before a pause never stands for one confirmed after it", async () => {
+  renderRide({ state: riding() });
+  let first: (answer: CommandAnswer) => void = () => {};
+  fake.changeTarget.mockReturnValueOnce(new Promise<CommandAnswer>((settle) => (first = settle)));
+  fireEvent.click(tile(/Threshold/));
+  fireEvent.click(switchButton());
+
+  engineSays(riding({ state: "paused" }));
+  engineSays(riding());
+  fireEvent.click(tile(/VO2max/));
+  fake.changeTarget.mockResolvedValueOnce(
+    done(riding({ stepIndex: 2, stepLabel: "Z5", targetW: 170, stepRemainingMs: 3000 })),
+  );
+  fireEvent.click(switchButton());
+  await flush();
+  expect(fake.changeTarget).toHaveBeenCalledTimes(1);
+
+  await act(async () =>
+    first(done(riding({ stepIndex: 1, stepLabel: "Z4", targetW: 170, stepRemainingMs: 3000 }))),
+  );
+  await flush();
+  // The VO2max change is sent once the Threshold one has answered, and its sheet closes then.
+  expect(fake.changeTarget).toHaveBeenCalledTimes(2);
+  expect(fake.changeTarget).toHaveBeenLastCalledWith(expect.objectContaining({ label: "Z5" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
 test("the warm-up tile asks first and starts the start's warm-up; the cool-down ramps down", async () => {
   renderRide({ state: riding() });
   fireEvent.click(tile(/Warm-up/));

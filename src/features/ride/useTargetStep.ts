@@ -46,7 +46,8 @@ interface Chosen {
  * Every accepted change is a new step of the ride. Once the engine shows that step, or a
  * newer one (another change, from elsewhere), the stepper follows the engine again. Nothing
  * asked for outlives the ride it was asked on: a ride that stops running, or a view that
- * goes, drops it, and each change is sent only while the same ride is still running.
+ * goes, drops it (also a target chosen whole that waits: its sheet has closed), and each
+ * change is sent only while the same ride is still running.
  */
 export function useTargetStep(state: EngineState, ftp: number) {
   const { refresh } = useEngine();
@@ -58,6 +59,8 @@ export function useTargetStep(state: EngineState, ftp: number) {
   const sentRef = useRef<number | null>(null);
   /** A target chosen whole that waits for the change on its way. */
   const chosenRef = useRef<Chosen | null>(null);
+  /** A target chosen whole is on its way: taps wait for its step. */
+  const choosing = useRef(false);
   /** The step the last accepted change made. */
   const acceptedStep = useRef<number | null>(null);
   /** The state the last accepted change answered with: newer than the one drawn, at first. */
@@ -101,6 +104,9 @@ export function useTargetStep(state: EngineState, ftp: number) {
   }
 
   useEffect(() => {
+    // A target chosen whole that waits goes with the ride's running too: the sheet it was
+    // confirmed on closed with the pause, and a Resume does not bring it back.
+    if (state.state !== "running") finishChosen("refused");
     if (askedRef.current === null) return;
     // A ride that stops running drops what was asked for at once, even with a change on its
     // way: a Resume that comes before its answer does not bring the old taps back.
@@ -137,8 +143,11 @@ export function useTargetStep(state: EngineState, ftp: number) {
         const now = latest.current;
         const chosen = chosenRef.current;
         if (chosen) {
+          // Out of the waiting slot as it is sent: a choice made while it is on its way waits
+          // there for its own call, and this answer resolves only this one.
+          chosenRef.current = null;
           if (!open(now)) {
-            finishChosen("refused");
+            chosen.resolve("refused");
             break;
           }
           // From the target the engine is at: the answer of a change just made may be newer
@@ -149,20 +158,23 @@ export function useTargetStep(state: EngineState, ftp: number) {
               : now;
           const fromW = known.targetW;
           if (fromW === null) {
-            finishChosen("refused");
+            chosen.resolve("refused");
             break;
           }
           const { target, settlesAt } = chosen.make(fromW);
           let answer;
+          choosing.current = true;
           try {
             answer = await engine.changeTarget(target);
           } catch {
-            finishChosen("failed");
+            chosen.resolve("failed");
             break;
+          } finally {
+            choosing.current = false;
           }
           if (!answer.done || answer.state.rideId !== rideId || answer.state.state !== "running") {
             drop();
-            finishChosen("refused");
+            chosen.resolve("refused");
             break;
           }
           acceptedStep.current = answer.state.stepIndex;
@@ -170,7 +182,7 @@ export function useTargetStep(state: EngineState, ftp: number) {
           setRamp(
             settlesAt === null ? null : { stepIndex: answer.state.stepIndex, toW: settlesAt },
           );
-          finishChosen("done");
+          chosen.resolve("done");
           continue;
         }
         if (askedRef.current === null || askedRef.current === sentRef.current) break;
@@ -189,13 +201,17 @@ export function useTargetStep(state: EngineState, ftp: number) {
         });
         // Refused: the ride is no longer running (paused, on hold or ended). The state that
         // follows shows it; what was asked for is dropped.
+        // A target chosen whole that waits goes too: the answer may show the stop before the
+        // view does, and the ride as last drawn would still let it through.
         if (!answer.done || answer.state.rideId !== rideId) {
           drop();
+          finishChosen("refused");
           break;
         }
         // Accepted, but the ride stopped running right after: nothing more is sent.
         if (answer.state.state !== "running") {
           drop();
+          finishChosen("refused");
           break;
         }
         acceptedStep.current = answer.state.stepIndex;
@@ -225,7 +241,7 @@ export function useTargetStep(state: EngineState, ftp: number) {
   }
 
   function step(delta: number) {
-    if (!canStep || chosenRef.current !== null) return;
+    if (!canStep || chosenRef.current !== null || choosing.current) return;
     const from = askedRef.current ?? base;
     if (from === null) return;
     const watts = Math.min(top, Math.max(0, from + delta));
