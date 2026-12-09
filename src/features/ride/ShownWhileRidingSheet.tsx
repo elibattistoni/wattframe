@@ -93,19 +93,25 @@ function MetricSection({ mode }: { mode: RideMetricMode }) {
         {SECTION_TITLE[mode]}
       </h3>
       <p className={styles.always}>{ALWAYS[mode]} always shown</p>
-      <MetricSwitches mode={mode} />
+      <MetricSwitches mode={mode} named />
     </section>
   );
 }
 
-function MetricSwitches({ mode }: { mode: RideMetricMode }) {
+/**
+ * The counter and the switches of one kind of ride. [named]: in Profile's sheet, where two
+ * counters sit one above the other, each says which kind of ride it counts, so a screen
+ * reader that announces it alone still tells them apart.
+ */
+function MetricSwitches({ mode, named = false }: { mode: RideMetricMode; named?: boolean }) {
   const { settings, toggleMetric } = useRideSettings();
   const chosen = mode === "plan" ? settings.planMetrics : settings.metrics;
   const full = chosen.length >= MAX_RIDE_METRICS;
 
   return (
     <>
-      <p role="status" className={styles.counter}>
+      <p role="status" aria-atomic="true" className={styles.counter}>
+        {named ? <span className="visually-hidden">{SECTION_TITLE[mode]}: </span> : null}
         {chosen.length} of {MAX_RIDE_METRICS} chosen
         {full ? " · turn one off to choose another" : ""}
       </p>
