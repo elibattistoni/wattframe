@@ -334,11 +334,13 @@ says there is no ride.
   the browser's local storage (`wattframe.standIn.rides`), read on every call as the engine
   reads its folder: they survive a reload, and the browser tests put recorded rides there
   before the page opens (`src/test/recordedRide.ts` makes them). That storage is the
-  stand-in's disk; the app never reads it. Capacitor loads the stand-in only in a browser
+  stand-in's disk; the app never reads it. Each stored ride is checked alone, so a damaged one
+  hides only itself. Capacitor loads the stand-in only in a browser
   (`registerPlugin`'s `web`), so it is a separate chunk that the phone never runs.
 - **Recorded rides reach the interface through two calls.** `listRides` reads only each
   ride's header and end file (`SessionStore.entry`), so it stays quick with many rides. It
-  lists a ride that ended properly and was not discarded (a discard whose removal failed
+  lists a ride that ended properly and was not discarded, and never a folder whose header
+  names another ride (a discard whose removal failed
   leaves an end file that says so); the ride being recorded and a ride without an end file
   (slice 10) are never listed. `readRide` gives the whole recording: header, `info`, steps,
   events, `end` (null if the ride did not end properly), `droppedLines`, `unreadableFiles`,
@@ -428,7 +430,9 @@ loading state; the Completed list, which asks the engine, is the one exception.
 time ridden, thumbnail, whether something of it could not be read). It is only a copy, so
 that the list does not read every recording whole each time it opens (an hour is 3,600
 rows): a summary is worked out from `readRide` once, for a ride that has none, and the file
-is written again without the rides that are gone. A summary that cannot be used, a file of
+is written again without the rides that are gone. A kept summary is used only if its start
+time (to the millisecond) and time ridden match what the engine lists under that id: an id
+comes back when a ride is deleted and another starts in the same second. A summary that cannot be used, a file of
 another version (raise `SUMMARY_VERSION` when the rule or the thumbnail changes) or a read or
 write that fails costs only time. A ride recorded without an FTP follows the rider's FTP,
 so its summary is never kept.
@@ -647,7 +651,9 @@ them (`listRides`), and each row comes from the ride's summary (see "Storage", r
 summaries), worked out by `src/domain/rideSummary.ts`.
 
 - **When:** every time the Workouts view opens, since rides are recorded and removed in other
-  views. While they are read the tab shows nothing and no count, rather than the Empty
+  views, and again whenever the engine reports a ride ended while it is open (a planned ride
+  ends by itself). Reads run one after another, and a read that a newer one replaced before
+  it began is skipped, so an older read never writes the kept summaries over a newer one. While they are read the tab shows nothing and no count, rather than the Empty
   state for a moment; a phone answers in a moment. If the engine cannot list them, the tab
   says so, with "Try again". A ride that cannot be read is left out that time and read again
   the next.
