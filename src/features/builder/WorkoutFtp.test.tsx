@@ -253,3 +253,15 @@ test("blocks in the Builder at another FTP than a saved workout's are not that w
     await within(sheet()).findByRole("heading", { name: "Replace your blocks?" }),
   ).toBeTruthy();
 });
+
+test("Clear takes the workout's own FTP away with its blocks, on the phone too", async () => {
+  const store = await openApp({ draft: { blocks, ftp: 220 } });
+  goTo("Builder");
+  fireEvent.click(button("Clear"));
+  fireEvent.click(inSheet("Clear"));
+  await noSheet();
+
+  expect(draftOf(store)).toEqual({ version: 1, blocks: [] });
+  expect(screen.getByRole("list", { name: "Power zones at 205 W FTP" })).toBeTruthy();
+  expect(document.activeElement?.getAttribute("data-focus")).toBe("slot");
+});

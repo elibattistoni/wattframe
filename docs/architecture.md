@@ -645,7 +645,8 @@ lives above the views so it is still there after a change of tab.
   at that FTP; the Profile FTP does not change. The field shows only with "Custom" chosen
   (the board draws only that state), and a number out of the limits says what to type.
   Edit and Duplicate bring a workout's own FTP into the Builder; saving writes it with the
-  workout; an emptied Builder follows the Profile again.
+  workout; a Builder emptied by a save or by Clear follows the Profile again. Deleting the
+  last block keeps the FTP, so Undo puts the block back at the same watts.
 - **Adding a block:** the dashed slot, or "Add block before / after" from a block's
   actions, opens the block types (`AddBlockSheet.tsx`: Warm-up, the six zones, Cool-down, in
   the order a workout has them), then the block's details. Without an FTP there are no

@@ -477,7 +477,12 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
       {open?.sheet === "clear" ? (
         <ClearSheet
           blocks={blocks.length}
-          onClear={() => change([], { focus: "slot" })}
+          // The whole workout goes, its own FTP too: the next one follows the Profile again.
+          // Clear is offered only for a new workout, so there is no edit to keep.
+          onClear={async () => {
+            await replaceDraft(emptyDraft);
+            focusNext.current = "slot";
+          }}
           onClose={() => setOpen(null)}
         />
       ) : null}
