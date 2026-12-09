@@ -251,6 +251,28 @@ export function sameBlocks(a: readonly Block[], b: readonly Block[]): boolean {
   );
 }
 
+/** What gives a workout its watts: its blocks, and its own FTP if it has one. */
+export interface Plan {
+  blocks: readonly Block[];
+  /** Absent when it follows the Profile FTP. */
+  ftp?: number;
+}
+
+/**
+ * The same workout to ride: the same blocks and the same FTP. A custom FTP of 220 W is not
+ * the same as following a Profile FTP of 220 W: only one of them changes with the Profile.
+ */
+export function samePlan(a: Plan, b: Plan): boolean {
+  return a.ftp === b.ftp && sameBlocks(a.blocks, b.blocks);
+}
+
+/** A copy with this FTP of its own, or without one (following the Profile) for undefined. */
+export function withFtp<T extends Plan>(item: T, ftp: number | undefined): T {
+  const copy = { ...item };
+  delete copy.ftp;
+  return ftp === undefined ? copy : { ...copy, ftp };
+}
+
 export function totalSeconds(blocks: readonly Block[]): number {
   return blocks.reduce((sum, block) => sum + block.seconds, 0);
 }

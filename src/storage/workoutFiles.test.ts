@@ -166,6 +166,11 @@ test("a file is only a workout if everything in it is one", async () => {
     { blocks: [{ type: "steady", power: 2, seconds: 600 }] },
     { blocks: "none" },
     { tags: [1] },
+    { ftp: 49 },
+    { ftp: 601 },
+    { ftp: 220.5 },
+    { ftp: "220" },
+    { ftp: null },
   ]) {
     const store = memoryFileStore({
       "workouts.json": JSON.stringify({ version: 1, ids: [A] }),
@@ -310,4 +315,39 @@ test("if the file cannot be removed, the workout is deleted all the same", async
   expect(await loadWorkouts(store)).toEqual([]);
   // Left on the phone, but no list names it.
   expect(store.files.has(fileOf(A))).toBe(true);
+});
+
+test("a workout with a custom FTP keeps it; one without follows the Profile and writes none", async () => {
+  const store = memoryFileStore();
+  const own = { ...workout(A, "Own FTP"), ftp: 220 };
+  const plain = workout(B, "Follows");
+  await saveWorkout(store, own, []);
+  await saveWorkout(store, plain, [own]);
+
+  expect(JSON.parse(store.files.get(fileOf(A)) ?? "")).toEqual({ version: 1, ...own });
+  expect(JSON.parse(store.files.get(fileOf(B)) ?? "")).not.toHaveProperty("ftp");
+  const [readOwn, readPlain] = await loadWorkouts(store);
+  expect(readOwn).toEqual(own);
+  expect(readPlain).toEqual(plain);
+  expect(readPlain).not.toHaveProperty("ftp");
+});
+
+test("a workout file written before workouts had an FTP still loads, and follows the Profile", async () => {
+  const { id, name, created, tags } = workout(A, "Old");
+  const store = memoryFileStore({
+    "workouts.json": JSON.stringify({ version: 1, ids: [A] }),
+    [fileOf(A)]: JSON.stringify({ version: 1, id, name, created, blocks, tags }),
+  });
+
+  const [read] = await loadWorkouts(store);
+  expect(read).toEqual(workout(A, "Old"));
+  expect(read).not.toHaveProperty("ftp");
+});
+
+test("a workout with an FTP out of the limits is refused, and nothing is written", async () => {
+  const store = memoryFileStore();
+  await expect(saveWorkout(store, { ...workout(A, "Too low"), ftp: 40 }, [])).rejects.toThrow(
+    "cannot read back",
+  );
+  expect(store.files.size).toBe(0);
 });
