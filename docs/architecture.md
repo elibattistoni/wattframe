@@ -52,29 +52,40 @@ One npm package, no monorepo tooling.
 
 ## The workout model, and the contract between interface and engine
 
-`src/domain/workout.ts` holds the model. A workout is a list of **blocks**, of two kinds so
-far (intervals join in a later slice):
+`src/domain/workout.ts` holds the model. A workout is a list of **blocks**, of three kinds:
 
 - **Steady** `{ type: "steady", power, seconds }`: a stretch at one power.
 - **Ramp** `{ type: "warm-up" | "cool-down", from, to, seconds }`: the power goes in a
   straight line from `from` to `to`. A new warm-up is 45 % → 75 % of the FTP (92 → 154 W at
   205 W, the same as a free ride's warm-up), a new cool-down 65 % → 40 % (133 → 82 W), both
   for 10:00. The type does not fix the direction: a warm-up may also go down.
+- **Intervals** `{ type: "intervals", work: { power, seconds }, recovery: { power, seconds },
+repeats }`: a work part then a recovery part, ridden `repeats` times. A round is one
+  work and one recovery; the last round ends with its recovery too. Its duration is not
+  stored: `blockSeconds` works it out, so it can never disagree with the parts. Work and
+  recovery last 0:15 to 60:00 in 15 s steps; there are 1 to 50 rounds, and the whole block
+  lasts at most 3 hours like any other block (`maxRepeats`): the engine rides at most
+  24 hours, and 50 rounds of 60 + 60 minutes would be 100.
 
 - **`power` is a share of the FTP** (1 is the FTP), not a number of watts and not a whole
   percent. The rider types watts; the block keeps `watts / ftp` in full precision, so the
   same watts come back at the same FTP (`Math.round(power × ftp)`: the product as the
   computer holds it, a half up; see `fixtures/README.md`), and another
   FTP gives other watts. The limits are 0 W and 150 % of the FTP.
-- **`seconds`** is a whole number of 30 s steps, from 30 s to 3 hours.
+- **`seconds`** of a steady block or a ramp is a whole number of 30 s steps, from 30 s to
+  3 hours (15 s steps inside intervals, above).
 - **The zone is not stored.** It follows the watts, with the same limits as the zone list
   (`zoneOfWatts`).
 
 Before a workout is ridden it is **expanded** (`expand(blocks, ftp)`) into a flat list of
-**steps**: `{ start, duration, watts, toWatts?, block }`, one per block, with times in
-seconds, the target in whole watts and the index of the block the step comes from. A ramp's
-step also has `toWatts`, the whole watts at its end; a steady step has none. The engine
-receives this list and never sees blocks or shares of the FTP.
+**steps**: `{ start, duration, watts, toWatts?, block }`, with times in seconds, the target
+in whole watts and the index of the block the step comes from. A steady block or a ramp
+gives one step; intervals give two steady steps per round, the work then the recovery, all
+with the block's index (the round is the step's place among them). A ramp's step also has
+`toWatts`, the whole watts at its end; a steady step has none. The engine receives this list
+and never sees blocks or shares of the FTP; intervals need nothing new from it. One intervals
+block gives up to 100 steps: the engine takes at most 2,000 steps and 24 hours of plan, and
+the Builder does not yet stop a workout before either (to settle in R0.1 slice 12).
 
 **The ramp rule** (shared with the engine): both ends are whole watts (`wattsOf`), and the
 target after `t` of `d` seconds is `round(watts + (toWatts − watts) × t / d)`, a half up:

@@ -1,4 +1,4 @@
-import { endPower, startPower, totalSeconds, type Block } from "../../domain/workout";
+import { blockSeconds, endPower, startPower, totalSeconds, type Block } from "../../domain/workout";
 import { ZONES, type ZoneId } from "../../domain/zones";
 
 /**
@@ -86,7 +86,7 @@ export function blockBoxes(blocks: readonly Block[], axis: number): BlockBox[] {
   let start = 0;
   return blocks.map((block) => {
     const x = xOfSeconds(start, axis);
-    start += block.seconds;
+    start += blockSeconds(block);
     return boxOfBlock(block, x, xOfSeconds(start, axis), GRAPH.base, BLOCK_MIN);
   });
 }

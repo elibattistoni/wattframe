@@ -5,8 +5,11 @@ import { useWorkouts } from "../../app/WorkoutsContext";
 import { workoutFtp } from "../../domain/ftp";
 import {
   DURATION_DEFAULT,
+  blockKind,
+  blockSeconds,
   formatDuration,
   isRamp,
+  isSteady,
   RAMP_DEFAULT,
   rampName,
   samePlan,
@@ -442,7 +445,7 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
         />
       ) : null}
 
-      {open?.sheet === "edit" && ftp !== null && edited && !isRamp(edited) ? (
+      {open?.sheet === "edit" && ftp !== null && edited && isSteady(edited) ? (
         <BlockSheet
           mode="edit"
           place={`Block ${open.index + 1} of ${blocks.length} · zone block`}
@@ -460,7 +463,7 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
       {open?.sheet === "actions" && edited ? (
         <BlockActionsSheet
           title={`Block ${open.index + 1} of ${blocks.length}`}
-          detail={`${isRamp(edited) ? rampName(edited.type) : "Zone block"} · ${formatDuration(edited.seconds)}`}
+          detail={`${blockKind(edited)} · ${formatDuration(blockSeconds(edited))}`}
           onEdit={() => setOpen({ sheet: "edit", index: open.index })}
           onAddBefore={() => setOpen(adding(open.index))}
           onAddAfter={() => setOpen(adding(open.index + 1))}

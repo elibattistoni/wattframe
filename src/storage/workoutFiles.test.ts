@@ -351,3 +351,22 @@ test("a workout with an FTP out of the limits is refused, and nothing is written
   );
   expect(store.files.size).toBe(0);
 });
+
+test("a workout with intervals is saved and read back, rounds and all", async () => {
+  const store = memoryFileStore();
+  const sweetSpot: Workout = {
+    ...workout(A, "Sweet Spot 3×12"),
+    blocks: [
+      { type: "warm-up", from: 0.45, to: 0.75, seconds: 600 },
+      {
+        type: "intervals",
+        work: { power: 189 / 205, seconds: 720 },
+        recovery: { power: 103 / 205, seconds: 240 },
+        repeats: 3,
+      },
+      { type: "cool-down", from: 0.65, to: 0.4, seconds: 480 },
+    ],
+  };
+  await saveWorkout(store, sweetSpot, []);
+  expect(await loadWorkouts(store)).toEqual([sweetSpot]);
+});
