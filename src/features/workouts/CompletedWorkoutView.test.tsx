@@ -325,6 +325,23 @@ test("a planned ride whose plan was deleted offers Save as planned workout, with
   expect(draft.editing).toBeUndefined();
 });
 
+test("a planned ride that never had a planned workout (Ride again of a free ride) is not said to be deleted", async () => {
+  const replay = recordedRide([{ seconds: 600, watts: 140, target: { watts: 140, label: "0" } }], {
+    startedWallMs: at(29, 18),
+    ftp: 200,
+    mode: "plan",
+    info: planRideInfo({
+      name: "Free ride",
+      blocks: [{ type: "steady", power: 0.7, seconds: 600 }],
+    }),
+  });
+  await openRide([replay], "Free ride");
+  fireEvent.click(screen.getByRole("button", { name: "More actions for this ride" }));
+  const actions = screen.getByRole("dialog", { name: "Free ride" });
+  expect(within(actions).getByText("Opens its blocks in the Builder")).toBeTruthy();
+  expect(within(actions).queryByText(/was deleted/)).toBeNull();
+});
+
 test("Save as planned workout on a free ride opens its segments as blocks; it asks before replacing the Builder's", async () => {
   const unsaved: Draft = { blocks: [{ type: "steady", power: 0.5, seconds: 300 }] };
   const store = await openRide([free], "Free ride", { draft: unsaved });

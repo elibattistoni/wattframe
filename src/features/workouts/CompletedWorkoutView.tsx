@@ -215,7 +215,13 @@ export function CompletedWorkoutView({
   const workoutAction: RideWorkoutAction | null = origin
     ? { kind: "open", onClick: () => onOpenWorkout(origin.id) }
     : again
-      ? { kind: "save", from: ride.mode, onClick: () => saveAsPlanned(again) }
+      ? {
+          kind: "save",
+          // A planned ride whose workout is gone, one that never had one (Ride again of a
+          // free ride), or a free ride.
+          from: originId !== null ? "deleted" : ride.mode,
+          onClick: () => saveAsPlanned(again),
+        }
       : null;
   const message = (
     <Message

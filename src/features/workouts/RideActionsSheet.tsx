@@ -10,7 +10,7 @@ import styles from "./WorkoutSheets.module.css";
  */
 export type RideWorkoutAction =
   | { kind: "open"; onClick: () => void }
-  | { kind: "save"; from: "plan" | "free"; onClick: () => void };
+  | { kind: "save"; from: "deleted" | "plan" | "free"; onClick: () => void };
 
 interface RideActionsSheetProps {
   /** The ride's name: the sheet's title. */
@@ -60,9 +60,11 @@ export function RideActionsSheet({
             icon={<BuilderIcon size={22} />}
             title="Save as planned workout"
             detail={
-              workoutAction.from === "plan"
+              workoutAction.from === "deleted"
                 ? "The plan was deleted. Opens a copy in the Builder"
-                : "Opens its segments in the Builder as blocks"
+                : workoutAction.from === "plan"
+                  ? "Opens its blocks in the Builder"
+                  : "Opens its segments in the Builder as blocks"
             }
             onClick={workoutAction.onClick}
             held={held}
