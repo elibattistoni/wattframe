@@ -16,15 +16,19 @@
   overflow-x: auto;
   padding: 2px 0;
   scrollbar-width: none;
+  /* The fade before the Sort button: the board's 15 % of the strip, as a fixed width so
+     the spacer below always matches it. FADE_PX in ListControls.tsx is the same. */
+  --fade: 44px;
   /* A mask reads only how opaque a colour is: any token that is fully opaque will do. */
-  mask-image: linear-gradient(90deg, var(--color-bg) 85%, transparent);
+  mask-image: linear-gradient(270deg, transparent, var(--color-bg) var(--fade));
 }
 
-/* Room after the last chip, so it can scroll clear of the fade. */
+/* Room after the last chip, with the gap before it as wide as the fade, so the last chip
+   can scroll clear of it. */
 .chips::after {
   content: "";
   flex: none;
-  width: 32px;
+  width: calc(var(--fade) - 6px);
 }
 
 .chip {
