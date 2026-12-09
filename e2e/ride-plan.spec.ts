@@ -98,6 +98,9 @@ test("Pick another and back: a tap chooses, Ride and system back change nothing"
   await expect(startWorkout(page)).toBeEnabled();
 });
 
+/** 60 characters, the most a name can have, with nowhere to break. */
+const LONG_NAME = "A".repeat(60);
+
 for (const size of [
   { width: 360, height: 728 },
   { width: 320, height: 568 },
@@ -107,6 +110,8 @@ for (const size of [
   }) => {
     await page.setViewportSize(size);
     await openWithWorkouts(page);
+    // The longest name a workout can have, one word: the newest, so first in the list.
+    await saveWorkout(page, LONG_NAME, [/Tempo/]);
     await goTo(page, "Ride");
     await page.getByRole("tab", { name: "Planned workout" }).tap();
     await expect(startWorkout(page)).toBeInViewport({ ratio: 1 });
@@ -119,6 +124,11 @@ for (const size of [
     await expect(chosen(page)).toBeVisible();
     await expect(startWorkout(page)).toBeInViewport({ ratio: 1 });
     await expect(page.getByRole("button", { name: "Pick another" })).toBeInViewport({ ratio: 1 });
+    // The name breaks rather than run out of its column, under Pick another.
+    const spill = await chosen(page)
+      .getByRole("heading")
+      .evaluate((heading) => heading.scrollWidth - heading.clientWidth);
+    expect(spill).toBe(0);
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );

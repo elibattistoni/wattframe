@@ -74,12 +74,16 @@ const WORKOUTS = [
   workout("w4", "5×3′ VO2max", "2026-12-04T08:00:00.000Z", 1.1),
 ];
 
-function renderApp({ workouts = WORKOUTS, settings = { mode: "plan" } as RideSettings } = {}) {
+function renderApp({
+  workouts = WORKOUTS,
+  settings = { mode: "plan" } as RideSettings,
+  ftp = 205 as number | null,
+} = {}) {
   // The shell listens to system back itself: a second listener would take each back twice.
   const { unmount } = render(
     <App
       store={memoryFileStore()}
-      initialProfile={{ ftp: 205, name: null }}
+      initialProfile={{ ftp, name: null }}
       initialWorkouts={workouts}
       initialRideSettings={settings}
     />,
@@ -239,5 +243,55 @@ test("with no planned workouts, Choose a workout leads to the Builder", () => {
   expect(
     within(bottomBar()).getByRole("button", { name: "Builder" }).getAttribute("aria-current"),
   ).toBe("page");
+  stop();
+});
+
+test("a recent workout chosen with the keyboard moves the focus to its name", () => {
+  const stop = renderApp();
+  goTo("Ride");
+  const row = screen.getByRole("button", { name: /Sweet Spot/ });
+  row.focus();
+  fireEvent.click(row);
+
+  expect(document.activeElement).toBe(
+    within(screen.getByRole("region", { name: "Selected workout" })).getByRole("heading"),
+  );
+  stop();
+});
+
+test("a workout with its own FTP is shown at it, not at the Profile's", () => {
+  const own: Workout = { ...workout("w9", "At 250", "2026-12-05T08:00:00.000Z"), ftp: 250 };
+  const stop = renderApp({ workouts: [...WORKOUTS, own] });
+  goTo("Ride");
+  fireEvent.click(screen.getByRole("button", { name: /At 250/ }));
+
+  expect(screen.getByRole("region", { name: "Selected workout" }).textContent).toContain(
+    "30 min · FTP 250 W",
+  );
+  stop();
+});
+
+test("a look at the list in Pick mode keeps the Free ride start that was chosen", () => {
+  const stop = renderApp();
+  goTo("Ride");
+  fireEvent.click(screen.getByRole("tab", { name: "Free ride" }));
+  fireEvent.click(screen.getByRole("radio", { name: /Tempo/ }));
+  fireEvent.click(screen.getByRole("tab", { name: "Planned workout" }));
+  fireEvent.click(screen.getByRole("button", { name: "All planned workouts" }));
+  pressBack();
+  fireEvent.click(screen.getByRole("tab", { name: "Free ride" }));
+
+  expect((screen.getByRole("radio", { name: /Tempo/ }) as HTMLInputElement).checked).toBe(true);
+  stop();
+});
+
+test("without an FTP, planned workouts that exist lead to Set your FTP, not the Builder", () => {
+  const stop = renderApp({ ftp: null });
+  goTo("Ride");
+
+  expect(screen.queryByRole("button", { name: "Open the Builder" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Set your FTP" }));
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  expect(startWorkout().disabled).toBe(true);
   stop();
 });

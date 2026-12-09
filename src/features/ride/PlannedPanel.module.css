@@ -183,3 +183,8 @@
 .dot[data-zone="6"] {
   background: var(--zone-6);
 }
+
+/* A name of one long word breaks rather than run under "Pick another". */
+.name {
+  overflow-wrap: anywhere;
+}
