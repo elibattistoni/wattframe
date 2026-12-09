@@ -1220,7 +1220,9 @@ while one exists.
       pulses only move forward: an update reaches the view a few milliseconds after the
       engine measured it, so one that arrives just after a beat began can put the clock back
       into the beat before. That beat is not shown again, and the pulse showing is not cut
-      short.
+      short: a pulse before the change stays until the next one replaces it (at most a
+      second past its own), so the lit edge of "Remove animations" never goes dark between
+      two. The change's pulse is dropped once an update says the new step is a second old.
       Reason: one clock for the sound and the pulse, and no change to the engine. In R0.2 the
       ride goes on hold when the app leaves the front, so nothing has to fire while the web
       view is away. The alert over other apps (R0.3) needs the engine to time it, from the
