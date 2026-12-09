@@ -282,7 +282,8 @@ class SessionStore internal constructor(private val root: File, private val sink
      */
     fun discardInterrupted(id: String): Boolean {
         if (!isId(id) || id in open || rootIsLink()) return false
-        if (!Files.exists(File(root, id).toPath(), LinkOption.NOFOLLOW_LINKS)) return true
+        // Gone only if certainly not there: a folder that cannot be checked is not gone.
+        if (Files.notExists(File(root, id).toPath(), LinkOption.NOFOLLOW_LINKS)) return true
         if (!isInterrupted(id)) return false
         return delete(id)
     }

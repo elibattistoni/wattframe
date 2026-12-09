@@ -1087,6 +1087,25 @@ class RecordingTest {
     }
 
     @Test
+    fun `a ride whose folder cannot be checked is not discarded, nor reported gone`() {
+        val ride = start(RideMode.FREE, listOf(steady(0, 120, "Z2")))
+        ride.bench.time.advance(3_000)
+        val store = nextLaunch()
+
+        // The sessions folder cannot be searched (not when the tests run as root).
+        assertTrue(root.setExecutable(false))
+        try {
+            if (!File(root, ride.id).exists()) {
+                assertFalse(store.discardInterrupted(ride.id))
+            }
+        } finally {
+            root.setExecutable(true)
+        }
+        assertTrue(File(root, ride.id).isDirectory)
+        assertEquals(listOf(ride.id), store.interruptedIds())
+    }
+
+    @Test
     fun `an end file that cannot be written leaves the interrupted ride as it was`() {
         val ride = start(RideMode.FREE, listOf(steady(0, 120, "Z2")))
         ride.bench.time.advance(3_000)
