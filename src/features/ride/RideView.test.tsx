@@ -1007,3 +1007,210 @@ test("a Resume that fails after the ride is running again says nothing", async (
   await flush();
   expect(screen.queryByText("The ride could not resume. Try again.")).toBeNull();
 });
+
+// "Ride in": the zone tiles and "Change zone?".
+
+const tile = (name: RegExp) => screen.getByRole<HTMLButtonElement>("radio", { name });
+const zoneSheet = () => screen.getByRole("dialog", { name: "Change zone?" });
+const switchButton = () => within(zoneSheet()).getByRole("button", { name: /^Switch to/ });
+
+test("the tiles loop through warm-up, Z1 to Z6 and cool-down; the zone of the target is marked", () => {
+  renderRide({ state: riding() });
+
+  const tiles = within(screen.getByRole("radiogroup", { name: "Ride in" })).getAllByRole("radio");
+  expect(tiles.map((item) => item.textContent)).toEqual([
+    "Warm-upPower ramps up",
+    "Z1Recovery0–113 W",
+    "Z2Endurance114–154 W",
+    "Z3Tempo155–185 W",
+    "Z4Threshold186–215 W",
+    "Z5VO2max216–246 W",
+    "Z6Anaerobic247+ W",
+    "Cool-downPower ramps down",
+  ]);
+  expect(tiles.filter((item) => item.getAttribute("aria-checked") === "true")).toEqual([
+    tile(/Tempo/),
+  ]);
+  expect(screen.getByText("Swipe · tap to choose · confirm to apply")).toBeTruthy();
+});
+
+test("a zone tile asks first; Switch moves the target to the zone over 3 s", async () => {
+  renderRide({ state: riding() });
+  fireEvent.click(tile(/Threshold/));
+
+  const sheet = zoneSheet();
+  expect(within(sheet).getByText("You tapped Z4 Threshold")).toBeTruthy();
+  expect(sheet.textContent).toContain("170 W");
+  expect(sheet.textContent).toContain("200 W");
+  expect(sheet.textContent).toContain("Closes in 5 s · you keep riding Z3 Tempo");
+  expect(fake.changeTarget).not.toHaveBeenCalled();
+
+  fake.changeTarget.mockResolvedValueOnce(
+    done(riding({ stepIndex: 1, stepLabel: "Z4", targetW: 170, stepRemainingMs: 3000 })),
+  );
+  fireEvent.click(switchButton());
+  await flush();
+
+  expect(fake.changeTarget).toHaveBeenCalledWith({
+    watts: 170,
+    toWatts: 200,
+    seconds: 3,
+    label: "Z4",
+  });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  // While the target moves there, the stepper and the marked tile show where it goes.
+  engineSays(riding({ stepIndex: 1, stepLabel: "Z4", targetW: 180, stepRemainingMs: 2000 }));
+  expect(stepperValue()).toBe("200 WTarget · 98% FTP");
+  expect(tile(/Threshold/).getAttribute("aria-checked")).toBe("true");
+});
+
+test("+ during the 3 s of a zone change starts from the zone's watts, not from the ramp", async () => {
+  renderRide({ state: riding() });
+  fireEvent.click(tile(/Threshold/));
+  fake.changeTarget.mockResolvedValueOnce(
+    done(riding({ stepIndex: 1, stepLabel: "Z4", targetW: 170, stepRemainingMs: 3000 })),
+  );
+  fireEvent.click(switchButton());
+  await flush();
+  engineSays(riding({ stepIndex: 1, stepLabel: "Z4", targetW: 180, stepRemainingMs: 2000 }));
+
+  fake.changeTarget.mockResolvedValueOnce(done(riding({ stepIndex: 2, targetW: 205 })));
+  fireEvent.click(plus());
+  await flush();
+  expect(fake.changeTarget).toHaveBeenLastCalledWith({ watts: 205, label: "Z4" });
+
+  // Once the ramp is over, the stepper follows the engine's target again.
+  engineSays(riding({ stepIndex: 2, stepLabel: "Z4", targetW: 205, stepRemainingMs: null }));
+  expect(stepperValue()).toBe("205 WTarget · 100% FTP");
+});
+
+test("Cancel, system back and the current tile change nothing", () => {
+  renderRide({ state: riding() });
+  fireEvent.click(tile(/Tempo/));
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  fireEvent.click(tile(/Threshold/));
+  fireEvent.click(within(zoneSheet()).getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  fireEvent.click(tile(/VO2max/));
+  expect(back()).toBe(true);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(fake.changeTarget).not.toHaveBeenCalled();
+});
+
+test("without a tap the sheet closes after 5 s and nothing changes", () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "performance"] });
+  try {
+    renderRide({ state: riding() });
+    fireEvent.click(tile(/Threshold/));
+    act(() => vi.advanceTimersByTime(2_100));
+    expect(zoneSheet().textContent).toContain("Closes in 3 s · you keep riding Z3 Tempo");
+    act(() => vi.advanceTimersByTime(3_000));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(fake.changeTarget).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("the sheet closes when the ride is paused, and sends nothing", () => {
+  renderRide({ state: riding() });
+  fireEvent.click(tile(/Threshold/));
+  engineSays(riding({ state: "paused" }));
+  expect(screen.queryByRole("dialog", { name: "Change zone?" })).toBeNull();
+  engineSays(riding());
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(fake.changeTarget).not.toHaveBeenCalled();
+});
+
+test("a zone change that failed says so in the sheet, which stays; a refused one closes it", async () => {
+  renderRide({ state: riding() });
+  fireEvent.click(tile(/Threshold/));
+  fake.changeTarget.mockRejectedValueOnce(new Error("engine"));
+  fireEvent.click(switchButton());
+  await flush();
+  expect(within(zoneSheet()).getByRole("alert").textContent).toBe(
+    "The zone could not be changed. Try again.",
+  );
+
+  fake.changeTarget.mockResolvedValueOnce({ done: false, state: riding({ state: "paused" }) });
+  fireEvent.click(switchButton());
+  await flush();
+  expect(screen.queryByRole("dialog", { name: "Change zone?" })).toBeNull();
+});
+
+test("a zone change waits for the ±5 W change on its way, starts from its target, and drops the taps behind it", async () => {
+  renderRide({ state: riding() });
+  let first: (answer: CommandAnswer) => void = () => {};
+  fake.changeTarget.mockReturnValueOnce(new Promise<CommandAnswer>((settle) => (first = settle)));
+  fireEvent.click(plus());
+  fireEvent.click(plus());
+
+  fireEvent.click(tile(/Threshold/));
+  fake.changeTarget.mockResolvedValueOnce(
+    done(riding({ stepIndex: 2, stepLabel: "Z4", targetW: 175, stepRemainingMs: 3000 })),
+  );
+  fireEvent.click(switchButton());
+  await flush();
+  // Nothing more is sent until the change on its way has answered.
+  expect(fake.changeTarget).toHaveBeenCalledTimes(1);
+
+  await act(async () => first(done(riding({ targetW: 175, stepIndex: 1 }))));
+  await flush();
+  // The tap waiting behind it (180 W) is never sent: the zone change took its place, and
+  // its ramp starts from the 175 W the engine took, not from the 170 W drawn before.
+  expect(fake.changeTarget.mock.calls).toEqual([
+    [{ watts: 175, label: "Z3" }],
+    [{ watts: 175, toWatts: 200, seconds: 3, label: "Z4" }],
+  ]);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("the warm-up tile asks first and starts the start's warm-up; the cool-down ramps down", async () => {
+  renderRide({ state: riding() });
+  fireEvent.click(tile(/Warm-up/));
+  expect(zoneSheet().textContent).toContain("92→154 W");
+  fake.changeTarget.mockResolvedValueOnce(
+    done(riding({ stepIndex: 1, stepLabel: "warm-up", targetW: 92, stepRemainingMs: 600_000 })),
+  );
+  fireEvent.click(switchButton());
+  await flush();
+  expect(fake.changeTarget).toHaveBeenLastCalledWith({
+    watts: 92,
+    toWatts: 154,
+    seconds: 600,
+    label: "warm-up",
+  });
+
+  engineSays(
+    riding({ stepIndex: 1, stepLabel: "warm-up", targetW: 100, stepRemainingMs: 590_000 }),
+  );
+  expect(tile(/Warm-up/).getAttribute("aria-checked")).toBe("true");
+
+  fireEvent.click(tile(/Cool-down/));
+  fake.changeTarget.mockResolvedValueOnce(
+    done(riding({ stepIndex: 2, stepLabel: "cool-down", targetW: 100, stepRemainingMs: 600_000 })),
+  );
+  fireEvent.click(switchButton());
+  await flush();
+  expect(fake.changeTarget).toHaveBeenLastCalledWith({
+    watts: 100,
+    toWatts: 82,
+    seconds: 600,
+    label: "cool-down",
+  });
+});
+
+test("when the warm-up ends the view says so, and the power stays", () => {
+  renderRide({ state: riding({ stepLabel: "warm-up", targetW: 150, stepRemainingMs: 20_000 }) });
+  expect(screen.getByRole("status").textContent).toBe("");
+
+  engineSays(riding({ stepLabel: "warm-up", targetW: 154, stepRemainingMs: null }));
+  expect(screen.getByRole("status").textContent).toBe("Warm-up done · holding 154 W");
+  // The ride is now in the zone of the power held.
+  expect(tile(/Endurance/).getAttribute("aria-checked")).toBe("true");
+
+  engineSays(riding({ stepIndex: 1, stepLabel: "Z2", targetW: 159, stepRemainingMs: null }));
+  expect(screen.getByRole("status").textContent).toBe("");
+});
