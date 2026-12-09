@@ -137,8 +137,16 @@ export interface WattFrameEnginePlugin {
   ): Promise<PluginListenerHandle>;
 }
 
+/**
+ * The stand-in, made once. Capacitor calls the `web` factory for every call that arrives
+ * before the first one has loaded it: without this, the first listener and the first read
+ * (`followEngine` makes both at once) would each get a stand-in of their own, and a ride
+ * started on one would never reach the listener on the other.
+ */
+let standIn: Promise<WattFrameEnginePlugin> | null = null;
+
 export const engine = registerPlugin<WattFrameEnginePlugin>("WattFrameEngine", {
-  web: () => import("./engineStandIn").then((module) => new module.EngineStandIn()),
+  web: () => (standIn ??= import("./engineStandIn").then((module) => new module.EngineStandIn())),
 });
 
 /**
