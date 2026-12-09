@@ -1,0 +1,215 @@
+/* Ride ready view: canvas board "1b · Ride ready view in free mode", Android v1 board 4. */
+
+.tabs {
+  flex: none;
+  margin: var(--space-4) var(--gutter) 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+}
+
+.tab {
+  height: 40px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-text-muted);
+  font: var(--text-body);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.tab[aria-selected="true"] {
+  background: var(--color-selected);
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.tab:focus-visible {
+  outline-offset: -2px;
+}
+
+/* The panel fills the view: the explanation on top, the choices and Start at the bottom. */
+.panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+/* display: flex above would otherwise show the panel of the other tab. */
+.panel[hidden] {
+  display: none;
+}
+
+.panel:focus-visible {
+  outline-offset: -2px;
+}
+
+.intro {
+  flex: 1;
+  padding: 40px var(--gutter) 0;
+}
+
+.title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+}
+
+.title:focus {
+  outline: none;
+}
+
+.text,
+.note {
+  margin: 10px 0 0;
+  font: var(--text-body);
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+
+.footer {
+  flex: none;
+  padding: 12px var(--gutter) 0;
+}
+
+/*
+ * The hint and Start. The design shows the whole view on one screen; on a phone shorter
+ * than the board the tiles scroll under this bar, so Start is always in reach.
+ */
+.startBar {
+  position: sticky;
+  bottom: 0;
+  flex: none;
+  padding: var(--space-3) var(--gutter) var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--color-bg);
+}
+
+.choices {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.label {
+  font: var(--text-field);
+  color: var(--color-text-muted);
+}
+
+/* The legend is not a flex item: its space below is its own. */
+legend.label {
+  margin-bottom: var(--space-3);
+  padding: 0;
+}
+
+.label:not(legend) {
+  margin-top: 6px;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.tile {
+  /* The radio button inside is hidden in place, so moving the focus scrolls to the tile. */
+  position: relative;
+  min-height: 56px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  box-sizing: border-box;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-button);
+  background: var(--color-bg);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+/* The chosen tile: a 2 px border, so 1 px less padding keeps its content in place. */
+.tile:has(input:checked) {
+  padding: 9px 11px;
+  border: 2px solid var(--color-chosen);
+  background: var(--color-selected-card);
+}
+
+/* A tile that takes the focus is scrolled clear of the Start bar pinned below it. */
+.tile input {
+  scroll-margin-bottom: 160px;
+}
+
+.tile:has(input:focus-visible) {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.wide {
+  width: 100%;
+}
+
+.tileName {
+  display: block;
+  font-weight: 600;
+}
+
+.tileDetail {
+  display: block;
+  margin-top: 2px;
+  font: var(--text-field);
+  font-weight: 400;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.hint {
+  margin: 0;
+  font: var(--text-detail);
+  line-height: 1.5;
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+.problem {
+  margin: 0;
+  font: var(--text-detail);
+  color: var(--color-danger-text);
+  text-align: center;
+}
+
+.start {
+  height: var(--touch-ride);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  border: 1px solid var(--color-primary);
+  border-radius: var(--radius-button);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font: var(--text-label);
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.start:disabled {
+  border-color: var(--color-selected);
+  background: var(--color-selected);
+  color: var(--color-text-muted);
+  cursor: default;
+}

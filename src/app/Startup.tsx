@@ -3,6 +3,7 @@ import { App } from "../App";
 import { loadDraft, type Draft } from "../storage/draftFile";
 import type { FileStore } from "../storage/fileStore";
 import { loadProfile, type Profile } from "../storage/profileFile";
+import { defaultRideSettings, loadRideSettings, type RideSettings } from "../storage/rideFile";
 import { loadWorkouts, type Workout } from "../storage/workoutFiles";
 import { PrimaryButton } from "../ui/Button";
 import styles from "./Startup.module.css";
@@ -15,7 +16,13 @@ type State =
   /** The read is still running after SLOW_AFTER_MS. */
   | { status: "slow" }
   | { status: "failed" }
-  | { status: "ready"; profile: Profile; draft: Draft; workouts: Workout[] };
+  | {
+      status: "ready";
+      profile: Profile;
+      draft: Draft;
+      workouts: Workout[];
+      rideSettings: RideSettings;
+    };
 
 /**
  * Reads the rider's data, then shows the app, so no view has a loading state.
@@ -36,9 +43,16 @@ export function Startup({ store }: { store: FileStore }) {
     const slow = setTimeout(() => {
       if (current) setState((now) => (now.status === "reading" ? { status: "slow" } : now));
     }, SLOW_AFTER_MS);
-    Promise.all([loadProfile(store), loadDraft(store), loadWorkouts(store)]).then(
-      ([profile, draft, workouts]) =>
-        current && setState({ status: "ready", profile, draft, workouts }),
+    Promise.all([
+      loadProfile(store),
+      loadDraft(store),
+      loadWorkouts(store),
+      // A preference, not the rider's data: if it cannot be read, the Ride ready view opens on
+      // Free ride and the app opens as usual. The file is left as it is.
+      loadRideSettings(store).catch(() => defaultRideSettings),
+    ]).then(
+      ([profile, draft, workouts, rideSettings]) =>
+        current && setState({ status: "ready", profile, draft, workouts, rideSettings }),
       () => current && setState({ status: "failed" }),
     );
     return () => {
@@ -54,6 +68,7 @@ export function Startup({ store }: { store: FileStore }) {
         initialProfile={state.profile}
         initialDraft={state.draft}
         initialWorkouts={state.workouts}
+        initialRideSettings={state.rideSettings}
       />
     );
   }

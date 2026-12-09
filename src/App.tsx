@@ -1,8 +1,10 @@
 import { useEffect, useEffectEvent, useReducer, useRef } from "react";
 import styles from "./App.module.css";
 import { DraftProvider } from "./app/DraftContext";
+import { EngineProvider } from "./app/EngineContext";
 import { initialNavState, navReducer, systemBack, type Destination } from "./app/navigation";
 import { ProfileProvider, useProfile } from "./app/ProfileContext";
+import { RideSettingsProvider } from "./app/RideSettingsContext";
 import { useWorkouts, WorkoutsProvider } from "./app/WorkoutsContext";
 import { BuilderView } from "./features/builder/BuilderView";
 import { ProfileView } from "./features/profile/ProfileView";
@@ -13,6 +15,7 @@ import { addBackHandler, leaveApp, listenToSystemBack } from "./platform/systemB
 import { emptyDraft, type Draft } from "./storage/draftFile";
 import type { FileStore } from "./storage/fileStore";
 import type { Profile } from "./storage/profileFile";
+import { defaultRideSettings, type RideSettings } from "./storage/rideFile";
 import type { Workout } from "./storage/workoutFiles";
 import { BottomBar } from "./ui/BottomBar";
 import { TopBar } from "./ui/TopBar";
@@ -26,6 +29,8 @@ interface AppProps {
   initialDraft?: Draft;
   /** The planned workouts read from the phone. */
   initialWorkouts?: Workout[];
+  /** What the Ride ready view remembers, read from the phone. */
+  initialRideSettings?: RideSettings;
 }
 
 const noWorkouts: Workout[] = [];
@@ -36,12 +41,17 @@ export function App({
   initialProfile,
   initialDraft = emptyDraft,
   initialWorkouts = noWorkouts,
+  initialRideSettings = defaultRideSettings,
 }: AppProps) {
   return (
     <ProfileProvider store={store} initial={initialProfile}>
       <WorkoutsProvider store={store} initial={initialWorkouts}>
         <DraftProvider store={store} initial={initialDraft}>
-          <Shell />
+          <RideSettingsProvider store={store} initial={initialRideSettings}>
+            <EngineProvider>
+              <Shell />
+            </EngineProvider>
+          </RideSettingsProvider>
         </DraftProvider>
       </WorkoutsProvider>
     </ProfileProvider>
