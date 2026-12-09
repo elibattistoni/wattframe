@@ -367,8 +367,9 @@ says there is no ride.
   state is never replaced by one the engine made before it, whatever order they arrive in
   (an update can cross a read's answer on the bridge). Where the states say it, that order
   is theirs: of two states of one ride, the higher `sessionMs` is the later (that clock never
-  stops, unlike `workoutMs`), and a state of the ride the last one's `lastEnded` names is
-  older, since a ride ID is never given out twice while the app runs (`SessionStore` and the
+  stops, unlike `workoutMs`), a state of the ride the last one's `lastEnded` names is
+  older, and a state whose `lastEnded` names the ride of the last one is newer, since a ride
+  ID is never given out twice while the app runs (`SessionStore` and the
   stand-in remember every ID they gave out, even of a ride discarded or deleted). Otherwise
   (no ride, another ride, an equal clock), the order the reads and updates began in decides:
   of two reads the later one wins. An old "no ride" that arrives after a new ride's first
