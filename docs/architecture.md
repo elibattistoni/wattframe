@@ -292,7 +292,8 @@ before the app is shown (`src/app/Startup.tsx`), so no view has a loading state.
 - `workouts.json` holds `{ version, ids }`: which workouts exist, in the order they were
   saved. The list comes from this file, never from listing the folder, which Android can
   report as empty when it failed to read it. A line that is not an id, or repeats one, is
-  skipped and the other ids are kept; an index of another shape or version is set aside.
+  skipped and the other ids are kept; an index of another shape or version, or one whose
+  lines are all bad, is set aside (the store may still hold a whole copy a write left).
 - **Saving** writes the workout's file first, then the index. If the index cannot be
   written, the file is on the phone but not listed, so the list is still what the screen
   shows; the Save sheet says so and tries again with the same id, which writes both files
@@ -300,7 +301,13 @@ before the app is shown (`src/app/Startup.tsx`), so no view has a loading state.
 - **After a failed write** the list on the phone is not known: a write can fail after the
   new index was already in place (the rename worked, the check after it did not). The next
   write first reads the list again (`WorkoutsContext.tsx`), so it never writes an index
-  without a workout that reached the phone; if that read fails, the write fails too.
+  without a workout that reached the phone; if that read fails, the write fails too. The
+  Workouts view reads it again when it opens (`refresh`), so Planned shows such a workout
+  without waiting for another save.
+- **The same blocks are the same workout.** The id and `created` of a save are kept with
+  the draft (`saveAttempt` in `DraftContext.tsx`) until the blocks change. Saving them again,
+  after an error that hid a save that worked or when the Builder could not be emptied,
+  writes that workout again instead of a copy. A restart forgets it.
 - **Reading** leaves out a workout whose file is missing or cannot be used (the store keeps
   an unusable file aside); the others are still there, and the next save drops its id from
   the index. If the storage cannot be read at all, the app does not open as if there were
@@ -458,8 +465,8 @@ lives above the views so it is still there after a change of tab.
   change to the workout or until the Builder is left; there is no timer. The offer and
   its state live with the draft, above the view (`undo` in `DraftContext.tsx`): an undo
   that was asked for can end after the Builder was left, and if it failed, "The block
-  could not be put back · Try again" is there on return, until the block is back or the
-  workout changes.
+  could not be put back · Try again" is there on return, until the block is back, the
+  workout changes or it is saved to Planned.
 - **Clear** asks first: it cannot be undone.
 - **The graph** (`WorkoutGraph.tsx`, geometry in `graph.ts`) uses the units of the design
   board: time across (60 minutes, or the next half hour that holds the workout), power up
@@ -477,6 +484,10 @@ lives above the views so it is still there after a change of tab.
   in the Builder and it says "Saved, but the Builder could not be emptied" with "Try
   again"; the workout is saved all the same. Any change written after that ends the offer,
   so trying again never empties newer blocks.
+- **A message that comes with the view** (the Builder opened with "Saved, but the Builder
+  could not be emptied", Planned with "Saved") shows a frame after its status line
+  (`Message.tsx`): a screen reader announces a status line that changes, not one that
+  arrives with its text.
 - **The message and Save workout** sit in an area at the bottom of the view that stays in
   place and takes the room it needs (`.footer`). When the view is too short for both, the
   view scrolls under that area, so nothing written is covered for good. On a 360 × 728
