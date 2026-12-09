@@ -83,10 +83,9 @@ function PartFields({ title, ftp, watts, seconds, onWatts, onSeconds, disabled }
   return (
     <fieldset className={own.card}>
       <legend className="visually-hidden">{title}</legend>
-      <div className={own.cardHead} aria-hidden="true">
-        <span className={styles.name}>{title}</span>
-        <span className={styles.detail}>{percentOfFtp(watts, ftp)}% FTP</span>
-      </div>
+      <span className={styles.name} aria-hidden="true">
+        {title}
+      </span>
       <div role="radiogroup" aria-label={`${title} zone`} className={styles.zones}>
         {ZONES.map((item) => (
           <label key={item.id} className={styles.zone} data-zone={item.id}>
@@ -259,9 +258,7 @@ export function IntervalsSheet({ mode, place, ftp, block, onSave, onClose }: Int
           <div>
             <span className={styles.name}>Repeats</span>
             <span className={styles.detail} aria-live="polite">
-              {most < REPEATS_MAX
-                ? `work + recovery · at most ${most} in 3 hours`
-                : "work + recovery, × times"}
+              {most < REPEATS_MAX ? `at most ${most} in 3 hours` : "work + recovery, × times"}
             </span>
           </div>
           <StepperField

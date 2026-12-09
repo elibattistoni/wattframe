@@ -11,13 +11,6 @@
   background: var(--color-bg);
 }
 
-.cardHead {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
 /* Power and Duration inside a card: lighter than the card's own title. */
 .field {
   font-weight: 500;

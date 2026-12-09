@@ -119,7 +119,7 @@ test("a tap on a zone jumps the power into it; the zone follows a typed power", 
 
 test("rounds stop where the block would last more than 3 hours", () => {
   open({ ...sweetSpot, repeats: 11 });
-  expect(within(sheet()).getByText("work + recovery · at most 11 in 3 hours")).toBeTruthy();
+  expect(within(sheet()).getByText("at most 11 in 3 hours")).toBeTruthy();
   expect(button("More repeats").disabled).toBe(true);
   type(field("Number of repeats"), "40");
   expect(field("Number of repeats").value).toBe("11 ×");
@@ -146,7 +146,7 @@ test("1 to 50 rounds when they fit", () => {
 
 test("3:00 and 3:00 fit 30 rounds in 3 hours, and the Repeats row says so", () => {
   open(newIntervals(FTP));
-  expect(within(sheet()).getByText("work + recovery · at most 30 in 3 hours")).toBeTruthy();
+  expect(within(sheet()).getByText("at most 30 in 3 hours")).toBeTruthy();
 });
 
 test("if the block cannot be saved the sheet stays open and says so", async () => {
