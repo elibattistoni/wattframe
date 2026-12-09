@@ -795,9 +795,14 @@ that cannot be read says so, with "Try again".
   the ridden seconds). Averages are over the seconds that have the value; a measured 0 counts.
 - **Charts:** power (the target drawn under it, zone by zone, a dashed FTP line and the zone
   limits), heart rate and cadence, on one time axis of time ridden, at most `CHART_POINTS`
-  (640) points each. A gap in a value is a gap in its line, never a drop to 0.
+  (640) points each. A gap in a value is a gap in its line, never a drop to 0. A point is the
+  average of the seconds it covers that have the value, and is a gap only when none has it:
+  a gap shorter than one point is smaller than a pixel, and breaking the line at every
+  missing second would cut it into pieces whenever a sensor drops a sample now and then.
 - **Segments:** the steps cut into what the rider chose. A ramp is a segment alone ("Warm-up",
-  "Cool-down" from its tag, otherwise "Ramp"); steady targets in a row in the same zone are
+  "Cool-down" from its tag, otherwise "Ramp"), until its end: in free mode the engine holds
+  a ramp's last power on the same step, and those seconds are steady. A ramp left early ends
+  at the power it had reached, in the chart too; steady targets in a row in the same zone are
   joined into one, its target shown as a range ("target 140–150"). Each has its time
   ridden, average power, heart rate and cadence.
 - **Time in zones:** from 3-second power, as the list's category, hardest first, whole
