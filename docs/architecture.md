@@ -63,7 +63,7 @@ One npm package, no monorepo tooling.
 repeats }`: a work part then a recovery part, ridden `repeats` times. A round is one
   work and one recovery; the last round ends with its recovery too. Its duration is not
   stored: `blockSeconds` works it out, so it can never disagree with the parts. Work and
-  recovery last 0:15 to 60:00 in 15 s steps; there are 1 to 50 rounds, and the whole block
+  recovery last 0:15 to 60:00 (15 s steps in the Builder); there are 1 to 50 rounds, and the whole block
   lasts at most 3 hours like any other block (`maxRepeats`): the engine rides at most
   24 hours, and 50 rounds of 60 + 60 minutes would be 100.
 
@@ -72,8 +72,11 @@ repeats }`: a work part then a recovery part, ridden `repeats` times. A round is
   same watts come back at the same FTP (`Math.round(power × ftp)`: the product as the
   computer holds it, a half up; see `fixtures/README.md`), and another
   FTP gives other watts. The limits are 0 W and 150 % of the FTP.
-- **`seconds`** of a steady block or a ramp is a whole number of 30 s steps, from 30 s to
-  3 hours (15 s steps inside intervals, above).
+- **`seconds`** of a steady block or a ramp is a whole number of seconds, from 30 s to 3
+  hours (0:15 to 60:00 for a work or a recovery). The Builder's steppers and typed
+  durations move in steps of 30 s (15 s inside intervals); an imported workout keeps its
+  durations to the second, and a stepper then moves it to the next multiple of its step
+  (`stepDown`, `stepUp`: 7:13 goes to 7:00 or 7:30).
 - **The zone is not stored.** It follows the watts, with the same limits as the zone list
   (`zoneOfWatts`).
 
@@ -435,9 +438,10 @@ front the phone does not sleep, and riding in the background has to revisit them
 workout, `ride.json` and `ride-summaries.json`. Recorded rides are in `sessions/`, written
 by the engine (see "Recorded rides" above).
 
-`draft.json` holds `{ version, blocks, editing, ftp }`: the workout in the Builder, while it
-edits a planned workout that workout's id, and its own FTP if it has one (see "Zones and
-FTP"). `editing` and `ftp` were added without raising the version: a file without them is a
+`draft.json` holds `{ version, blocks, editing, ftp, name }`: the workout in the Builder,
+while it edits a planned workout that workout's id, its own FTP if it has one (see "Zones
+and FTP"), and the name an imported workout came with. `editing`, `ftp` and `name` were
+added without raising the version: a file without them is a
 new workout that follows the Profile FTP, and an id or an FTP the app cannot use is dropped,
 not the blocks (the Builder then follows the Profile FTP, and its FTP row says so).
 `saveDraft` refuses an FTP outside the limits rather than write one that would be dropped.
@@ -754,6 +758,29 @@ lives above the views so it is still there after a change of tab.
   could not be put back · Try again" is there on return, until the block is back, the
   workout changes or it is saved to Planned.
 - **Clear** asks first: it cannot be undone.
+- **Import** (`src/domain/zwo.ts`, board Builder view and Sheet-ReplaceBlocks): "Import" at
+  the end of the FTP row ("Import a .zwo file" to a screen reader) opens the phone's file
+  picker, once the Profile has an FTP. The picker is a hidden file field with no `accept`
+  filter: Android has no type for .zwo, and Capacitor's web view fails to open a picker for
+  an extension it cannot map to a type. The file read becomes a new workout: its blocks, its
+  name (shown by the Save sheet), no `editing` and no FTP of its own, so it follows the
+  Profile FTP. When the Builder holds blocks no planned workout holds, "Replace your
+  blocks?" asks first, as for Edit and Duplicate. A file that cannot be imported opens
+  "This file can't be imported" with the file's name, the reason in one sentence and "OK";
+  the Builder stays as it was (`ImportFailedSheet.tsx`, not on the design).
+- **What an import reads.** `SteadyState` is a zone block, `Warmup` a warm-up, `Cooldown` a
+  cool-down, `IntervalsT` an intervals block; `Ramp` is a warm-up when the power rises, a
+  cool-down when it falls and a zone block when it stays the same. Every ramp goes from
+  `PowerLow` to `PowerHigh`, a cool-down too: in .zwo files the two names say where the
+  ramp starts and ends. Element and attribute names are read in any case. Text events,
+  cadence, author, description, tags and category are ignored. Anything else is a reason to
+  reject the whole file: another block (`FreeRide`, `MaxEffort`), another attribute
+  (`PowerOnLow`), a power above 150 % of the FTP, a duration outside the limits or in part
+  of a second, `ftpOverride`, a `durationType` other than time, a `sportType` other than
+  bike. An import holds at most 100 blocks, 24 hours and 2,000 steps (`BLOCKS_MAX`,
+  `WORKOUT_SECONDS_MAX`, `STEPS_MAX`): time in zones counts a ramp a second at a time, so a
+  crafted file must not bring in days of ramps. The test files are in `fixtures/zwo/`,
+  written for this project.
 - **The graph** (`WorkoutGraph.tsx`, geometry in `graph.ts`) uses the units of the design
   board: time across (60 minutes, or the next half hour that holds the workout), power up
   (the FTP at a fixed height; a target above 132 % stops at the top of the plot). The
@@ -1217,7 +1244,11 @@ GitHub Pages on pushes to `main`. Details in `site/README.md`.
 
 - The app loads nothing from the network. `index.html` sets a Content-Security-Policy that
   allows only the app's own files.
-- Imported files are treated as untrusted (from the .zwo import slice on).
+- Imported files are untrusted (`src/domain/zwo.ts`). A file over 1 MB is not read. A file
+  that declares a document type or entities is rejected before it is parsed, so no entity
+  is ever expanded. The rest is parsed by the web view's own XML parser, with no package
+  added, and only the elements and attributes the import knows are read: any other rejects
+  the file. What is read goes through the same checks as a workout file (`isBlock`).
 - GitHub Actions are pinned to a commit, and the workflow has read-only permissions.
 
 ## Bundle size
@@ -1237,5 +1268,6 @@ Measured with `npm run size` after `npm run build`.
 | 2026-12-09 | Slice 7: warm-up, cool-down      | 338.8 kB (108.0 kB) | 43.2 kB (7.7 kB) | 170.5 kB |
 | 2026-12-09 | Slice 9: workout FTP (+ R0.2)    | 354.7 kB (112.6 kB) | 50.8 kB (8.7 kB) | 170.5 kB |
 | 2026-12-09 | Slice 8: intervals (+ R0.2)      | 385.9 kB (122.0 kB) | 58.9 kB (9.9 kB) | 170.5 kB |
+| 2026-12-09 | Slice 11: import .zwo (+ R0.2)   | 408.6 kB (129.3 kB) | 66.6 kB (11 kB)  | 170.5 kB |
 
 The baseline is React itself plus the four font files. The debug APK is 9.1 MB.
