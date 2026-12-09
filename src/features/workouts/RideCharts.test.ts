@@ -1,0 +1,37 @@
+import { expect, test } from "vitest";
+import { rideDetail } from "../../domain/rideDetail";
+import { recordedRide } from "../../test/recordedRide";
+import { timeTicks } from "./RideCharts";
+
+test("the time axis has round steps, 5 at most", () => {
+  expect(timeTicks(0)).toEqual([0]);
+  expect(timeTicks(240)).toEqual([0, 60, 120, 180]);
+  expect(timeTicks(3600)).toEqual([0, 900, 1800, 2700]);
+  // 24 hours: every 6 hours, as before.
+  expect(timeTicks(86_400)).toEqual([0, 21_600, 43_200, 64_800]);
+});
+
+test("past 30 hours the step grows in whole hours", () => {
+  // 31 hours: 7 hours a step.
+  expect(timeTicks(31 * 3600)).toEqual([0, 7, 14, 21, 28].map((hours) => hours * 3600));
+});
+
+test("a damaged clock still gets a handful of ticks", () => {
+  for (const total of [1e12, 1e15 / 1000, Number.MAX_VALUE]) {
+    const ticks = timeTicks(total);
+    expect(ticks.length).toBeGreaterThan(1);
+    expect(ticks.length).toBeLessThanOrEqual(5);
+  }
+  for (const total of [-60, Number.NaN, Number.POSITIVE_INFINITY]) {
+    expect(timeTicks(total)).toEqual([0]);
+  }
+});
+
+test("a ride whose recorded end is huge: the chart's axis stays small", () => {
+  const ride = recordedRide([{ seconds: 60, watts: 150 }], { ftp: 200 });
+  if (!ride.end) throw new Error("a recorded ride has an end");
+  ride.end.workoutMs = 1e15;
+  const detail = rideDetail(ride, 200);
+  expect(detail.series.totalSeconds).toBe(1e12);
+  expect(timeTicks(detail.series.totalSeconds).length).toBeLessThanOrEqual(5);
+});
