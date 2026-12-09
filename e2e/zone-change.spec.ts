@@ -163,6 +163,24 @@ test("a press held on a tile beside the centre still opens its sheet", async ({ 
   await expect(zoneSheet(page).getByText("You tapped Z4 Threshold")).toBeVisible();
 });
 
+test("with Chrome's focus highlight on, a held press still opens its sheet", async ({ page }) => {
+  // "Show a quick highlight on the focused object" makes a mouse's focus match :focus-visible.
+  await page.addInitScript(() => {
+    const matches = Element.prototype.matches;
+    Element.prototype.matches = function (this: Element, selector: string) {
+      return selector === ":focus-visible" || matches.call(this, selector);
+    };
+  });
+  await rideIn(page, "Tempo");
+  const box = await tile(page, /Threshold/).boundingBox();
+  if (!box) throw new Error("no Threshold tile");
+  await page.mouse.move(box.x + 40, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(500);
+  await page.mouse.up();
+  await expect(zoneSheet(page).getByText("You tapped Z4 Threshold")).toBeVisible();
+});
+
 test("after Cancel from the keyboard the focused tile stays in view", async ({ page }) => {
   await rideIn(page, "Tempo");
   const box = await tiles(page).boundingBox();

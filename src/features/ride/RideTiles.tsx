@@ -175,7 +175,10 @@ export function RideTiles({ current, centre, ftp, disabled, onChoose }: RideTile
                   // brings its tile to the centre: the row clips, so the browser cannot
                   // scroll it into view. A press only takes the Tab stop: moving the row
                   // under the pointer before a tap or a swipe is decided would lose the tap.
-                  if (keyboardFocus(event.currentTarget)) moveFocus(index);
+                  // A press under way says so even when the browser shows a focus ring for
+                  // the mouse too (Chrome's "quick highlight on the focused object").
+                  const pressed = swipe.current !== null;
+                  if (!pressed && keyboardFocus(event.currentTarget)) moveFocus(index);
                   else if (focusIndex !== index) setFocusIndex(index);
                 }}
                 onKeyDown={(event) => onKeyDown(event, index)}
