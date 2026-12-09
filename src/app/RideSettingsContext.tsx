@@ -1,4 +1,5 @@
 import { createContext, use, useRef, useState } from "react";
+import type { FreeStart } from "../features/ride/freeStart";
 import type { FileStore } from "../storage/fileStore";
 import { saveRideSettings, type RideReadyMode, type RideSettings } from "../storage/rideFile";
 
@@ -9,6 +10,13 @@ interface RideSettingsContextValue {
    * the next start of the app opens on the tab saved before, which loses nothing.
    */
   chooseMode: (mode: RideReadyMode) => void;
+  /**
+   * How a free ride starts, as chosen on the Free ride tab. Kept here, while the app is
+   * open, so it survives the Ride ready view closing (Pick mode, another destination);
+   * not written to the phone.
+   */
+  freeStart: FreeStart;
+  chooseFreeStart: (start: FreeStart) => void;
 }
 
 const RideSettingsContext = createContext<RideSettingsContextValue | null>(null);
@@ -23,6 +31,7 @@ interface RideSettingsProviderProps {
 /** What the Ride ready view remembers: the tab it opens on. */
 export function RideSettingsProvider({ store, initial, children }: RideSettingsProviderProps) {
   const [settings, setSettings] = useState(initial);
+  const [freeStart, chooseFreeStart] = useState<FreeStart>("warm-up");
   // Writes run one after another, so the last choice is the one on the phone.
   const lastWrite = useRef<Promise<unknown>>(Promise.resolve());
 
@@ -35,7 +44,11 @@ export function RideSettingsProvider({ store, initial, children }: RideSettingsP
       .catch(() => undefined);
   }
 
-  return <RideSettingsContext value={{ settings, chooseMode }}>{children}</RideSettingsContext>;
+  return (
+    <RideSettingsContext value={{ settings, chooseMode, freeStart, chooseFreeStart }}>
+      {children}
+    </RideSettingsContext>
+  );
 }
 
 export function useRideSettings(): RideSettingsContextValue {

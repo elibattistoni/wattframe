@@ -3,6 +3,7 @@ import { useEngine } from "../../app/EngineContext";
 import { useRideSettings } from "../../app/RideSettingsContext";
 import type { RideEnded } from "../../platform/engine";
 import { ViewTitle } from "../../ui/ViewTitle";
+import type { PlannedPanelProps } from "./PlannedPanel";
 import { RideReadyView } from "./RideReadyView";
 import { RidingView } from "./RidingView";
 import styles from "./RideView.module.css";
@@ -19,7 +20,14 @@ import styles from "./RideView.module.css";
  * could not write all of the ride it stays, and says the phone could not store all of it;
  * after "Discard ride", or a plan that ended by itself, it says nothing.
  */
-export function RideView({ onSaved }: { onSaved?: (rideId: string) => void } = {}) {
+interface RideViewProps {
+  /** After "End and save": the saved ride's view opens. */
+  onSaved?: (rideId: string) => void;
+  /** The Ride ready view's "Planned workout" tab. */
+  plan: PlannedPanelProps;
+}
+
+export function RideView({ onSaved, plan }: RideViewProps) {
   const { state } = useEngine();
   const { settings, chooseMode } = useRideSettings();
   const riding = state !== null && state.state !== "none";
@@ -82,7 +90,7 @@ export function RideView({ onSaved }: { onSaved?: (rideId: string) => void } = {
           // Another ride is another view: its sheets and its stepper do not carry over.
           <RidingView key={state.rideId} state={state} />
         ) : landing ? null : (
-          <RideReadyView saved={savedOf(ending)} onStart={() => setEnding(null)} />
+          <RideReadyView saved={savedOf(ending)} onStart={() => setEnding(null)} plan={plan} />
         )}
       </div>
     </>

@@ -1,0 +1,247 @@
+import { useEffect, useRef, useState } from "react";
+import { useEngine } from "../../app/EngineContext";
+import { useProfile } from "../../app/ProfileContext";
+import { useWorkouts } from "../../app/WorkoutsContext";
+import { categoryOfWorkout } from "../../domain/category";
+import { formatDay, formatMinutes } from "../../domain/dates";
+import { workoutFtp } from "../../domain/ftp";
+import { totalSeconds } from "../../domain/workout";
+import { ZONES } from "../../domain/zones";
+import type { Workout } from "../../storage/workoutFiles";
+import { SecondaryButton } from "../../ui/Button";
+import { ChevronRightIcon } from "../../ui/icons";
+import { Message } from "../../ui/Message";
+import { EditFtpSheet } from "../profile/EditFtpSheet";
+import { ProfileGraph } from "../workouts/ProfileGraph";
+import { PlayIcon } from "./rideIcons";
+import shared from "./RideReadyView.module.css";
+import styles from "./PlannedPanel.module.css";
+
+/** How many workouts "Choose a workout" offers. */
+const RECENT = 3;
+
+/**
+ * What "Start workout" says until riding a planned workout arrives (R0.2 slice 12). Not on
+ * the design.
+ */
+export const START_LATER = "Riding a planned workout comes in the next version";
+
+export interface PlannedPanelProps {
+  /** The workout chosen for this tab, by id. One that is no longer there counts as none. */
+  workoutId: string | null;
+  /** "Pick another" and "All planned workouts": the Planned list in Pick mode. */
+  onPick: () => void;
+  /** A tap on one of the recent workouts. */
+  onChoose: (id: string) => void;
+  /** No planned workouts at all: the Builder makes one. */
+  onBuild: () => void;
+}
+
+/**
+ * The "Planned workout" tab of the Ride ready view: the chosen workout, its graph and
+ * "Start workout"; with none chosen, the most recent planned workouts to choose from.
+ * Watts come from the FTP: without one no workout can be shown, so none counts as chosen.
+ */
+export function PlannedPanel({ workoutId, onPick, onChoose, onBuild }: PlannedPanelProps) {
+  const { profile, saveFtp } = useProfile();
+  const { workouts } = useWorkouts();
+  const { state } = useEngine();
+  const { ftp } = profile;
+  const chosen = ftp === null ? undefined : workouts.find((workout) => workout.id === workoutId);
+  // The tap on Start is answered until another workout is chosen.
+  const [startTapped, setStartTapped] = useState<string | null>(null);
+  const trainerReady = state === null || state.trainer === "ready";
+  const [settingFtp, setSettingFtp] = useState(false);
+
+  // Saving the FTP replaces "Set your FTP", the button that opened the sheet, with the
+  // recent list: the browser has nothing to return the focus to, so the title gets it.
+  // After "Not now" the button is still there and the browser returns the focus itself.
+  const chooseTitleRef = useRef<HTMLHeadingElement>(null);
+  const wasSettingFtp = useRef(false);
+  useEffect(() => {
+    if (wasSettingFtp.current && !settingFtp && ftp !== null) {
+      chooseTitleRef.current?.focus();
+    }
+    wasSettingFtp.current = settingFtp;
+  }, [settingFtp, ftp]);
+
+  // A workout chosen from the recent list replaces the list, and the button that had the
+  // focus with it: the focus goes to the chosen workout's name.
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const focusChosen = useRef(false);
+  useEffect(() => {
+    if (!focusChosen.current || !chosen) return;
+    focusChosen.current = false;
+    titleRef.current?.focus();
+  }, [chosen]);
+
+  function chooseRecent(id: string) {
+    focusChosen.current = true;
+    onChoose(id);
+  }
+
+  return (
+    <>
+      {chosen && ftp !== null ? (
+        <Chosen
+          workout={chosen}
+          // A workout with a custom FTP is ridden at it, the others at the Profile's.
+          ftp={workoutFtp(chosen.ftp, ftp)}
+          onPick={onPick}
+          titleRef={titleRef}
+        />
+      ) : (
+        <NoneChosen
+          ftp={ftp}
+          onChoose={chooseRecent}
+          onPick={onPick}
+          onBuild={onBuild}
+          onSetFtp={() => setSettingFtp(true)}
+          titleRef={chooseTitleRef}
+        />
+      )}
+
+      <div className={shared.startBar}>
+        <Message
+          text={chosen && startTapped === chosen.id ? START_LATER : null}
+          tone="problem"
+          placement="bar"
+        />
+        <p className={shared.hint}>
+          {!chosen
+            ? "Choose a workout to start."
+            : trainerReady
+              ? "Start pedalling first. Resistance builds over 3 seconds."
+              : "Waiting for the trainer to connect."}
+        </p>
+        <button
+          type="button"
+          className={shared.start}
+          disabled={!chosen || !trainerReady}
+          onClick={() => setStartTapped(chosen?.id ?? null)}
+        >
+          <PlayIcon />
+          Start workout
+        </button>
+      </div>
+
+      {settingFtp ? (
+        <EditFtpSheet current={null} onSave={saveFtp} onClose={() => setSettingFtp(false)} />
+      ) : null}
+    </>
+  );
+}
+
+interface ChosenProps {
+  workout: Workout;
+  /** The FTP its watts come from. */
+  ftp: number;
+  onPick: () => void;
+  titleRef: React.Ref<HTMLHeadingElement>;
+}
+
+function Chosen({ workout, ftp, onPick, titleRef }: ChosenProps) {
+  const category = ZONES.find((zone) => zone.id === categoryOfWorkout(workout.blocks, ftp));
+  return (
+    <section className={styles.chosen} aria-label="Selected workout">
+      <div className={styles.head}>
+        <div className={styles.names}>
+          <h2 ref={titleRef} className={`${shared.title} ${styles.name}`} tabIndex={-1}>
+            {workout.name}
+          </h2>
+          <p className={styles.meta}>
+            <span className={styles.dot} data-zone={category?.id} aria-hidden="true" />
+            {category?.name} · {formatMinutes(totalSeconds(workout.blocks))} · FTP {ftp} W
+          </p>
+        </div>
+        <button type="button" className={styles.pick} onClick={onPick}>
+          <span className={styles.pickBox}>Pick another</span>
+        </button>
+      </div>
+      <div className={styles.graph}>
+        <ProfileGraph blocks={workout.blocks} ftp={ftp} />
+      </div>
+    </section>
+  );
+}
+
+interface NoneChosenProps {
+  ftp: number | null;
+  onChoose: (id: string) => void;
+  onPick: () => void;
+  onBuild: () => void;
+  onSetFtp: () => void;
+  titleRef: React.Ref<HTMLHeadingElement>;
+}
+
+function NoneChosen({ ftp, onChoose, onPick, onBuild, onSetFtp, titleRef }: NoneChosenProps) {
+  const { workouts } = useWorkouts();
+  // Newest first, as the Planned list opens. Of two saved in the same instant the later
+  // one comes first.
+  const recent = [...workouts]
+    .reverse()
+    .sort((a, b) => b.created.localeCompare(a.created))
+    .slice(0, RECENT);
+
+  return (
+    <section className={styles.none} aria-labelledby="ride-choose-title">
+      <h2 ref={titleRef} id="ride-choose-title" className={styles.chooseTitle} tabIndex={-1}>
+        Choose a workout
+      </h2>
+      {recent.length > 0 && ftp === null ? (
+        // Not on the design: the profile was lost but the workouts were not. Their watts
+        // need an FTP before one can be chosen.
+        <>
+          <p className={shared.text}>
+            Set your FTP to ride a planned workout: its watts come from it.
+          </p>
+          <SecondaryButton onClick={onSetFtp}>Set your FTP</SecondaryButton>
+        </>
+      ) : ftp === null || recent.length === 0 ? (
+        // Not on the design: with nothing to choose from, the way to make a workout.
+        <>
+          <p className={shared.text}>No planned workouts yet. Build one in the Builder.</p>
+          <SecondaryButton onClick={onBuild}>Open the Builder</SecondaryButton>
+        </>
+      ) : (
+        <>
+          <p className={shared.text}>
+            Your most recent planned workouts. The full list is in Workouts.
+          </p>
+          <ul className={styles.recent} aria-label="Recent planned workouts">
+            {recent.map((workout) => {
+              const category = ZONES.find(
+                (zone) =>
+                  zone.id === categoryOfWorkout(workout.blocks, workoutFtp(workout.ftp, ftp)),
+              );
+              return (
+                <li key={workout.id}>
+                  <button type="button" className={styles.row} onClick={() => onChoose(workout.id)}>
+                    <span className={styles.rowText}>
+                      <span className={styles.rowName}>{workout.name}</span>
+                      <span className={styles.rowMeta}>
+                        <span className={styles.dot} data-zone={category?.id} aria-hidden="true" />
+                        {category?.name} · {formatMinutes(totalSeconds(workout.blocks))}
+                      </span>
+                    </span>
+                    {/*
+                     * The design says when each was last done. A recorded ride does not say
+                     * which planned workout it was, so, as in the Planned list, the day it
+                     * was created.
+                     */}
+                    <span className={styles.rowDate}>Created {formatDay(workout.created)}</span>
+                    <ChevronRightIcon size={18} />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          <button type="button" className={styles.all} onClick={onPick}>
+            All planned workouts
+            <ChevronRightIcon size={18} />
+          </button>
+        </>
+      )}
+    </section>
+  );
+}
