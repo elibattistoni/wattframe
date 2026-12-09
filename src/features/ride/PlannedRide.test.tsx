@@ -223,9 +223,22 @@ test("the values chosen fill board 3's slots, in the order of the sheet", async 
   // As `ride.json` gives them: cleaned and in order.
   await renderRide(riding(), { planMetrics: ["energy", "timeInBlock"] });
   expect(shownValues()).toEqual(["Energy", "In block"]);
-  // The view has seen one state: no energy added up yet is "—", never 0.
-  expect(screen.getByText("Energy", { selector: "dt" }).parentElement?.textContent).toMatch(
-    /^Energy(—|\d+kJ)$/,
+  const energy = () => screen.getByText("Energy", { selector: "dt" }).parentElement?.textContent;
+  // The view has seen one state: nothing added up yet is "—", never 0.
+  expect(energy()).toBe("Energy—");
+
+  // 4 s at 500 W: 2 kJ.
+  act(() => fake.onState?.(riding({ workoutMs: 1_823_000, sessionMs: 1_823_000, powerW: 500 })));
+  expect(energy()).toBe("Energy2kJ");
+});
+
+test("In block follows the engine even when the recording could not be read", async () => {
+  fake.readRideSoFar.mockRejectedValueOnce(new Error("busy"));
+  await renderRide(riding(), { planMetrics: ["timeInBlock"] });
+
+  expect(within(blocks()).queryAllByRole("listitem")).toHaveLength(0);
+  expect(screen.getByText("In block", { selector: "dt" }).parentElement?.textContent).toBe(
+    "In block4:19",
   );
 });
 

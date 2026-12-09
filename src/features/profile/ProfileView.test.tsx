@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { App } from "../../App";
 import { listenToSystemBack } from "../../platform/systemBack";
@@ -574,6 +574,40 @@ test("Profile's sheet has a Planned ride section with its own choice of four", a
     "cadence",
     "elapsed",
   ]);
+});
+
+test("Profile's two counters each say which kind of ride they count", () => {
+  openProfile(205);
+  fireEvent.click(screen.getByRole("button", { name: /Shown while riding/ }));
+  const sheet = screen.getByRole("dialog", { name: "Shown while riding" });
+
+  expect(
+    within(sheet)
+      .getAllByRole("status")
+      .map((status) => status.textContent),
+  ).toEqual([
+    "Free ride: 3 of 4 chosen",
+    "Planned ride: 4 of 4 chosen · turn one off to choose another",
+  ]);
+});
+
+test("a switch in each section, before the screen draws again, both count", async () => {
+  const { store } = openProfile(205);
+  fireEvent.click(screen.getByRole("button", { name: /Shown while riding/ }));
+  const sheet = screen.getByRole("dialog", { name: "Shown while riding" });
+  const free = within(sheet).getByRole("region", { name: "Free ride" });
+  const plan = within(sheet).getByRole("region", { name: "Planned ride" });
+
+  act(() => {
+    within(free).getByRole("switch", { name: "Energy" }).click();
+    within(plan).getByRole("switch", { name: "Time left in workout" }).click();
+  });
+
+  await waitFor(() => {
+    const file = JSON.parse(store.files.get("ride.json") ?? "{}");
+    expect(file.metrics).toEqual(["heartRate", "cadence", "elapsed", "energy"]);
+    expect(file.planMetrics).toEqual(["heartRate", "cadence", "elapsed"]);
+  });
 });
 
 test("Block change alerts are on at first; the switch turns the sound and the edge off, and back on", async () => {
