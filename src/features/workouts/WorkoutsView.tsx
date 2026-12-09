@@ -26,13 +26,21 @@ interface WorkoutsViewProps {
   savedWorkout: string | null;
   onShowTab: (tab: WorkoutsTab) => void;
   onGo: (destination: Destination) => void;
+  /** Opens a planned workout's own view. */
+  onOpenWorkout: (id: string) => void;
 }
 
 /**
  * The Workouts view: the Planned list, with the workouts saved from the Builder, and the
  * Completed list, which stays empty until rides are recorded.
  */
-export function WorkoutsView({ tab, savedWorkout, onShowTab, onGo }: WorkoutsViewProps) {
+export function WorkoutsView({
+  tab,
+  savedWorkout,
+  onShowTab,
+  onGo,
+  onOpenWorkout,
+}: WorkoutsViewProps) {
   const id = useId();
   const { profile, saveFtp } = useProfile();
   const { workouts, refresh } = useWorkouts();
@@ -128,6 +136,8 @@ export function WorkoutsView({ tab, savedWorkout, onShowTab, onGo }: WorkoutsVie
                       }))}
                       dates={[`Created ${formatDay(workout.created)}`]}
                       isNew={workout.id === savedWorkout}
+                      onOpen={() => onOpenWorkout(workout.id)}
+                      focusId={`workout-${workout.id}`}
                     />
                   </li>
                 ))}

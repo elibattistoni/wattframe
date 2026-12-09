@@ -1,0 +1,206 @@
+import { useId, useState } from "react";
+import { useDraft } from "../../app/DraftContext";
+import { useWorkouts } from "../../app/WorkoutsContext";
+import { categoryOfWorkout } from "../../domain/category";
+import { formatDay, formatMinutes } from "../../domain/dates";
+import { timeInZones } from "../../domain/timeInZones";
+import {
+  formatDuration,
+  sameBlocks,
+  totalSeconds,
+  wattsOf,
+  zoneOfBlock,
+} from "../../domain/workout";
+import { ZONES } from "../../domain/zones";
+import type { Draft } from "../../storage/draftFile";
+import type { Workout } from "../../storage/workoutFiles";
+import { PrimaryButton } from "../../ui/Button";
+import { ConfirmSheet } from "../../ui/ConfirmSheet";
+import { MoreIcon, PlayIcon } from "../../ui/icons";
+import { ZoneBadge, ZoneName } from "../../ui/ZoneBadge";
+import { ProfileGraph } from "./ProfileGraph";
+import { RenameSheet } from "./RenameSheet";
+import { WorkoutActionsSheet } from "./WorkoutActionsSheet";
+import styles from "./PlannedWorkoutView.module.css";
+
+interface PlannedWorkoutViewProps {
+  workout: Workout;
+  ftp: number;
+  /** After Edit or Duplicate has put the workout's blocks in the Builder. */
+  onOpenBuilder: () => void;
+  /** After the workout is deleted: the view has nothing left to show. */
+  onDeleted: () => void;
+  onStart: () => void;
+}
+
+type Open =
+  | { sheet: "actions" }
+  | { sheet: "rename" }
+  | { sheet: "delete" }
+  /** Edit or Duplicate, waiting for "Replace your blocks?". */
+  | { sheet: "replace"; next: Draft };
+
+/**
+ * One planned workout: its graph, its time in each zone and its blocks, with "Start workout"
+ * at the bottom and Edit, Rename, Duplicate and Delete behind "⋯". It fills the screen;
+ * the top bar's "‹ Workouts" and system back return to the list.
+ */
+export function PlannedWorkoutView({
+  workout,
+  ftp,
+  onOpenBuilder,
+  onDeleted,
+  onStart,
+}: PlannedWorkoutViewProps) {
+  const id = useId();
+  const { workouts, saveWorkout, deleteWorkout } = useWorkouts();
+  const { draft, replaceDraft, notEmptied, savedName } = useDraft();
+  const [open, setOpen] = useState<Open | null>(null);
+  const close = () => setOpen(null);
+
+  const { blocks } = workout;
+  const category = ZONES.find((zone) => zone.id === categoryOfWorkout(blocks, ftp));
+  const zones = timeInZones(blocks, ftp);
+
+  // The Builder's blocks would be lost unless they are empty, saved already, or an edit
+  // that changed nothing.
+  const edited = workouts.find((each) => each.id === draft.editing);
+  const loses =
+    draft.blocks.length > 0 &&
+    !notEmptied &&
+    savedName === null &&
+    !(edited !== undefined && sameBlocks(edited.blocks, draft.blocks));
+
+  async function load(next: Draft) {
+    await replaceDraft(next);
+    onOpenBuilder();
+  }
+
+  function startLoading(next: Draft) {
+    if (loses) setOpen({ sheet: "replace", next });
+    // Nothing to lose: a failed write leaves the Builder as it was and the view open.
+    else void load(next).catch(close);
+  }
+
+  return (
+    <article className={styles.view} aria-labelledby={`${id}-name`}>
+      <div className={styles.titleRow}>
+        <h1 id={`${id}-name`} className={styles.title} tabIndex={-1}>
+          {workout.name}
+        </h1>
+        <button
+          type="button"
+          className={styles.more}
+          aria-label="More actions for this workout"
+          onClick={() => setOpen({ sheet: "actions" })}
+        >
+          <span className={styles.moreBox}>
+            <MoreIcon size={20} />
+          </span>
+        </button>
+      </div>
+      <p className={styles.meta}>
+        <span className={styles.dot} data-zone={category?.id} aria-hidden="true" />
+        {category?.name} · {formatMinutes(totalSeconds(blocks))} · FTP {ftp} W
+      </p>
+      <p className={styles.created}>Created {formatDay(workout.created)}</p>
+
+      <div className={styles.graph}>
+        <ProfileGraph blocks={blocks} ftp={ftp} />
+      </div>
+
+      <section className={styles.section} aria-labelledby={`${id}-zones`}>
+        <h2 id={`${id}-zones`} className={styles.heading}>
+          Time in zones
+        </h2>
+        <div className={styles.zoneBar} aria-hidden="true">
+          {zones.map(({ zone, seconds }) => (
+            <span key={zone.id} data-zone={zone.id} style={{ flexGrow: seconds }} />
+          ))}
+        </div>
+        <ul className={styles.zoneList}>
+          {[...zones].reverse().map(({ zone, seconds, percent }) => (
+            <li key={zone.id} className={styles.zoneRow}>
+              <ZoneBadge zone={zone} />
+              <span className={styles.zoneName}>{zone.name}</span>
+              <span className={styles.zoneTime}>{formatDuration(seconds)}</span>
+              <span className={styles.zonePercent}>{percent}%</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className={styles.section} aria-labelledby={`${id}-blocks`}>
+        <h2 id={`${id}-blocks`} className={styles.heading}>
+          Blocks
+        </h2>
+        <ol className={styles.blocks}>
+          {blocks.map((block, index) => {
+            const zone = zoneOfBlock(block, ftp);
+            return (
+              // Blocks have no identity of their own: the place in the list tells them apart.
+              <li key={index} className={styles.block}>
+                <ZoneBadge zone={zone} size="small" />
+                <ZoneName zone={zone} />
+                <span className={styles.blockFacts}>
+                  {formatDuration(block.seconds)} · {wattsOf(block.power, ftp)} W
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      </section>
+
+      <div className={styles.footer}>
+        <PrimaryButton onClick={onStart}>
+          <PlayIcon size={18} />
+          Start workout
+        </PrimaryButton>
+      </div>
+
+      {open?.sheet === "actions" ? (
+        <WorkoutActionsSheet
+          name={workout.name}
+          onEdit={() => startLoading({ blocks, editing: workout.id })}
+          onRename={() => setOpen({ sheet: "rename" })}
+          onDuplicate={() => startLoading({ blocks })}
+          onDelete={() => setOpen({ sheet: "delete" })}
+          onClose={close}
+        />
+      ) : null}
+      {open?.sheet === "rename" ? (
+        <RenameSheet
+          current={workout.name}
+          onRename={(name) => saveWorkout({ ...workout, name })}
+          onClose={close}
+        />
+      ) : null}
+      {open?.sheet === "delete" ? (
+        <ConfirmSheet
+          title={`Delete “${workout.name}”?`}
+          // Not the board's sentence about completed rides: there are none before R0.2.
+          text="It's removed from Planned."
+          cancelLabel="Cancel"
+          confirmLabel="Delete"
+          failure="The workout could not be deleted. Try again."
+          onConfirm={async () => {
+            await deleteWorkout(workout.id);
+            onDeleted();
+          }}
+          onClose={close}
+        />
+      ) : null}
+      {open?.sheet === "replace" ? (
+        <ConfirmSheet
+          title="Replace your blocks?"
+          text="The blocks in the Builder are not saved. They are replaced by this workout's."
+          cancelLabel="Cancel"
+          confirmLabel="Replace"
+          failure="The Builder could not be changed. Try again."
+          onConfirm={() => load(open.next)}
+          onClose={close}
+        />
+      ) : null}
+    </article>
+  );
+}
