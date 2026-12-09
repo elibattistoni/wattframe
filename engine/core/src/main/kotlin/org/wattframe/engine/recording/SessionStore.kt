@@ -116,13 +116,16 @@ class SessionStore internal constructor(private val root: File, private val sink
                 null
             }
         val header = Format.parseHeader(load(Format.HEADER_FILE) ?: return null) ?: return null
+        // A header that names another ride is not this folder's: never listed under that name.
+        if (header.id != id) return null
         val end = load(Format.END_FILE)?.let { Format.parseEnd(it, header.mode) }
         return RideEntry(header, end)
     }
 
     /**
      * Reads a ride back. Null if there is no such ride, or its header cannot be read (a
-     * folder left by a start that failed, or a recording from a newer version of the app).
+     * folder left by a start that failed, or a recording from a newer version of the app), or
+     * names another ride than its folder does.
      *
      * A file that should be there and is missing, or is there and cannot be read whole, is
      * listed in [Recording.unreadableFiles]; what the other files hold is still returned.
@@ -144,6 +147,7 @@ class SessionStore internal constructor(private val root: File, private val sink
             }
 
         val header = Format.parseHeader(load(Format.HEADER_FILE, required = false) ?: return null) ?: return null
+        if (header.id != id) return null
         val info = load(Format.INFO_FILE, required = false)
         // A file the writer made always starts with its line of column names. Without it
         // (a file emptied or cut at its start) what it held is lost, whatever is left.

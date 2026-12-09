@@ -697,4 +697,18 @@ class RecordingTest {
         assertNull(store.entry("20200101-000000"))
         assertNull(store.entry("../outside"))
     }
+
+    @Test
+    fun `a header that names another ride is not read under either name`() {
+        val first = start(RideMode.PLAN, listOf(steady(2, 100)))
+        first.bench.time.advance(2_000)
+        val other = "20200101-000000"
+        val header = file(first, Format.HEADER_FILE)
+        header.writeText(header.readText().replace("id,${first.id}", "id,$other"))
+
+        assertNull(store.entry(first.id))
+        assertNull(store.read(first.id))
+        assertNull(store.entry(other))
+        assertNull(store.read(other))
+    }
 }
