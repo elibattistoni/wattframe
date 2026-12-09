@@ -60,6 +60,15 @@ export function RideTiles({ current, centre, ftp, disabled, onChoose }: RideTile
   /** A swipe just ended: the click that follows it is not a tap. */
   const swiped = useRef(false);
   const tiles = useRef<(HTMLButtonElement | null)[]>([]);
+  const rowRef = useRef<HTMLDivElement>(null);
+
+  /** Whether the whole tile is in the row's view. */
+  function inView(tile: HTMLElement): boolean {
+    const row = rowRef.current?.getBoundingClientRect();
+    if (!row) return true;
+    const box = tile.getBoundingClientRect();
+    return box.left >= row.left && box.right <= row.right;
+  }
 
   // A new tile to centre: the row moves the short way round to it.
   if (centreIndex !== shownCentre) {
@@ -134,6 +143,7 @@ export function RideTiles({ current, centre, ftp, disabled, onChoose }: RideTile
   return (
     <>
       <div
+        ref={rowRef}
         className={styles.row}
         data-swiping={swiping || undefined}
         onPointerDown={onPointerDown}
@@ -160,8 +170,10 @@ export function RideTiles({ current, centre, ftp, disabled, onChoose }: RideTile
                 // A tile that jumps from one side to the other does so out of sight, at once.
                 data-far={Math.abs(offset) > COUNT / 2 - 1.5 || undefined}
                 style={{ transform: `translateX(calc(-50% + ${offset * PITCH}px))` }}
-                onFocus={() => {
-                  if (focusIndex !== index) moveFocus(index);
+                onFocus={(event) => {
+                  // Also the tile that holds the Tab stop, when a swipe has moved it out of
+                  // sight: the row clips, so the browser cannot scroll it into view.
+                  if (focusIndex !== index || !inView(event.currentTarget)) moveFocus(index);
                 }}
                 onKeyDown={(event) => onKeyDown(event, index)}
                 onClick={() => {

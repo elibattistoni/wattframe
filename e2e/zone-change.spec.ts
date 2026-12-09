@@ -120,6 +120,29 @@ test("a swipe looks through the tiles and opens nothing; the row loops", async (
   await expect(zoneSheet(page)).toHaveCount(0);
 });
 
+test("Tab after a swipe brings the marked tile back to the centre", async ({ page }) => {
+  await rideIn(page, "Tempo");
+  const row = tiles(page);
+  const box = await row.boundingBox();
+  if (!box) throw new Error("no tile row");
+  const centre = box.x + box.width / 2;
+  await page.mouse.move(centre, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(centre - 512, box.y + box.height / 2, { steps: 10 });
+  await page.mouse.up();
+
+  await page.getByRole("button", { name: "Increase target by 5 watts" }).focus();
+  await page.keyboard.press("Tab");
+  const marked = tile(page, /Tempo/);
+  await expect(marked).toBeFocused();
+  await expect
+    .poll(async () => {
+      const rect = await marked.boundingBox();
+      return rect ? Math.round(Math.abs(rect.x + rect.width / 2 - centre)) : -1;
+    })
+    .toBeLessThan(2);
+});
+
 test("the arrow keys move along the row, and Enter opens the sheet", async ({ page }) => {
   await rideIn(page, "Tempo");
   await tile(page, /Tempo/).focus();
