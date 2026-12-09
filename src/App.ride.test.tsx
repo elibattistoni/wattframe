@@ -133,6 +133,16 @@ test("system back during a ride does nothing to it and says how to stop", () => 
   stop();
 });
 
+test("system back on hold points to End and save: there is no Pause", () => {
+  const stop = renderApp();
+  engineSays(riding({ state: "hold", holdReason: "interrupted" }));
+
+  pressBack();
+  expect(screen.getByText("Use End and save to stop the ride")).toBeTruthy();
+  expect(screen.queryByText("Use Pause to stop the ride")).toBeNull();
+  stop();
+});
+
 test("system back closes “Pause or end?” first, like Keep riding; on the Paused sheet it does nothing", () => {
   const stop = renderApp();
   engineSays(riding());

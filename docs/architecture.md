@@ -545,7 +545,8 @@ is shown, and which Workouts tab) in a reducer, and the rule for Android's syste
 - Back follows these rules, not a history of visited views, and it never deletes or discards
   anything.
 - **During a ride** (running, paused or on hold) back does nothing to the ride: the shell
-  shows "Use Pause to stop the ride" for 3 seconds. A sheet still takes back first:
+  shows "Use Pause to stop the ride" for 3 seconds (on hold, where there is no Pause, "Use
+  End and save to stop the ride"). A sheet still takes back first:
   "Pause or end?" closes as with Keep riding, the Paused sheet takes it and does nothing.
 
 `src/platform/systemBack.ts` receives the event from Capacitor and passes it to a stack of

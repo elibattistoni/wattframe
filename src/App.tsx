@@ -36,7 +36,7 @@ interface AppProps {
 
 const noWorkouts: Workout[] = [];
 
-/** How long "Use Pause to stop the ride" stays after system back during a ride. */
+/** How long the note ("Use Pause to stop the ride") stays after system back during a ride. */
 export const BACK_NOTE_MS = 3000;
 
 /** The app: what every view shares, around the shell. */
@@ -186,7 +186,13 @@ function Shell() {
       {rideOn ? (
         // Always on the page during a ride, so a screen reader hears the note when it comes.
         <div role="status" className={styles.backNote}>
-          {backNote > 0 ? <p>Use Pause to stop the ride</p> : null}
+          {backNote > 0 ? (
+            <p>
+              {engineState?.state === "hold"
+                ? "Use End and save to stop the ride"
+                : "Use Pause to stop the ride"}
+            </p>
+          ) : null}
         </div>
       ) : null}
       {/* A workout's view fills the screen; its own footer holds "Start workout". */}
