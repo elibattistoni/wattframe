@@ -432,7 +432,9 @@ that the list does not read every recording whole each time it opens (an hour is
 rows): a summary is worked out from `readRide` once, for a ride that has none, and the file
 is written again without the rides that are gone. A kept summary is used only if its start
 time (to the millisecond) and time ridden match what the engine lists under that id: an id
-comes back when a ride is deleted and another starts in the same second. A summary that cannot be used, a file of
+comes back when a ride is deleted and another starts in the same second. A ride whose
+recording holds values the engine never writes (a power that is not a number, columns of
+different lengths, a date no JavaScript date can hold) is left out of the list, alone. A summary that cannot be used, a file of
 another version (raise `SUMMARY_VERSION` when the rule or the thumbnail changes) or a read or
 write that fails costs only time. A ride recorded without an FTP follows the rider's FTP,
 so its summary is never kept.
@@ -652,7 +654,9 @@ summaries), worked out by `src/domain/rideSummary.ts`.
 
 - **When:** every time the Workouts view opens, since rides are recorded and removed in other
   views, and again whenever the engine reports a ride ended while it is open (a planned ride
-  ends by itself). Reads run one after another, and a read that a newer one replaced before
+  ends by itself) or the app comes back to the front (Android drops events sent while the
+  web view is paused). A listener whose view has gone is ignored at once, even before
+  Capacitor hands back the handle that removes it. Reads run one after another, and a read that a newer one replaced before
   it began is skipped, so an older read never writes the kept summaries over a newer one. While they are read the tab shows nothing and no count, rather than the Empty
   state for a moment; a phone answers in a moment. If the engine cannot list them, the tab
   says so, with "Try again". A ride that cannot be read is left out that time and read again
