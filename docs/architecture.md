@@ -710,12 +710,12 @@ holds them above the views, written first and shown after, like the profile and 
 the Workouts view have them, above the rows, as the design draws them.
 
 - **Chips:** All and the six categories, always all seven, scrolling sideways and fading out
-  before the Sort button. One chip is on at a time (`aria-pressed`). A chip that leaves no
+  before the Sort button (a 44 px fade, with as much room after the last chip). A chip that gets the keyboard focus, and the chip that is on when the list shows again, are scrolled clear of the fade; a tapped chip does not move the strip under the finger. One chip is on at a time (`aria-pressed`). A chip that leaves no
   row shows "No Tempo workouts" in place of the list; the chips stay, so another can be
   picked. The tab's count stays the number of all items.
 - **Sort:** the button names the order ("Newest", "Oldest", "A–Z", "Z–A") and opens the
   sheet: Newest first, Oldest first, Name A–Z, Name Z–A. A tap on one, the one in use too,
-  sorts and closes the sheet; the focus goes back to the button. Names compare as a reader
+  sorts and closes the sheet; the focus goes back to the button. On a keyboard the arrow keys only move the tick, so the orders can be looked through; Enter or Space takes it. Names compare as a reader
   expects (`Intl.Collator`, case and accents ignored, "Ride 2" before "Ride 10"); two
   equal names keep the newest first. Planned workouts go by when they were saved,
   completed rides by when they started.
