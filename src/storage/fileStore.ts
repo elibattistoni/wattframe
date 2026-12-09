@@ -21,6 +21,11 @@ export interface FileStore {
    * Resolves only when the file holds the new text.
    */
   write(name: string, text: string, isValid: IsValid): Promise<void>;
+  /**
+   * Removes a file, and a temporary copy a write may have left of it, so that the next read
+   * finds none. Resolves when neither is on the disk; nothing to remove is not an error.
+   */
+  remove(name: string): Promise<void>;
 }
 
 /** The few file operations the store is built on: the plugin on the phone, a fake in tests. */
@@ -120,6 +125,13 @@ export function fileStoreOn(disk: Disk): FileStore {
     }
   }
 
+  async function removeAll(name: string) {
+    // The temporary copy first: left behind alone, it would become the file at the next read.
+    for (const file of [temporary(name), name]) {
+      if ((await disk.read(file)) !== null) await disk.remove(file);
+    }
+  }
+
   // One operation at a time: two that run together could move files under each other.
   let last: Promise<unknown> = Promise.resolve();
   function inTurn<Result>(work: () => Promise<Result>): Promise<Result> {
@@ -131,6 +143,7 @@ export function fileStoreOn(disk: Disk): FileStore {
   return {
     read: (name, isValid) => inTurn(() => settle(name, isValid)),
     write: (name, text, isValid) => inTurn(() => replace(name, text, isValid)),
+    remove: (name) => inTurn(() => removeAll(name)),
   };
 }
 

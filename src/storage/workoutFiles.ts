@@ -23,6 +23,9 @@ const VERSION = 1;
 /** An id is part of a file name: only the form `newWorkoutId` gives is accepted. */
 const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
+export const isWorkoutId = (value: unknown): value is string =>
+  typeof value === "string" && ID.test(value);
+
 export function newWorkoutId(): string {
   return crypto.randomUUID();
 }
@@ -45,9 +48,7 @@ function parseJson(text: string): Record<string, unknown> | null {
 function parseIndex(text: string): string[] | null {
   const data = parseJson(text);
   if (data?.version !== VERSION || !Array.isArray(data.ids)) return null;
-  const ids = (data.ids as unknown[]).filter(
-    (id): id is string => typeof id === "string" && ID.test(id),
-  );
+  const ids = (data.ids as unknown[]).filter(isWorkoutId);
   if (ids.length === 0 && data.ids.length > 0) return null;
   return [...new Set(ids)];
 }
@@ -100,12 +101,13 @@ export async function loadWorkouts(store: FileStore): Promise<Workout[]> {
 }
 
 /**
- * Saves a new workout beside the ones that are known: its own file first, then the index
- * that makes it part of the list. If the second write fails the file is there but not
- * listed, so the list on the phone is still the list on the screen; saving again with the
- * same id writes both again.
+ * Saves a workout beside the ones that are known: its own file first, then the index
+ * that makes it part of the list. A new workout goes at the end of the index; one that is
+ * listed already keeps its place, and its file is replaced. If the second write fails the
+ * file is there but not listed, so the list on the phone is still the list on the screen;
+ * saving again with the same id writes both again.
  */
-export async function saveNewWorkout(
+export async function saveWorkout(
   store: FileStore,
   workout: Workout,
   known: readonly Workout[],
@@ -113,10 +115,26 @@ export async function saveNewWorkout(
   const { id, name, created, blocks, tags } = workout;
   const text = JSON.stringify({ version: VERSION, id, name, created, blocks, tags });
   // A workout that could not be read back is refused, not written and then lost.
-  if (!ID.test(id) || !isWorkout(id)(text)) {
+  if (!isWorkoutId(id) || !isWorkout(id)(text)) {
     throw new Error("The workout holds something the app cannot read back");
   }
   await store.write(fileOf(id), text, isWorkout(id));
-  const ids = [...known.map((item) => item.id).filter((other) => other !== id), id];
+  const ids = known.map((item) => item.id);
+  if (!ids.includes(id)) ids.push(id);
   await store.write(INDEX, JSON.stringify({ version: VERSION, ids }), isIndex);
+}
+
+/**
+ * Deletes a workout: first the index without it, which takes it out of the list, then its
+ * file. If the index cannot be written nothing changed. If the file cannot be removed the
+ * workout is deleted all the same: a file the index does not list is never read.
+ */
+export async function deleteWorkout(
+  store: FileStore,
+  id: string,
+  known: readonly Workout[],
+): Promise<void> {
+  const ids = known.map((item) => item.id).filter((other) => other !== id);
+  await store.write(INDEX, JSON.stringify({ version: VERSION, ids }), isIndex);
+  await store.remove(fileOf(id)).catch(() => undefined);
 }
