@@ -20,6 +20,15 @@ export interface NavState {
   /** The row of the Planned list that gets the focus when the list shows again. */
   focusWorkout: string | null;
   /**
+   * The completed ride whose own view is open over the Workouts list, by id. Like a planned
+   * workout's, it fills the screen.
+   */
+  openRide: string | null;
+  /** The row of the Completed list that gets the focus when the list shows again. */
+  focusRide: string | null;
+  /** The open ride was just saved by "End and save": its view says so. */
+  rideJustSaved: boolean;
+  /**
    * The planned workout chosen with "Start workout", by id, for the Ride view. Riding
    * arrives in R0.2; until then the Ride view is a placeholder that does not read it.
    */
@@ -34,6 +43,11 @@ export type NavAction =
   | { type: "closeWorkout" }
   | { type: "workoutDeleted" }
   | { type: "startWorkout"; id: string }
+  | { type: "openRide"; id: string }
+  | { type: "closeRide" }
+  | { type: "rideDeleted" }
+  /** A ride ended with "End and save": its view opens, with the message. */
+  | { type: "rideSaved"; id: string }
   /** Android's system back, when it does not leave the app (see `systemBack`). */
   | { type: "back" };
 
@@ -44,41 +58,48 @@ export const initialNavState: NavState = {
   openWorkout: null,
   focusWorkout: null,
   rideWorkout: null,
+  openRide: null,
+  focusRide: null,
+  rideJustSaved: false,
 };
+
+/** What leaving a view forgets: what was open, where the focus goes back to, the messages. */
+const closed = {
+  savedWorkout: null,
+  openWorkout: null,
+  focusWorkout: null,
+  openRide: null,
+  focusRide: null,
+  rideJustSaved: false,
+} as const;
 
 export function navReducer(state: NavState, action: NavAction): NavState {
   switch (action.type) {
     case "go":
-      return state.destination === action.destination && state.openWorkout === null
+      return state.destination === action.destination &&
+        state.openWorkout === null &&
+        state.openRide === null
         ? state
-        : {
-            ...state,
-            destination: action.destination,
-            savedWorkout: null,
-            openWorkout: null,
-            focusWorkout: null,
-          };
+        : { ...state, ...closed, destination: action.destination };
     case "showWorkoutsTab":
       return state.workoutsTab === action.tab ? state : { ...state, workoutsTab: action.tab };
     case "workoutSaved":
       // After saving, the rider is shown where the workout went.
       return {
         ...state,
+        ...closed,
         destination: "workouts",
         workoutsTab: "planned",
         savedWorkout: action.id,
-        openWorkout: null,
-        focusWorkout: null,
       };
     case "openWorkout":
       // From a row of the list, and back from editing it in the Builder.
       return {
         ...state,
+        ...closed,
         destination: "workouts",
         workoutsTab: "planned",
-        savedWorkout: null,
         openWorkout: action.id,
-        focusWorkout: null,
       };
     case "closeWorkout":
       // Back to the list, on the row the workout was opened from.
@@ -88,14 +109,32 @@ export function navReducer(state: NavState, action: NavAction): NavState {
     case "workoutDeleted":
       return { ...state, openWorkout: null, focusWorkout: null };
     case "startWorkout":
+      return { ...state, ...closed, destination: "ride", rideWorkout: action.id };
+    case "openRide":
       return {
         ...state,
-        destination: "ride",
-        savedWorkout: null,
-        openWorkout: null,
-        focusWorkout: null,
-        rideWorkout: action.id,
+        ...closed,
+        destination: "workouts",
+        workoutsTab: "completed",
+        openRide: action.id,
       };
+    case "rideSaved":
+      return {
+        ...state,
+        ...closed,
+        destination: "workouts",
+        workoutsTab: "completed",
+        openRide: action.id,
+        rideJustSaved: true,
+      };
+    case "closeRide":
+      // Back to the Completed list, on the row the ride was opened from.
+      return state.openRide === null
+        ? state
+        : { ...state, ...closed, workoutsTab: "completed", focusRide: state.openRide };
+    case "rideDeleted":
+      // The Delete ride sheet lands on the Completed list.
+      return { ...state, ...closed, workoutsTab: "completed" };
     case "back": {
       const next = systemBack(state);
       return next === "leave" ? state : next;
@@ -105,12 +144,14 @@ export function navReducer(state: NavState, action: NavAction): NavState {
 
 /**
  * Android's system back, when no sheet is open (Android v1 rules of the design):
- * a planned workout's view goes back to the list, as its "Workouts" link does; Builder,
+ * a planned workout's or a completed ride's view goes back to the list, as its "Workouts"
+ * link does; Builder,
  * Ride and Profile go to the Workouts list; the Workouts list leaves the app.
  * Back follows these fixed rules, not a history of visited views.
  */
 export function systemBack(state: NavState): NavState | "leave" {
   if (state.openWorkout !== null) return navReducer(state, { type: "closeWorkout" });
+  if (state.openRide !== null) return navReducer(state, { type: "closeRide" });
   if (state.destination === "workouts") return "leave";
   return navReducer(state, { type: "go", destination: "workouts" });
 }

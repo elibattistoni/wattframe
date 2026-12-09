@@ -18,6 +18,9 @@ describe("navReducer", () => {
       openWorkout: null,
       focusWorkout: null,
       rideWorkout: null,
+      openRide: null,
+      focusRide: null,
+      rideJustSaved: false,
     });
   });
 
@@ -119,4 +122,52 @@ test("the back action does what system back says, and nothing where back leaves 
   const builder = navReducer(initialNavState, { type: "go", destination: "builder" });
   expect(navReducer(builder, { type: "back" })).toEqual(systemBack(builder));
   expect(navReducer(initialNavState, { type: "back" })).toBe(initialNavState);
+});
+
+describe("a completed ride's view", () => {
+  test("opens from the Completed list and goes back to its row", () => {
+    const open = navReducer(at({ workoutsTab: "completed" }), { type: "openRide", id: "r1" });
+    expect(open).toEqual(at({ workoutsTab: "completed", openRide: "r1" }));
+    const back = navReducer(open, { type: "closeRide" });
+    expect(back).toEqual(at({ workoutsTab: "completed", focusRide: "r1" }));
+    expect(navReducer(back, { type: "closeRide" })).toBe(back);
+  });
+
+  test("system back closes it, as its Workouts link does", () => {
+    const open = at({ workoutsTab: "completed", openRide: "r1" });
+    expect(systemBack(open)).toEqual(at({ workoutsTab: "completed", focusRide: "r1" }));
+  });
+
+  test("after Delete ride the Completed list shows, with no row to return to", () => {
+    const open = at({ workoutsTab: "completed", openRide: "r1" });
+    expect(navReducer(open, { type: "rideDeleted" })).toEqual(at({ workoutsTab: "completed" }));
+  });
+
+  test("End and save opens the ride with its message, from anywhere; leaving forgets it", () => {
+    const saved = navReducer(at({ destination: "ride", openWorkout: "w1" }), {
+      type: "rideSaved",
+      id: "r1",
+    });
+    expect(saved).toEqual(at({ workoutsTab: "completed", openRide: "r1", rideJustSaved: true }));
+    expect(navReducer(saved, { type: "closeRide" }).rideJustSaved).toBe(false);
+    expect(navReducer(saved, { type: "go", destination: "workouts" })).toEqual(
+      at({ workoutsTab: "completed" }),
+    );
+  });
+
+  test("a bottom-bar tap leaves it, also for the Workouts destination it is in", () => {
+    const open = at({ workoutsTab: "completed", openRide: "r1" });
+    expect(navReducer(open, { type: "go", destination: "profile" })).toEqual(
+      at({ destination: "profile", workoutsTab: "completed" }),
+    );
+  });
+
+  test("opening a planned workout closes a ride, and the other way round", () => {
+    const ride = at({ workoutsTab: "completed", openRide: "r1" });
+    expect(navReducer(ride, { type: "openWorkout", id: "w1" })).toEqual(at({ openWorkout: "w1" }));
+    const workout = at({ openWorkout: "w1" });
+    expect(navReducer(workout, { type: "openRide", id: "r1" })).toEqual(
+      at({ workoutsTab: "completed", openRide: "r1" }),
+    );
+  });
 });
