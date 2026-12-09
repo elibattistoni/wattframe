@@ -1,6 +1,7 @@
 import type { RideSummary } from "../domain/rideSummary";
 import { ZONES, type ZoneId } from "../domain/zones";
 import type { FileStore } from "./fileStore";
+import { isWorkoutId } from "./workoutFiles";
 
 /**
  * What the Completed list shows of each ride, kept so it is not worked out again from the
@@ -14,9 +15,10 @@ const FILE = "ride-summaries.json";
 
 /**
  * Raise it when what a summary holds, or how it is worked out, changes (the category rule,
- * the thumbnail): every summary is then worked out again.
+ * the thumbnail): every summary is then worked out again. 2: the planned workout's id
+ * (`workoutId`), for the done count on the Planned side.
  */
-export const SUMMARY_VERSION = 1;
+export const SUMMARY_VERSION = 2;
 
 const ZONE_IDS = new Set<number>(ZONES.map((zone) => zone.id));
 const isZone = (value: unknown): value is ZoneId =>
@@ -38,6 +40,7 @@ export function isSummary(value: unknown): value is RideSummary {
     isZone(s.category) &&
     isCount(s.seconds) &&
     typeof s.damaged === "boolean" &&
+    (s.workoutId === null || isWorkoutId(s.workoutId)) &&
     Array.isArray(s.shape) &&
     s.shape.every(
       (part: unknown) =>
@@ -58,7 +61,7 @@ function parse(text: string): RideSummary[] | null {
     // One summary that cannot be used is worked out again; the others are kept.
     return rides
       .filter(isSummary)
-      .map(({ id, name, startedWallMs, category, seconds, shape, damaged }) => ({
+      .map(({ id, name, startedWallMs, category, seconds, shape, damaged, workoutId }) => ({
         id,
         name,
         startedWallMs,
@@ -66,6 +69,7 @@ function parse(text: string): RideSummary[] | null {
         seconds,
         shape: shape.map(({ zone, seconds: partSeconds }) => ({ zone, seconds: partSeconds })),
         damaged,
+        workoutId,
       }));
   } catch {
     return null;

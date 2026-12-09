@@ -93,7 +93,9 @@ test("an option of the Sort sheet re-sorts the list and closes the sheet", () =>
   expect(sheet().getByRole("heading", { name: "Sort" })).toBeTruthy();
   expect(sheet().getByRole<HTMLInputElement>("radio", { name: "Newest first" }).checked).toBe(true);
   expect(
-    sheet().getByText("Planned workouts are dated by the day they were created."),
+    sheet().getByText(
+      "Planned workouts are dated by their latest activity: last done, or created if never done.",
+    ),
   ).toBeTruthy();
 
   fireEvent.click(sheet().getByRole("radio", { name: "Name A–Z" }));

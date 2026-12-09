@@ -105,7 +105,12 @@ export function RideReadyView({ saved = null, onStart, plan }: RideReadyViewProp
           {item === "free" ? (
             <FreeRidePanel saved={item === mode ? saved : null} onStart={onStart} />
           ) : (
-            <PlannedPanel {...plan} saved={item === mode ? saved : null} onStart={onStart} />
+            <PlannedPanel
+              {...plan}
+              saved={item === mode ? saved : null}
+              onStart={onStart}
+              shown={item === mode}
+            />
           )}
         </div>
       ))}

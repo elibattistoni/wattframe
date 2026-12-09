@@ -17,6 +17,11 @@ export interface RideSummary {
   shape: { zone: ZoneId; seconds: number }[];
   /** Something of the recording could not be read, so the summary may be incomplete. */
   damaged: boolean;
+  /**
+   * The planned workout the ride was ridden from, by id: what the Planned side counts as
+   * done. Null for a free ride, and for a planned ride recorded before rides kept the id.
+   */
+  workoutId: string | null;
 }
 
 /** How many stretches the thumbnail of a ride has at most: one per 2 px of its 56. */
@@ -100,8 +105,14 @@ export function rideShape(
 /**
  * A ride as the Completed list shows it. Its zones and its category come from the FTP it
  * was ridden at; [fallbackFtp] (the rider's FTP now) serves only a ride recorded without one.
+ * [workoutId] is the planned workout it was ridden from, as its `info` says (`planStart.ts`
+ * reads it).
  */
-export function summarizeRide(ride: RecordedRide, fallbackFtp: number): RideSummary {
+export function summarizeRide(
+  ride: RecordedRide,
+  fallbackFtp: number,
+  workoutId: string | null,
+): RideSummary {
   const ftp = ride.ftp ?? fallbackFtp;
   const power = threeSecondPower(ride.rows);
   const workoutMs = ride.end?.workoutMs ?? ride.rows.workoutMs[ride.rows.workoutMs.length - 1] ?? 0;
@@ -113,5 +124,6 @@ export function summarizeRide(ride: RecordedRide, fallbackFtp: number): RideSumm
     seconds: Math.round(workoutMs / 1000),
     shape: rideShape(power, ftp),
     damaged: ride.droppedLines > 0 || ride.unreadableFiles.length > 0,
+    workoutId,
   };
 }

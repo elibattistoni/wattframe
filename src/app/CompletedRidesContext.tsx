@@ -1,8 +1,10 @@
 import { App as CapacitorApp } from "@capacitor/app";
 import { Capacitor, type PluginListenerHandle } from "@capacitor/core";
-import { createContext, use, useCallback, useRef, useState } from "react";
+import { createContext, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { doneByWorkout, type Done } from "../domain/plannedDone";
 import { infoWithName } from "../domain/rideDetail";
 import { rideName, summarizeRide, type RideSummary } from "../domain/rideSummary";
+import { plannedWorkoutId } from "../features/ride/planStart";
 import { engine, type RecordedRide, type WattFrameEnginePlugin } from "../platform/engine";
 import type { FileStore } from "../storage/fileStore";
 import {
@@ -214,11 +216,13 @@ export async function loadCompleted(
   for (const entry of rides) {
     const saved = entry.ftp === null ? undefined : kept.get(entry.id);
     // The same id and the same start to the millisecond and time ridden: the same ride. An id
-    // can come back (a ride deleted, another started in the same second).
+    // can come back (a ride deleted, another started in the same second). Only a planned
+    // ride has a workout: a kept summary that gives one to a free ride is worked out again.
     const known =
       saved &&
       saved.startedWallMs === entry.startedWallMs &&
-      saved.seconds === Math.round(entry.end.workoutMs / 1000)
+      saved.seconds === Math.round(entry.end.workoutMs / 1000) &&
+      (saved.workoutId === null || entry.mode === "plan")
         ? saved
         : undefined;
     const newName = renamed.get(entry.id);
@@ -277,7 +281,8 @@ function usableRows(rows: RecordedRide["rows"]): boolean {
 function summed(ride: RecordedRide, fallbackFtp: number): RideSummary | null {
   if (typeof ride.rows !== "object" || ride.rows === null || !usableRows(ride.rows)) return null;
   try {
-    const summary = summarizeRide(ride, fallbackFtp);
+    const workoutId = ride.mode === "plan" ? plannedWorkoutId(ride.info) : null;
+    const summary = summarizeRide(ride, fallbackFtp, workoutId);
     return isSummary(summary) ? summary : null;
   } catch {
     return null;
@@ -288,4 +293,18 @@ export function useCompletedRides(): CompletedRidesValue {
   const value = use(CompletedRidesContext);
   if (!value) throw new Error("useCompletedRides needs a CompletedRidesProvider above it");
   return value;
+}
+
+/**
+ * How often each planned workout was ridden, and when last, from the completed rides; null
+ * until they are read, or when they cannot be. With [follow] the view reads them as it opens
+ * and whenever a ride ends; the Workouts view leaves it out, as it follows them already.
+ */
+export function useDoneByWorkout({ follow: following = true } = {}): Map<string, Done> | null {
+  const { completed, follow } = useCompletedRides();
+  useEffect(() => (following ? follow() : undefined), [following, follow]);
+  return useMemo(
+    () => (completed.status === "ready" ? doneByWorkout(completed.rides) : null),
+    [completed],
+  );
 }
