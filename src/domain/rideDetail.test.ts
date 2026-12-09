@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { recordedRide } from "../test/recordedRide";
-import { CHART_POINTS, infoWithName, rideDetail, rideSegments } from "./rideDetail";
+import { CHART_POINTS, infoWithName, rideBlocks, rideDetail, rideSegments } from "./rideDetail";
 
 // FTP 200: Z1 to 110 W, Z2 to 150 W, Z3 to 180 W, Z4 to 210 W.
 const FTP = 200;
@@ -245,4 +245,63 @@ test("a new name keeps the rest of the ride's info", () => {
     expect(JSON.parse(infoWithName(damaged, "Hills") ?? "")).toEqual({ version: 1, name: "Hills" });
   }
   expect(infoWithName(JSON.stringify({ pad: "x".repeat(64 * 1024) }), "Hills")).toBeNull();
+});
+
+test("a planned ride's blocks: one row a step, intervals counted in rounds", () => {
+  // Warm-up, 2 rounds of 60 s at 200 W and 30 s at 100 W, then 60 s at 160 W: block
+  // indexes as labels, as the Ride ready view starts a plan.
+  const ride = recordedRide(
+    [
+      { seconds: 60, watts: 120, target: { watts: 90, toWatts: 150, seconds: 60, label: "0" } },
+      { seconds: 60, watts: 198, heartRate: 150, target: { watts: 200, label: "1" } },
+      { seconds: 30, watts: 101, target: { watts: 100, label: "1" } },
+      { seconds: 10, watts: 0, state: "paused" },
+      { seconds: 60, watts: 202, target: { watts: 200, label: "1" } },
+      { seconds: 30, watts: 99, target: { watts: 100, label: "1" } },
+      { seconds: 60, watts: 160, cadence: null, target: { watts: 160, label: "2" } },
+    ],
+    { ftp: FTP, mode: "plan" },
+  );
+  const kept = [{ type: "warm-up" }, { type: "intervals" }, { type: "steady" }];
+  const rows = rideBlocks(ride, kept, FTP);
+  expect(
+    rows.map(({ kind, name, round, seconds, target, averagePower }) => [
+      kind,
+      name,
+      round ? `${round.number} of ${round.of}` : null,
+      seconds,
+      `${target.from}-${target.to}`,
+      averagePower,
+    ]),
+  ).toEqual([
+    ["ramp", "Warm-up", null, 60, "90-150", 120],
+    ["steady", "Work", "1 of 2", 60, "200-200", 198],
+    ["steady", "Recovery", "1 of 2", 30, "100-100", 101],
+    // The paused seconds are not ridden: they count in no row.
+    ["steady", "Work", "2 of 2", 60, "200-200", 202],
+    ["steady", "Recovery", "2 of 2", 30, "100-100", 99],
+    ["steady", "Tempo", null, 60, "160-160", 160],
+  ]);
+  expect(rows[1]?.averageHeartRate).toBe(150);
+  expect(rows[5]?.averageCadence).toBeNull();
+});
+
+test("a planned ride ended early shows the blocks it reached; a ramp without its block is a Ramp", () => {
+  const ride = recordedRide(
+    [{ seconds: 30, watts: 100, target: { watts: 90, toWatts: 150, seconds: 600, label: "0" } }],
+    { ftp: FTP, mode: "plan" },
+  );
+  // The engine writes every step of the plan when it starts.
+  ride.steps.push({
+    index: 1,
+    startMs: 600_000,
+    durationMs: 600_000,
+    startW: 170,
+    endW: 170,
+    label: "1",
+  });
+  const rows = rideBlocks(ride, null, FTP);
+  expect(rows.map(({ name, seconds, rising }) => [name, seconds, rising])).toEqual([
+    ["Ramp", 30, true],
+  ]);
 });
