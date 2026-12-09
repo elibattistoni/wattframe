@@ -956,15 +956,17 @@ while one exists.
   of Pause. After a lost trainer the target reads "170 W after Resume": the app does not
   assume the trainer still holds it.
 - **When the ride ends**, `RideView` finds its end in `lastEnded` (also an end whose event
-  it missed), switches the Ride ready view to the tab of the mode ridden and, after End and
-  save, says "Ride saved" above Start. When the engine counted write errors
-  (`lastEnded.writeErrors`), it says "The ride ended, but the phone could not store all of
-  it" instead: the ride may be missing from the Completed list. **Temporary, until the
-  completed workout view (R0.2 slice 7):** "Ride saved" stands in for it. The focus moves
-  to the title of the new view when a ride starts, ends or takes the place of another.
+  it missed) and switches the Ride ready view to the tab of the mode ridden. After End and
+  save, the ride's Completed workout view opens (`onSaved`, the `rideSaved` action), with
+  "Workout complete · saved in Completed"; the Ride ready view is not shown on the way.
+  When the engine counted write errors (`lastEnded.writeErrors`), the Ride ready view stays
+  and says "The ride ended, but the phone could not store all of it": the ride may be
+  missing from the Completed list. After Discard ride, or a plan that ended by itself, it
+  says nothing. (`RideView` without `onSaved` says "Ride saved" above Start.) The focus
+  moves to the title of the new view when a ride starts, ends or takes the place of another.
 - **The shell during a ride** (`App.tsx`): while a ride exists the bottom bar is hidden and
   the Ride destination is shown, also for a ride found when the app starts; when it ends,
-  the Ride ready view is there. One line on the Ride ready view says that the trainer and
+  the Ride ready view is there, or the ride's own view after End and save. One line on the Ride ready view says that the trainer and
   the heart rate monitor are simulated; it goes when real devices arrive (R0.3).
 
 ## Sheets
