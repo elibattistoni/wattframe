@@ -1106,6 +1106,33 @@ class RecordingTest {
     }
 
     @Test
+    fun `a completed ride whose folder cannot be checked is not deleted, nor reported gone`() {
+        val ride = start(RideMode.FREE, listOf(steady(0, 120, "Z2")))
+        ride.bench.time.advance(3_000)
+        assertTrue(ride.bench.engine.end())
+        val store = nextLaunch()
+
+        // The sessions folder cannot be searched (not when the tests run as root).
+        assertTrue(root.setExecutable(false))
+        try {
+            if (!File(root, ride.id).exists()) {
+                assertFalse(store.deleteRecorded(ride.id))
+                assertFalse(store.delete(ride.id))
+            }
+        } finally {
+            root.setExecutable(true)
+        }
+        assertTrue(File(root, ride.id).isDirectory)
+        assertNotNull(store.read(ride.id))
+
+        // Once it can be checked again, Delete works, and a second one finds it gone.
+        assertTrue(store.deleteRecorded(ride.id))
+        assertFalse(File(root, ride.id).exists())
+        assertTrue(store.deleteRecorded(ride.id))
+        assertTrue(store.delete(ride.id))
+    }
+
+    @Test
     fun `an end file that cannot be written leaves the interrupted ride as it was`() {
         val ride = start(RideMode.FREE, listOf(steady(0, 120, "Z2")))
         ride.bench.time.advance(3_000)

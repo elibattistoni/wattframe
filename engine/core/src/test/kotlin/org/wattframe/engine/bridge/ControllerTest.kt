@@ -677,6 +677,22 @@ class ControllerTest {
     }
 
     @Test
+    fun `a ride whose folder cannot be checked is not reported deleted`() {
+        val id = rideAndEnd(free, 3)
+        // The sessions folder cannot be searched (not when the tests run as root).
+        assertTrue(root.setExecutable(false))
+        try {
+            if (!File(root, id).exists()) {
+                assertEquals(mapOf("done" to false), controller.deleteRide(mapOf("id" to id)))
+            }
+        } finally {
+            root.setExecutable(true)
+        }
+        assertTrue(File(root, id).isDirectory)
+        assertEquals(listOf(id), ridesOf(controller.listRides()).map { it["id"] })
+    }
+
+    @Test
     fun `a ride is deleted only by an id the engine makes`() {
         File(folder, "outside").mkdirs()
         for (id in listOf("../outside", "..", "", "sessions", "20261208-204512/..")) {

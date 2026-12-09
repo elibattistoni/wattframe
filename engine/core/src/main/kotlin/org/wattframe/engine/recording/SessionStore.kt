@@ -206,14 +206,15 @@ class SessionStore internal constructor(private val root: File, private val sink
     /**
      * Removes a completed ride on the rider's request: as [delete], but only a folder that
      * reads as this ride ([entry]) and ended properly without being discarded, the rides the
-     * Completed list shows. True if there is no folder: the ride is gone either way. Anything
-     * else (a start that failed, a header naming another ride, a newer version, a ride that
-     * did not end properly and may still be recovered, a discard whose removal failed) is left
-     * for the engine's own handling.
+     * Completed list shows. True if there is certainly no folder: the ride is gone either way;
+     * a folder that cannot be checked is not gone. Anything else (a start that failed, a header
+     * naming another ride, a newer version, a ride that did not end properly and may still be
+     * recovered, a discard whose removal failed) is left for the engine's own handling.
      */
     fun deleteRecorded(id: String): Boolean {
         if (!isId(id) || id in open || rootIsLink()) return false
-        if (!Files.exists(File(root, id).toPath(), LinkOption.NOFOLLOW_LINKS)) return true
+        // Gone only if certainly not there: a folder that cannot be checked is not gone.
+        if (Files.notExists(File(root, id).toPath(), LinkOption.NOFOLLOW_LINKS)) return true
         val end = entry(id)?.end ?: return false
         if (end.reason == EndReason.DISCARDED) return false
         return delete(id)
@@ -289,13 +290,15 @@ class SessionStore internal constructor(private val root: File, private val sink
     }
 
     /**
-     * Removes a ride and everything recorded of it. False if it could not be removed, or is
-     * still being recorded.
+     * Removes a ride and everything recorded of it. True if it was removed, or its folder is
+     * certainly not there. False if it could not be removed, its folder cannot be checked, or
+     * it is still being recorded.
      */
     fun delete(id: String): Boolean {
         if (!isId(id) || id in open || rootIsLink()) return false
         val dir = File(root, id)
-        if (!Files.exists(dir.toPath(), LinkOption.NOFOLLOW_LINKS)) return true
+        // Gone only if certainly not there: a folder that cannot be checked is not gone.
+        if (Files.notExists(dir.toPath(), LinkOption.NOFOLLOW_LINKS)) return true
         return try {
             Disk.removeRide(dir)
             true
