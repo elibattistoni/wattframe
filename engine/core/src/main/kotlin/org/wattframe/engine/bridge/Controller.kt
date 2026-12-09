@@ -109,9 +109,9 @@ class Controller(
 
     /**
      * One call of the plugin, by its method name: `getState` answers the state itself,
-     * `listRides` and `readRide` the recorded rides ([listRides], [readRide]),
-     * `setRideInfo` and `deleteRide` `{ done }` ([setRideInfo], [deleteRide]), every other
-     * method `{ done, state }` or `{ result, state }`.
+     * `listRides`, `readRide` and `readRideSoFar` the recorded rides ([listRides], [readRide],
+     * [readRideSoFar]), `setRideInfo` and `deleteRide` `{ done }` ([setRideInfo], [deleteRide]),
+     * every other method `{ done, state }` or `{ result, state }`.
      *
      * @throws BadRequest for an unknown method or a request that cannot be used.
      * @throws RecordingFailed as [start].
@@ -131,6 +131,7 @@ class Controller(
             "changeTarget" -> changeTarget(data)
             "listRides" -> return Reply(listRides(), rideExists(state()))
             "readRide" -> return Reply(readRide(data), rideExists(state()))
+            "readRideSoFar" -> return Reply(readRideSoFar(), rideExists(state()))
             "setRideInfo" -> return Reply(setRideInfo(data), rideExists(state()))
             "deleteRide" -> return Reply(deleteRide(data), rideExists(state()))
             else -> throw BadRequest("unknown method: $method")
@@ -193,6 +194,18 @@ class Controller(
     fun deleteRide(request: Map<String, Any?>): Map<String, Any?> {
         val id = Requests.rideId(request)
         return mapOf("done" to (id != rideId && store.deleteRecorded(id)))
+    }
+
+    /**
+     * `{ ride }`: what the ride being recorded holds so far ([Results.recording]), read from
+     * its files as they are now: every whole line, no end. Null when there is no ride. The
+     * free Ride view lists the segments ridden so far from it ("This ride so far"), with the
+     * same rule as the completed ride, and needs no store of its own: an interface that was
+     * made again mid-ride reads the same.
+     */
+    fun readRideSoFar(): Map<String, Any?> {
+        val recording = rideId?.let { store.read(it) }
+        return mapOf("ride" to recording?.let(Results::recording))
     }
 
     fun state(): Map<String, Any?> = Results.snapshot(engine.snapshot(), rideId) + ("lastEnded" to lastEnded)

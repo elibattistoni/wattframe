@@ -212,6 +212,11 @@ export interface WattFrameEnginePlugin {
    */
   readRide(request: { id: string }): Promise<{ ride: RecordedRide | null }>;
   /**
+   * What the ride being recorded holds so far, read from its files as they are now: its
+   * steps and rows up to the last whole second, with no end. Null when there is no ride.
+   */
+  readRideSoFar(): Promise<{ ride: RecordedRide | null }>;
+  /**
    * Replaces what the interface kept with a completed ride (its `info`) with `info`, as
    * given: a new name, for example. `done` is false, and nothing changed, if there is no
    * such ride or it is the ride being recorded. Rejects (`ENGINE_ERROR`) if it could not be
