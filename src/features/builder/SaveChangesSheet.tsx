@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { cleanWorkoutName } from "../../domain/workoutName";
 import { PrimaryButton, SecondaryButton } from "../../ui/Button";
 import { NameField } from "../../ui/NameField";
@@ -31,7 +31,11 @@ const CHOICES: { choice: Choice; title: string; detail: string }[] = [
   },
 ];
 
-/** Saves an edit of a planned workout: over the original, or as a new workout. */
+/**
+ * Saves an edit of a planned workout: over the original, or as a new workout. The sheet,
+ * not the name, takes the focus: the choice is what is asked, and a focused field would open
+ * the keyboard over the two options.
+ */
 export function SaveChangesSheet({
   original,
   onUpdate,
@@ -39,7 +43,6 @@ export function SaveChangesSheet({
   onClose,
 }: SaveChangesSheetProps) {
   const group = useId();
-  const fieldRef = useRef<HTMLInputElement>(null);
   const [typed, setTyped] = useState(original);
   const [choice, setChoice] = useState<Choice>("update");
   const [saving, setSaving] = useState(false);
@@ -66,10 +69,9 @@ export function SaveChangesSheet({
       subtitle={`You edited “${original}”`}
       onClose={onClose}
       busy={saving}
-      initialFocus={fieldRef}
     >
       <form className={styles.form} onSubmit={(event) => void save(event)}>
-        <NameField ref={fieldRef} value={typed} onChange={setTyped} readOnly={saving} />
+        <NameField value={typed} onChange={setTyped} readOnly={saving} />
         <div role="radiogroup" aria-label="How to save" className={styles.choices}>
           {CHOICES.map((item) => (
             <label key={item.choice} className={styles.choice}>

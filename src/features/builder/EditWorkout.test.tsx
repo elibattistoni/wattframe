@@ -80,9 +80,11 @@ test("Update replaces the workout, keeps its id and date, and opens its view", a
 
   const sheet = screen.getByRole("dialog", { name: "Save changes" });
   expect(within(sheet).getByText("You edited “Threshold 2×12”")).toBeTruthy();
-  expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Name" }).value).toBe(
-    "Threshold 2×12",
-  );
+  const name = screen.getByRole<HTMLInputElement>("textbox", { name: "Name" });
+  expect(name.value).toBe("Threshold 2×12");
+  // The sheet takes the focus, not the name: a focused field would open the keyboard.
+  expect(sheet.contains(document.activeElement)).toBe(true);
+  expect(document.activeElement).not.toBe(name);
   expect(
     screen.getByRole<HTMLInputElement>("radio", { name: /^Update the original/ }).checked,
   ).toBe(true);
