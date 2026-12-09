@@ -1,34 +1,75 @@
-import { workoutFtp } from "../../domain/ftp";
+import { isValidFtp, workoutFtp } from "../../domain/ftp";
 import { expand, isBlock, keptBlock, type Block } from "../../domain/workout";
 import type { StartRequest, StartResult } from "../../platform/engine";
-import type { Workout } from "../../storage/workoutFiles";
+import { isWorkoutId, type Workout } from "../../storage/workoutFiles";
+
+/**
+ * What the "Planned workout" tab rides: a planned workout, or a workout taken from a
+ * completed ride by "Ride again". `id` is the planned workout it is, or was taken from; a
+ * free ride's blocks have none.
+ */
+export interface RideWorkout extends Pick<Workout, "name" | "blocks" | "ftp"> {
+  id?: string;
+}
 
 /**
  * What the engine is asked for when a planned workout starts: its steps in watts, at the
  * workout's own FTP or the Profile's (`workoutFtp`), and what is kept with the ride.
  */
-export function planRequest(workout: Workout, profileFtp: number): StartRequest {
+export function planRequest(workout: RideWorkout, profileFtp: number): StartRequest {
   const ftp = workoutFtp(workout.ftp, profileFtp);
   return { mode: "plan", steps: expand(workout.blocks, ftp), ftp, info: planRideInfo(workout) };
 }
 
 /**
  * What is kept with a planned ride: its name, for the views that list and show recorded
- * rides, and the workout as built (its blocks, and its own FTP if it has one), so the ride
- * can be shown and ridden again after the workout was edited or deleted. The engine never
- * reads it.
+ * rides; the planned workout's id, so its Completed view can open it while it exists; and
+ * the workout as built (its blocks, and its own FTP if it has one), so the ride can be shown
+ * and ridden again after the workout was edited or deleted. The engine never reads it.
  */
-export function planRideInfo(workout: Pick<Workout, "name" | "blocks" | "ftp">): string {
+export function planRideInfo(workout: RideWorkout): string {
   const kept: { blocks: Block[]; ftp?: number } = { blocks: workout.blocks.map(keptBlock) };
   if (workout.ftp !== undefined) kept.ftp = workout.ftp;
-  const whole = JSON.stringify({ version: 1, name: workout.name, workout: kept });
+  const id = workout.id === undefined ? {} : { workoutId: workout.id };
+  const whole = JSON.stringify({ version: 1, name: workout.name, ...id, workout: kept });
   // The engine refuses an `info` over 64 KB, and a start it refuses would be refused every
-  // time. A workout that big (hundreds of blocks) keeps only its name: the ride still starts,
-  // and its ramps are named by their watts.
+  // time. A workout that big (hundreds of blocks) keeps only its name and id: the ride still
+  // starts, and its ramps are named by their watts.
   if (fits(whole)) return whole;
-  const named = JSON.stringify({ version: 1, name: workout.name });
+  const named = JSON.stringify({ version: 1, name: workout.name, ...id });
   // A name of 60 characters can still be huge (combining marks): then the ride gets a plain one.
-  return fits(named) ? named : JSON.stringify({ version: 1, name: "Planned workout" });
+  return fits(named) ? named : JSON.stringify({ version: 1, name: "Planned workout", ...id });
+}
+
+/** A ride's `info` as an object, or null when it is none (not JSON, or no object). */
+function infoObject(info: string | null): Record<string, unknown> | null {
+  try {
+    const data: unknown = JSON.parse(info ?? "null");
+    return typeof data === "object" && data !== null && !Array.isArray(data)
+      ? (data as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The planned workout a ride was ridden from, by id, or null: a free ride, a planned ride
+ * recorded before rides kept the id, or `info` that is damaged.
+ */
+export function plannedWorkoutId(info: string | null): string | null {
+  const id = infoObject(info)?.workoutId;
+  return isWorkoutId(id) ? id : null;
+}
+
+/** The workout's own FTP kept with a planned ride, or undefined when it followed the Profile. */
+export function plannedFtp(info: string | null): number | undefined {
+  const workout = infoObject(info)?.workout;
+  const ftp =
+    typeof workout === "object" && workout !== null
+      ? (workout as { ftp?: unknown }).ftp
+      : undefined;
+  return isValidFtp(ftp) ? ftp : undefined;
 }
 
 const fits = (info: string) => new TextEncoder().encode(info).length <= INFO_MAX_BYTES;

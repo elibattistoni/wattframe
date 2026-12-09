@@ -1,9 +1,17 @@
 import { expect, test } from "vitest";
 import type { Workout } from "../../storage/workoutFiles";
-import { INFO_MAX_BYTES, plannedBlocks, planRequest, planRideInfo, startFailed } from "./planStart";
+import {
+  INFO_MAX_BYTES,
+  plannedBlocks,
+  plannedFtp,
+  plannedWorkoutId,
+  planRequest,
+  planRideInfo,
+  startFailed,
+} from "./planStart";
 
 const workout: Workout = {
-  id: "w1",
+  id: "0b6f5a3e-2c1d-4e8f-9a7b-6c5d4e3f2a1b",
   name: "Sweet Spot 3×12",
   created: "2026-12-02T08:00:00.000Z",
   blocks: [
@@ -39,13 +47,29 @@ test("a workout with an FTP of its own is ridden at it", () => {
   expect(request.mode === "plan" && request.steps[1]?.watts).toBe(225);
 });
 
-test("the ride keeps the workout's name, blocks and own FTP, nothing else", () => {
+test("the ride keeps the workout's name, id, blocks and own FTP, nothing else", () => {
   expect(JSON.parse(planRideInfo({ ...workout, ftp: 250 }))).toEqual({
     version: 1,
     name: "Sweet Spot 3×12",
+    workoutId: workout.id,
     workout: { blocks: workout.blocks, ftp: 250 },
   });
   expect(JSON.parse(planRideInfo(workout)).workout).not.toHaveProperty("ftp");
+  // Blocks taken from a free ride ("Ride again") are no planned workout.
+  const fromRide = { name: workout.name, blocks: workout.blocks };
+  expect(JSON.parse(planRideInfo(fromRide))).not.toHaveProperty("workoutId");
+});
+
+test("the planned workout's id and own FTP are read back, and only real ones", () => {
+  const info = planRideInfo({ ...workout, ftp: 250 });
+  expect(plannedWorkoutId(info)).toBe(workout.id);
+  expect(plannedFtp(info)).toBe(250);
+  expect(plannedFtp(planRideInfo(workout))).toBeUndefined();
+  expect(plannedWorkoutId(JSON.stringify({ version: 1, name: "Free ride" }))).toBeNull();
+  expect(plannedWorkoutId(JSON.stringify({ workoutId: "../profile" }))).toBeNull();
+  expect(plannedFtp(JSON.stringify({ workout: { ftp: -3 } }))).toBeUndefined();
+  expect(plannedWorkoutId("not json")).toBeNull();
+  expect(plannedWorkoutId(null)).toBeNull();
 });
 
 test("the blocks are read back from the info, and only blocks the app can use", () => {
@@ -61,7 +85,7 @@ test("a start the phone could not store says so", () => {
   expect(startFailed(new Error("x"))).toBe("The ride could not start. Try again.");
 });
 
-test("a workout whose info would pass the engine's 64 KB keeps only its name", () => {
+test("a workout whose info would pass the engine's 64 KB keeps only its name and id", () => {
   const block = (power: number) => ({
     type: "intervals" as const,
     work: { power, seconds: 15 },
@@ -80,6 +104,7 @@ test("a workout whose info would pass the engine's 64 KB keeps only its name", (
       JSON.stringify({
         version: 1,
         name: workout.name,
+        workoutId: workout.id,
         workout: { blocks: sized(count + 1).blocks },
       }),
     ) <= INFO_MAX_BYTES
@@ -87,12 +112,12 @@ test("a workout whose info would pass the engine's 64 KB keeps only its name", (
     count++;
   expect(plannedBlocks(planRideInfo(sized(count)))).toHaveLength(count);
   const over = planRideInfo(sized(count + 1));
-  expect(JSON.parse(over)).toEqual({ version: 1, name: "Sweet Spot 3×12" });
+  expect(JSON.parse(over)).toEqual({ version: 1, name: "Sweet Spot 3×12", workoutId: workout.id });
   expect(bytes(over)).toBeLessThan(INFO_MAX_BYTES);
 });
 
 test("a name too big for the engine gives the ride a plain one", () => {
   const huge = "a" + "\u0301".repeat(33_000);
   const info = planRideInfo({ ...workout, name: huge });
-  expect(JSON.parse(info)).toEqual({ version: 1, name: "Planned workout" });
+  expect(JSON.parse(info)).toEqual({ version: 1, name: "Planned workout", workoutId: workout.id });
 });
