@@ -1,0 +1,158 @@
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
+import { App, BACK_NOTE_MS } from "./App";
+import type { EngineState } from "./platform/engine";
+import { leaveApp, listenToSystemBack } from "./platform/systemBack";
+import { memoryFileStore } from "./storage/fileStore";
+
+// The shell during a ride. The engine is faked: the app's follower and what it is told.
+const fake = vi.hoisted(() => ({
+  onState: null as ((state: EngineState) => void) | null,
+}));
+
+vi.mock("./platform/engine", () => ({
+  engine: {},
+  engineFollower: (onState: (state: EngineState) => void) => {
+    fake.onState = onState;
+    return { stop: () => (fake.onState = null), read: () => undefined };
+  },
+}));
+
+vi.mock("./platform/systemBack", async (original) => ({
+  ...(await original<typeof import("./platform/systemBack")>()),
+  leaveApp: vi.fn(),
+}));
+
+afterEach(() => {
+  vi.mocked(leaveApp).mockClear();
+  vi.useRealTimers();
+});
+
+const noRide: EngineState = {
+  rideId: null,
+  state: "none",
+  holdReason: null,
+  mode: null,
+  sessionMs: 0,
+  workoutMs: 0,
+  totalMs: null,
+  stepIndex: 0,
+  stepCount: 0,
+  stepLabel: "",
+  stepElapsedMs: 0,
+  stepRemainingMs: null,
+  targetW: null,
+  appliedW: null,
+  powerW: null,
+  cadenceRpm: null,
+  heartRateBpm: null,
+  trainer: "ready",
+  heartRate: "ready",
+  rows: 0,
+  missedSeconds: 0,
+  writeErrors: 0,
+  lastEnded: null,
+};
+
+const riding = (changes: Partial<EngineState> = {}): EngineState => ({
+  ...noRide,
+  rideId: "20261209-070000",
+  state: "running",
+  mode: "free",
+  workoutMs: 65_000,
+  stepCount: 1,
+  stepLabel: "Z3",
+  stepElapsedMs: 65_000,
+  targetW: 170,
+  powerW: 168,
+  ...changes,
+});
+
+function engineSays(state: EngineState) {
+  act(() => fake.onState?.(state));
+}
+
+function renderApp() {
+  const stopListening = listenToSystemBack();
+  render(<App store={memoryFileStore()} initialProfile={{ ftp: 205, name: null }} />);
+  return stopListening;
+}
+
+const bottomBar = () => screen.queryByRole("navigation", { name: "Main" });
+const pressBack = () => fireEvent.keyDown(window, { key: "Escape" });
+
+test("during a ride there is no bottom bar; it comes back when the ride ends", () => {
+  const stop = renderApp();
+  engineSays(noRide);
+  fireEvent.click(within(bottomBar() as HTMLElement).getByRole("button", { name: "Ride" }));
+
+  engineSays(riding());
+  expect(bottomBar()).toBeNull();
+  engineSays(riding({ state: "paused" }));
+  expect(bottomBar()).toBeNull();
+  engineSays(riding({ state: "hold", holdReason: "interrupted" }));
+  expect(bottomBar()).toBeNull();
+
+  engineSays(noRide);
+  expect(bottomBar()).not.toBeNull();
+  expect(screen.getByRole("button", { name: "Start free ride" })).toBeTruthy();
+  stop();
+});
+
+test("a ride found when the app starts brings the Ride view, wherever the app opened", () => {
+  const stop = renderApp();
+  expect(screen.getByRole("heading", { name: "No planned workouts yet" })).toBeTruthy();
+
+  engineSays(riding());
+  expect(screen.getByRole("button", { name: "Pause" })).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "No planned workouts yet" })).toBeNull();
+
+  // When it ends, the Ride ready view is there, not the view the app opened on.
+  engineSays(noRide);
+  expect(screen.getByRole("button", { name: "Start free ride" })).toBeTruthy();
+  stop();
+});
+
+test("system back during a ride does nothing to it and says how to stop", () => {
+  vi.useFakeTimers();
+  const stop = renderApp();
+  engineSays(riding());
+
+  pressBack();
+  expect(screen.getByText("Use Pause to stop the ride")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Pause" })).toBeTruthy();
+  expect(leaveApp).not.toHaveBeenCalled();
+
+  act(() => vi.advanceTimersByTime(BACK_NOTE_MS));
+  expect(screen.queryByText("Use Pause to stop the ride")).toBeNull();
+  expect(screen.getByRole("button", { name: "Pause" })).toBeTruthy();
+  stop();
+});
+
+test("system back closes “Pause or end?” first, like Keep riding; on the Paused sheet it does nothing", () => {
+  const stop = renderApp();
+  engineSays(riding());
+
+  fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+  pressBack();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByText("Use Pause to stop the ride")).toBeNull();
+
+  engineSays(riding({ state: "paused" }));
+  pressBack();
+  expect(screen.getByRole("dialog", { name: "Paused" })).toBeTruthy();
+  expect(screen.queryByText("Use Pause to stop the ride")).toBeNull();
+  expect(leaveApp).not.toHaveBeenCalled();
+  stop();
+});
+
+test("after the ride, system back follows the usual rules again", () => {
+  const stop = renderApp();
+  engineSays(riding());
+  engineSays(noRide);
+
+  // From the Ride view, back goes to the Workouts list.
+  pressBack();
+  expect(screen.getByRole("heading", { name: "No planned workouts yet" })).toBeTruthy();
+  stop();
+});
