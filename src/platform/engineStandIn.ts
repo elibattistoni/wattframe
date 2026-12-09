@@ -188,17 +188,37 @@ function sameSecondNumber(id: string): number {
 
 /**
  * How an interrupted ride ended, from what was recorded, as `SessionStore.interruptedEnd`
- * works it out: at its last row or event (or its start); the stand-in records one row every
- * second, so none is missed.
+ * works it out: at its last row or event (or its start), the session never shorter than the
+ * workout. The stand-in records one row every second, the first one second after the start,
+ * so none is missed. Null if a value it needs is not a number (a damaged record): nothing can
+ * be worked out, and the record is left as it is.
  */
-function interruptedEnd(ride: RecordedRide): NonNullable<RecordedRide["end"]> {
+function interruptedEnd(ride: RecordedRide): NonNullable<RecordedRide["end"]> | null {
   const count = ride.rows.wallMs.length;
-  const lastEvent = ride.events.at(-1);
+  const lastEvent: unknown = ride.events.at(-1);
+  if (lastEvent !== undefined && (typeof lastEvent !== "object" || lastEvent === null)) return null;
+  const event = lastEvent as
+    Partial<Record<"wallMs" | "sessionMs" | "workoutMs", unknown>> | undefined;
+  const lastRowWall: unknown = ride.rows.wallMs.at(-1) ?? 0;
+  const lastRowWorkout: unknown = ride.rows.workoutMs.at(-1) ?? 0;
+  const eventWall = event?.wallMs ?? 0;
+  const eventSession = event?.sessionMs ?? 0;
+  const eventWorkout = event?.workoutMs ?? 0;
+  if (
+    !isNumber(lastRowWall) ||
+    !isNumber(lastRowWorkout) ||
+    !isNumber(eventWall) ||
+    !isNumber(eventSession) ||
+    !isNumber(eventWorkout)
+  ) {
+    return null;
+  }
+  const workoutMs = Math.max(lastRowWorkout, eventWorkout);
   return {
     reason: "interrupted",
-    endedWallMs: Math.max(ride.startedWallMs, ride.rows.wallMs.at(-1) ?? 0, lastEvent?.wallMs ?? 0),
-    sessionMs: Math.max((count - 1) * TICK_MS, lastEvent?.sessionMs ?? 0, 0),
-    workoutMs: Math.max(ride.rows.workoutMs.at(-1) ?? 0, lastEvent?.workoutMs ?? 0),
+    endedWallMs: Math.max(ride.startedWallMs, lastRowWall, eventWall),
+    sessionMs: Math.max(count * TICK_MS, eventSession, workoutMs),
+    workoutMs,
     rows: count,
     missedSeconds: 0,
     writeErrors: 0,
@@ -527,7 +547,8 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
   listInterrupted(): Promise<{ rides: InterruptedEntry[] }> {
     const open = this.current()?.id;
     const rides = this.recorded()
-      .filter((ride) => ride.end === null && ride.id !== open)
+      // A record whose end cannot be worked out is never offered: Save could not keep it.
+      .filter((ride) => ride.end === null && ride.id !== open && interruptedEnd(ride) !== null)
       .sort(
         (a, b) =>
           b.startedWallMs - a.startedWallMs || sameSecondNumber(b.id) - sameSecondNumber(a.id),
@@ -554,7 +575,9 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
       if (index < 0) return Promise.resolve({ done: false });
       const ride = stored[index] as RecordedRide;
       if (ride.end !== null) return Promise.resolve({ done: ride.end.reason !== "discarded" });
-      stored[index] = { ...ride, end: interruptedEnd(ride) };
+      const end = interruptedEnd(ride);
+      if (end === null) return Promise.resolve({ done: false });
+      stored[index] = { ...ride, end };
       if (!saveStored(stored)) throw new EngineError("the ride's end could not be written");
       return Promise.resolve({ done: true });
     } catch (e) {
