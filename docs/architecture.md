@@ -291,11 +291,16 @@ before the app is shown (`src/app/Startup.tsx`), so no view has a loading state.
   the Profile FTP.
 - `workouts.json` holds `{ version, ids }`: which workouts exist, in the order they were
   saved. The list comes from this file, never from listing the folder, which Android can
-  report as empty when it failed to read it.
+  report as empty when it failed to read it. A line that is not an id, or repeats one, is
+  skipped and the other ids are kept; an index of another shape or version is set aside.
 - **Saving** writes the workout's file first, then the index. If the index cannot be
   written, the file is on the phone but not listed, so the list is still what the screen
   shows; the Save sheet says so and tries again with the same id, which writes both files
   again and lists the workout once.
+- **After a failed write** the list on the phone is not known: a write can fail after the
+  new index was already in place (the rename worked, the check after it did not). The next
+  write first reads the list again (`WorkoutsContext.tsx`), so it never writes an index
+  without a workout that reached the phone; if that read fails, the write fails too.
 - **Reading** leaves out a workout whose file is missing or cannot be used (the store keeps
   an unusable file aside); the others are still there, and the next save drops its id from
   the index. If the storage cannot be read at all, the app does not open as if there were
@@ -469,7 +474,13 @@ lives above the views so it is still there after a change of tab.
   category, as "60′ Endurance" or "7:30 Tempo". A name is needed, trimmed and at most 60
   characters as a reader counts them. After saving, the Workouts view opens on Planned and
   the Builder starts again empty. If the emptied draft cannot be written, the blocks stay
-  in the Builder; the workout is saved all the same.
+  in the Builder and it says "Saved, but the Builder could not be emptied" with "Try
+  again"; the workout is saved all the same. Any change written after that ends the offer,
+  so trying again never empties newer blocks.
+- **The message and Save workout** sit in an area at the bottom of the view that stays in
+  place and takes the room it needs (`.footer`). When the view is too short for both, the
+  view scrolls under that area, so nothing written is covered for good. On a 360 × 728
+  view the FTP row is 16 px shorter, so "Block deleted · Undo" fits without scrolling.
 
 ## Planned workouts list
 
@@ -483,8 +494,12 @@ holds them above the views, written first and shown after, like the profile and 
   year when it is not the current one). The row takes plain values and knows nothing about
   planned workouts, so the Completed list can use it for rides. Rows cannot be opened yet:
   the Planned workout view comes in slice 6.
-- **The shape** draws one part per block, as wide as the block is long and as tall as its
-  zone is hard (8 px for Z1 to 29 px for Z6, in a 56 × 30 box).
+- **The shape** is a small picture (56 × 30): neighbouring blocks in one zone make one
+  part, each part as wide as its share of the time and as tall as its zone is hard (8 px for
+  Z1 to 29 px for Z6). However many blocks there are, the parts stay inside the box.
+- **Dates** (`src/domain/dates.ts`) use a fixed list of three-letter months ("5 Sep"), not
+  the phone's date library, which writes "Sept" on some versions. The day and the year are
+  both taken in the time zone the phone is in at that moment.
 - **After saving**, the new workout is marked "New" and the message says "Saved · <name> is
   in Planned". Both last until the Workouts view is left; the other tab does not end them.
   The navigation state holds the id (`savedWorkout` in `navigation.ts`).
@@ -612,6 +627,6 @@ Measured with `npm run size` after `npm run build`.
 | 2026-12-08 | Slice 2: storage, Profile, sheet | 253.8 kB (80.9 kB) | 12.5 kB (3.3 kB) | 170.5 kB |
 | 2026-12-08 | Slice 3: first launch, name      | 259.6 kB (82.7 kB) | 15.5 kB (3.7 kB) | 170.5 kB |
 | 2026-12-08 | Slice 4: Builder, zone blocks    | 279.2 kB (88.9 kB) | 26.1 kB (5.3 kB) | 170.5 kB |
-| 2026-12-08 | Slice 5: save, Planned list      | 287.0 kB (91.5 kB) | 29.7 kB (5.8 kB) | 170.5 kB |
+| 2026-12-08 | Slice 5: save, Planned list      | 288.0 kB (91.9 kB) | 29.5 kB (5.8 kB) | 170.5 kB |
 
 The baseline is React itself plus the four font files. The debug APK is 9.1 MB.
