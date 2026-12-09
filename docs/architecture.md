@@ -293,10 +293,13 @@ Rules, each with a test:
   is not); its rows are the whole rows `rows.csv` holds, and every whole second up to that
   moment without one is missed, as at a normal end (also seconds after the last row: the
   engine writes `tick_gap` before the row that follows it). `rows.csv`, `events.csv` and
-  `steps.csv` are never touched: a line cut off stays dropped, as the reader reports it. A
-  second Save is `true` and writes nothing; a discarded ride is not saved. `discardInterrupted`
-  removes only a ride without an end; a completed ride is deleted with `deleteRecorded`, which
-  still refuses an interrupted one.
+  `steps.csv` are never touched: a line cut off stays dropped, as the reader reports it, and
+  a file that is missing is saved around. A file that is there but cannot be read now (an
+  input/output error) makes Save fail, writing nothing, so it can be tried again: ending the
+  ride on part of its rows would be for good. A second Save is `true` and writes nothing; a
+  discarded ride is not saved. `discardInterrupted` removes only a ride without an end, and
+  says the ride is gone only if its folder is certainly not there; a completed ride is
+  deleted with `deleteRecorded`, which still refuses an interrupted one.
 - **An `end.csv` that is there but cannot be read is never replaced or removed** as
   interrupted: one cut off, from a newer version, with a reason this version does not know,
   not a plain file, or that cannot be opened. The ride may have ended, so it is neither
@@ -397,9 +400,9 @@ says there is no ride.
   stand-in's disk; the app never reads it. Each stored ride is checked alone, so a damaged one
   hides only itself. A ride is kept only once it ends, so a reload during a ride loses it
   rather than leaving it interrupted: the tests put an interrupted ride (`end: null`,
-  `interruptedRide()`) there instead. An interrupted record whose times are not numbers is
-  never offered or saved, and stays as it is. Capacitor loads the stand-in only in a browser
-  (`registerPlugin`'s `web`), so it is a separate chunk that the phone never runs. The
+  `interruptedRide()`) there instead. An interrupted record whose last row or event has a
+  time that is not a number (also null or missing) is never offered, saved or discarded, and
+  stays as it is. Capacitor loads the stand-in only in a browser (`registerPlugin`'s `web`), so it is a separate chunk that the phone never runs. The
   stand-in is made once (`standIn` in `engine.ts`): Capacitor calls the `web` factory again
   for every call that arrives before the first one has loaded it, so the first listener and
   the first read would otherwise each get a stand-in of their own, and the listener would
@@ -1157,9 +1160,9 @@ while one exists.
   is no ride, so a ride still running (a web view made again) is never offered; the sheet is
   not shown while a ride exists. Closing the sheet (system back, a tap outside, a swipe)
   decides nothing: the rides stay, and the sheet comes back at the next launch. A ride that
-  cannot be read, or is gone or saved meanwhile, is passed over, also when a Discard is
-  refused because of that (the ride is read again; one still interrupted says "Try again").
-  Continuing the ride is not
+  cannot be read, or is gone or saved meanwhile, is passed over before it is shown. After a
+  refused Discard the ride is read again: one saved meanwhile is passed over; one still
+  interrupted, or that cannot be read now, says "Try again". Continuing the ride is not
   offered.
 - **On hold after an interruption** (board 20) is the hold of the app leaving the front (see
   "Paused and on hold are different"): the notice "Ride paused at 30:18 · WattFrame was
