@@ -304,10 +304,12 @@ before the app is shown (`src/app/Startup.tsx`), so no view has a loading state.
   without a workout that reached the phone; if that read fails, the write fails too. The
   Workouts view reads it again when it opens (`refresh`), so Planned shows such a workout
   without waiting for another save.
-- **The same blocks are the same workout.** The id and `created` of a save are kept with
-  the draft (`saveAttempt` in `DraftContext.tsx`) until the blocks change. Saving them again,
-  after an error that hid a save that worked or when the Builder could not be emptied,
-  writes that workout again instead of a copy. A restart forgets it.
+- **The same blocks are the same workout.** The id, `created` and name of a save are kept
+  with the draft (`beginSave` in `DraftContext.tsx`) while the blocks are the same, compared
+  block by block. Saving them again, after an error that hid a save that worked or when the
+  Builder could not be emptied, writes that workout again instead of a copy, and the Save
+  sheet starts from the name it was saved under. `created` is the time of the first save,
+  not of opening the sheet. A restart forgets it.
 - **Reading** leaves out a workout whose file is missing or cannot be used (the store keeps
   an unusable file aside); the others are still there, and the next save drops its id from
   the index. If the storage cannot be read at all, the app does not open as if there were
@@ -483,7 +485,8 @@ lives above the views so it is still there after a change of tab.
   the Builder starts again empty. If the emptied draft cannot be written, the blocks stay
   in the Builder and it says "Saved, but the Builder could not be emptied" with "Try
   again"; the workout is saved all the same. Any change written after that ends the offer,
-  so trying again never empties newer blocks.
+  so trying again never empties newer blocks; a write that leaves the same blocks is not a
+  change.
 - **A message that comes with the view** (the Builder opened with "Saved, but the Builder
   could not be emptied", Planned with "Saved") shows a frame after its status line
   (`Message.tsx`): a screen reader announces a status line that changes, not one that
