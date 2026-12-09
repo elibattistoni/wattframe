@@ -14,11 +14,12 @@ import styles from "./RideView.module.css";
  * never started a second time.
  *
  * When the ride it showed ends, the Ride ready view opens on the tab of the mode that was
- * ridden. After "End and save" it says "Ride saved" (until the completed workout view of
- * R0.2 slice 7 takes that place), or, when the engine could not write all of it, that the
- * phone could not store all of it; after "Discard ride" it says nothing.
+ * ridden. After "End and save" the ride's own view takes its place ([onSaved]: the Completed
+ * workout view, with its message); without [onSaved] it says "Ride saved". When the engine
+ * could not write all of the ride it stays, and says the phone could not store all of it;
+ * after "Discard ride", or a plan that ended by itself, it says nothing.
  */
-export function RideView() {
+export function RideView({ onSaved }: { onSaved?: (rideId: string) => void } = {}) {
   const { state } = useEngine();
   const { settings, chooseMode } = useRideSettings();
   const riding = state !== null && state.state !== "none";
@@ -34,9 +35,12 @@ export function RideView() {
     if (rideId !== null) setEnding(null);
     else if (lastEnded !== null && lastEnded.rideId === shownRide) setEnding(lastEnded);
   }
+  // A ride saved whole is shown in its own view; the Ride ready view is not shown meanwhile.
+  const landing = onSaved !== undefined && ending !== null && savedOf(ending) === "whole";
   useEffect(() => {
     if (ending) chooseMode(ending.mode);
-    // Once for each end; chooseMode changes with every tab chosen.
+    if (landing) onSaved(ending.rideId);
+    // Once for each end; chooseMode and onSaved change with every render of their owners.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ending]);
 
@@ -71,7 +75,7 @@ export function RideView() {
         {riding ? (
           // Another ride is another view: its sheets and its stepper do not carry over.
           <RidingView key={state.rideId} state={state} />
-        ) : (
+        ) : landing ? null : (
           <RideReadyView saved={savedOf(ending)} onStart={() => setEnding(null)} />
         )}
       </div>

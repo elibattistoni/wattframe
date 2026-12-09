@@ -201,7 +201,9 @@ function Shell() {
             onOpenWorkout={(id) => dispatch({ type: "openWorkout", id })}
           />
         ) : null}
-        {nav.destination === "ride" ? <RideView /> : null}
+        {nav.destination === "ride" ? (
+          <RideView onSaved={(id) => dispatch({ type: "rideSaved", id })} />
+        ) : null}
         {nav.destination === "profile" ? <ProfileView /> : null}
       </main>
       {rideOn ? (
