@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useEngine } from "../../app/EngineContext";
 import { useRideSettings } from "../../app/RideSettingsContext";
 import type { RideEnded } from "../../platform/engine";
@@ -39,8 +39,14 @@ export function RideView({ onSaved }: { onSaved?: (rideId: string) => void } = {
   const landing = onSaved !== undefined && ending !== null && savedOf(ending) === "whole";
   useEffect(() => {
     if (ending) chooseMode(ending.mode);
+    // Once for each end; chooseMode changes with every tab chosen.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ending]);
+  // Before the screen is drawn: the shell, which no longer sees a ride, would otherwise show
+  // its bottom bar for a moment on the way to the ride's view.
+  useLayoutEffect(() => {
     if (landing) onSaved(ending.rideId);
-    // Once for each end; chooseMode and onSaved change with every render of their owners.
+    // Once for each end; onSaved is a new function at each render of the shell.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ending]);
 
