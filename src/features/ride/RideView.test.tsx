@@ -1,10 +1,11 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { useState } from "react";
 import { EngineProvider } from "../../app/EngineContext";
 import { ProfileProvider } from "../../app/ProfileContext";
 import { RideSettingsProvider } from "../../app/RideSettingsContext";
-import type { EngineState, StartAnswer } from "../../platform/engine";
+import type { CommandAnswer, EngineState, RideEnded, StartAnswer } from "../../platform/engine";
+import { dispatchBack } from "../../platform/systemBack";
 import { memoryFileStore } from "../../storage/fileStore";
 import type { RideSettings } from "../../storage/rideFile";
 import { RideView } from "./RideView";
@@ -16,10 +17,20 @@ const fake = vi.hoisted(() => ({
   startRide: vi.fn(),
   discard: vi.fn(),
   resume: vi.fn(),
+  pause: vi.fn(),
+  end: vi.fn(),
+  changeTarget: vi.fn(),
 }));
 
 vi.mock("../../platform/engine", () => ({
-  engine: { startRide: fake.startRide, discard: fake.discard, resume: fake.resume },
+  engine: {
+    startRide: fake.startRide,
+    discard: fake.discard,
+    resume: fake.resume,
+    pause: fake.pause,
+    end: fake.end,
+    changeTarget: fake.changeTarget,
+  },
   engineFollower: (onState: (state: EngineState) => void) => {
     fake.onState = onState;
     return { stop: () => (fake.onState = null), read: () => fake.reads++ };
@@ -32,6 +43,9 @@ afterEach(() => {
   fake.startRide.mockReset();
   fake.discard.mockReset();
   fake.resume.mockReset();
+  fake.pause.mockReset();
+  fake.end.mockReset();
+  fake.changeTarget.mockReset();
 });
 
 const noRide: EngineState = {
@@ -68,11 +82,32 @@ const riding = (changes: Partial<EngineState> = {}): EngineState => ({
   workoutMs: 65_000,
   stepCount: 1,
   stepLabel: "Z3",
+  stepElapsedMs: 65_000,
   targetW: 170,
   appliedW: 170,
   powerW: 168,
+  cadenceRpm: 89,
+  heartRateBpm: 139,
   ...changes,
 });
+
+/** The engine's state after the ride ended in the way given. */
+const ended = (reason: RideEnded["reason"], rideId = riding().rideId as string): EngineState => ({
+  ...noRide,
+  lastEnded: {
+    rideId,
+    reason,
+    mode: "free",
+    endedWallMs: 0,
+    sessionMs: 65_000,
+    workoutMs: 65_000,
+    rows: 65,
+    missedSeconds: 0,
+    writeErrors: 0,
+  },
+});
+
+const done = (state: EngineState): CommandAnswer => ({ done: true, state });
 
 /** The engine sends a state, as an update or the answer of a read. */
 function engineSays(state: EngineState) {
@@ -240,17 +275,7 @@ test("a ride that is already running is shown, not started again", async () => {
   expect(fake.reads).toBe(1);
   expect(screen.queryByRole("alert")).toBeNull();
   engineSays(riding());
-  expect(screen.getByRole("button", { name: "Discard ride" })).toBeTruthy();
-});
-
-test("a ride running when the view opens is shown at once", () => {
-  renderRide({ state: riding() });
-
-  expect(screen.getByText("Riding")).toBeTruthy();
-  expect(screen.getByText("168")).toBeTruthy();
-  expect(screen.getByText("170 W")).toBeTruthy();
-  expect(screen.getByText("1:05")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Pause" })).toBeTruthy();
 });
 
 test("the answer of a start that arrives after the view is gone changes nothing", async () => {
@@ -262,45 +287,7 @@ test("the answer of a start that arrives after the view is gone changes nothing"
   engineSays(riding());
   await act(async () => resolve({ result: "started", state: riding() }));
 
-  expect(screen.getByRole("button", { name: "Discard ride" })).toBeTruthy();
-});
-
-test("paused and on hold read differently; both offer Resume", async () => {
-  renderRide({ state: riding({ state: "paused" }) });
-  expect(screen.getByText("Paused")).toBeTruthy();
-
-  engineSays(riding({ state: "hold", holdReason: "interrupted", powerW: null }));
-  expect(screen.getByText("On hold · WattFrame was interrupted")).toBeTruthy();
-  expect(screen.getByText("—")).toBeTruthy();
-
-  fake.resume.mockResolvedValueOnce({ done: true, state: riding() });
-  fireEvent.click(screen.getByRole("button", { name: "Resume" }));
-  await flush();
-  expect(fake.resume).toHaveBeenCalledTimes(1);
-  expect(fake.reads).toBe(1);
-});
-
-test("Discard ends the ride and the Ride ready view comes back", async () => {
-  renderRide({ state: riding() });
-  fake.discard.mockResolvedValueOnce({ done: true, state: noRide });
-  fireEvent.click(screen.getByRole("button", { name: "Discard ride" }));
-  await flush();
-
-  expect(fake.discard).toHaveBeenCalledTimes(1);
-  expect(fake.reads).toBe(1);
-  engineSays({ ...noRide, lastEnded: null });
-  expect(startButton()).toBeTruthy();
-  expect(screen.getByRole("heading", { name: "Free ride" })).toBe(document.activeElement);
-});
-
-test("a discard that failed says so and the ride stays", async () => {
-  renderRide({ state: riding() });
-  fake.discard.mockRejectedValueOnce(new Error("engine"));
-  fireEvent.click(screen.getByRole("button", { name: "Discard ride" }));
-  await flush();
-
-  expect(screen.getByRole("alert").textContent).toBe("The ride could not be discarded. Try again.");
-  expect(screen.getByText("168")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Pause" })).toBeTruthy();
 });
 
 test("the tab chosen last is kept on the phone, and the view opens on it", async () => {
@@ -424,4 +411,394 @@ test("leaving the Ride tab while a start is on its way and coming back does not 
   await act(async () => resolve({ result: "started", state: noRide }));
   expect(fake.reads).toBe(2);
   expect(startButton().getAttribute("aria-disabled")).toBeNull();
+});
+
+// The Ride view (board 2 of "Ride v1") and its sheets.
+
+const pauseButton = () => screen.getByRole("button", { name: "Pause" });
+/** System back, as Android sends it. True if something took it. */
+function back(): boolean {
+  let taken = false;
+  act(() => {
+    taken = dispatchBack();
+  });
+  return taken;
+}
+const metric = (label: string) => screen.getByText(label).nextElementSibling?.textContent;
+/** The Pause or end sheet's Pause: the view's own Pause is behind the dialog. */
+const sheetButton = (sheet: string, name: string) =>
+  within(screen.getByRole("dialog", { name: sheet })).getByRole("button", { name });
+
+test("a ride running when the view opens is shown at once: power, target, zone and the four metrics", () => {
+  renderRide({ state: riding() });
+
+  expect(screen.getByRole("heading", { name: "Free ride" })).toBeTruthy();
+  expect(screen.getByText("Recording")).toBeTruthy();
+  expect(metric("Power")).toBe("168W");
+  expect(screen.getByText((_, element) => element?.textContent === "Target 170 W")).toBeTruthy();
+  expect(screen.getByText("Z3 Tempo")).toBeTruthy();
+  expect(metric("Heart rate")).toBe("139bpm");
+  expect(metric("Cadence")).toBe("89rpm");
+  expect(metric("In zone")).toBe("1:05");
+  expect(metric("Ride time")).toBe("1:05");
+  expect(pauseButton()).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Start free ride" })).toBeNull();
+});
+
+test("a value that did not come shows a dash, never 0", () => {
+  renderRide({ state: riding({ powerW: null, heartRateBpm: null, cadenceRpm: null }) });
+
+  expect(metric("Power")).toBe("—");
+  expect(metric("Heart rate")).toBe("—");
+  expect(metric("Cadence")).toBe("—");
+});
+
+test("Pause asks “Pause or end?”; Keep riding and system back close it and change nothing", () => {
+  renderRide({ state: riding() });
+
+  fireEvent.click(pauseButton());
+  const sheet = screen.getByRole("dialog", { name: "Pause or end?" });
+  expect(within(sheet).getByText("Free ride · 1:05")).toBeTruthy();
+  fireEvent.click(within(sheet).getByRole("button", { name: "Keep riding" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  fireEvent.click(pauseButton());
+  expect(back()).toBe(true);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(fake.pause).not.toHaveBeenCalled();
+  expect(fake.end).not.toHaveBeenCalled();
+});
+
+test("Pause pauses the ride and the Paused sheet takes the place of “Pause or end?”", async () => {
+  renderRide({ state: riding() });
+  fireEvent.click(pauseButton());
+  fake.pause.mockResolvedValueOnce(done(riding({ state: "paused" })));
+  fireEvent.click(sheetButton("Pause or end?", "Pause"));
+  await flush();
+
+  expect(fake.pause).toHaveBeenCalledTimes(1);
+  expect(fake.reads).toBe(1);
+  engineSays(riding({ state: "paused" }));
+  expect(screen.queryByRole("dialog", { name: "Pause or end?" })).toBeNull();
+  const paused = screen.getByRole("dialog", { name: "Paused" });
+  expect(within(paused).getByText("1:05 done")).toBeTruthy();
+});
+
+test("the Paused sheet shows whenever the ride is paused, and nothing dismisses it", () => {
+  renderRide({ state: riding({ state: "paused" }) });
+  const paused = screen.getByRole<HTMLDialogElement>("dialog", { name: "Paused" });
+
+  // System back is taken and does nothing; so do a tap outside and the browser's cancel.
+  expect(back()).toBe(true);
+  fireEvent.click(paused);
+  fireEvent(paused, new Event("cancel", { cancelable: true }));
+  // A drag on its top does not move it: there is no handle to drag.
+  const top = within(paused).getByRole("heading", { name: "Paused" }).parentElement
+    ?.parentElement as HTMLElement;
+  fireEvent.pointerDown(top, { pointerId: 1, clientY: 300 });
+  fireEvent.pointerMove(top, { pointerId: 1, clientY: 500 });
+  fireEvent.pointerUp(top, { pointerId: 1, clientY: 500 });
+  // The browser closing it by itself opens it again.
+  act(() => {
+    paused.close();
+    paused.dispatchEvent(new Event("close"));
+  });
+
+  expect(screen.getByRole("dialog", { name: "Paused" })).toBe(paused);
+  expect(paused.open).toBe(true);
+  expect(paused.querySelector("section")?.style.transform).toBe("");
+  expect(paused.querySelector('[aria-hidden="true"][class*="handle"]')).toBeNull();
+});
+
+test("Resume on the Paused sheet resumes; the focus comes back to Pause", async () => {
+  renderRide({ state: riding({ state: "paused" }) });
+  fake.resume.mockResolvedValueOnce(done(riding()));
+  sheetButton("Paused", "Resume").focus();
+  fireEvent.click(sheetButton("Paused", "Resume"));
+  await flush();
+
+  expect(fake.resume).toHaveBeenCalledTimes(1);
+  engineSays(riding());
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.activeElement).toBe(pauseButton());
+});
+
+test("a Resume refused on the Paused sheet says so, and the sheet stays", async () => {
+  renderRide({ state: riding({ state: "paused" }) });
+  fake.resume.mockResolvedValueOnce({ done: false, state: riding({ state: "paused" }) });
+  fireEvent.click(sheetButton("Paused", "Resume"));
+  await flush();
+
+  expect(
+    within(screen.getByRole("dialog", { name: "Paused" })).getByRole("alert").textContent,
+  ).toBe("The ride did not resume. Make sure WattFrame is on the screen and try again.");
+});
+
+test("End and save ends the ride: the Ride ready view says “Ride saved”, on the tab ridden", async () => {
+  const store = renderRide({ settings: { mode: "plan" }, state: riding({ state: "paused" }) });
+  fake.end.mockResolvedValueOnce(done(ended("user_end")));
+  fireEvent.click(sheetButton("Paused", "End and save"));
+  await flush();
+
+  expect(fake.end).toHaveBeenCalledTimes(1);
+  engineSays(ended("user_end"));
+  expect(screen.getByRole("tab", { name: "Free ride" }).getAttribute("aria-selected")).toBe("true");
+  await waitFor(() => expect(screen.getByText("Ride saved")).toBeTruthy());
+  expect(screen.getByRole("heading", { name: "Free ride" })).toBe(document.activeElement);
+  await flush();
+  expect(JSON.parse(store.files.get("ride.json") ?? "")).toEqual({ version: 1, mode: "free" });
+
+  // The next start leaves it behind.
+  answer("started");
+  fireEvent.click(startButton());
+  await flush();
+  expect(screen.queryByText("Ride saved")).toBeNull();
+});
+
+test("“End and save” on “Pause or end?” ends the ride without pausing it", async () => {
+  renderRide({ state: riding() });
+  fireEvent.click(pauseButton());
+  fake.end.mockResolvedValueOnce(done(ended("user_end")));
+  fireEvent.click(sheetButton("Pause or end?", "End and save"));
+  await flush();
+
+  expect(fake.end).toHaveBeenCalledTimes(1);
+  expect(fake.pause).not.toHaveBeenCalled();
+  engineSays(ended("user_end"));
+  expect(startButton()).toBeTruthy();
+});
+
+test("Discard ride asks first; Keep ride goes back to the Paused sheet", () => {
+  renderRide({ state: riding({ state: "paused" }) });
+  fireEvent.click(sheetButton("Paused", "Discard ride"));
+
+  const ask = screen.getByRole("dialog", { name: "Discard this ride?" });
+  expect(
+    within(ask).getByText("1:05 of riding will not be saved. This can’t be undone."),
+  ).toBeTruthy();
+  fireEvent.click(within(ask).getByRole("button", { name: "Keep ride" }));
+  expect(screen.queryByRole("dialog", { name: "Discard this ride?" })).toBeNull();
+  expect(screen.getByRole("dialog", { name: "Paused" })).toBeTruthy();
+
+  // System back on the question is Keep ride too; on the Paused sheet it then does nothing.
+  fireEvent.click(sheetButton("Paused", "Discard ride"));
+  back();
+  expect(screen.queryByRole("dialog", { name: "Discard this ride?" })).toBeNull();
+  expect(fake.discard).not.toHaveBeenCalled();
+});
+
+test("Discard ends the ride and keeps nothing: the Ride ready view comes back, without a message", async () => {
+  renderRide({ settings: { mode: "plan" }, state: riding({ state: "paused" }) });
+  fireEvent.click(sheetButton("Paused", "Discard ride"));
+  fake.discard.mockResolvedValueOnce(done(ended("discarded")));
+  fireEvent.click(sheetButton("Discard this ride?", "Discard"));
+  await flush();
+
+  expect(fake.discard).toHaveBeenCalledTimes(1);
+  expect(fake.reads).toBe(1);
+  engineSays(ended("discarded"));
+  expect(startButton()).toBeTruthy();
+  expect(screen.getByRole("tab", { name: "Free ride" }).getAttribute("aria-selected")).toBe("true");
+  expect(screen.getByRole("heading", { name: "Free ride" })).toBe(document.activeElement);
+  await flush();
+  expect(screen.queryByText("Ride saved")).toBeNull();
+});
+
+test("a discard that failed says so and the ride stays", async () => {
+  renderRide({ state: riding({ state: "paused" }) });
+  fireEvent.click(sheetButton("Paused", "Discard ride"));
+  fake.discard.mockRejectedValueOnce(new Error("engine"));
+  fireEvent.click(sheetButton("Discard this ride?", "Discard"));
+  await flush();
+
+  expect(screen.getByRole("alert").textContent).toBe("The ride could not be discarded. Try again.");
+  expect(screen.getByRole("dialog", { name: "Paused" })).toBeTruthy();
+});
+
+test("an end the view did not see happen is still recognised from lastEnded", async () => {
+  renderRide({ state: riding() });
+  // No command from this view: the ride ended elsewhere and the next state says so.
+  engineSays(ended("user_end"));
+  await waitFor(() => expect(screen.getByText("Ride saved")).toBeTruthy());
+});
+
+test("the end of another ride says nothing", async () => {
+  renderRide({ state: riding() });
+  engineSays(ended("user_end", "20261208-180000"));
+  await flush();
+  expect(startButton()).toBeTruthy();
+  expect(screen.queryByText("Ride saved")).toBeNull();
+});
+
+test("the answer of a Pause that arrives after the ride ended says nothing", async () => {
+  renderRide({ state: riding() });
+  fireEvent.click(pauseButton());
+  let resolve: (answer: CommandAnswer) => void = () => {};
+  fake.pause.mockReturnValueOnce(new Promise<CommandAnswer>((settle) => (resolve = settle)));
+  fireEvent.click(sheetButton("Pause or end?", "Pause"));
+
+  engineSays(ended("user_end"));
+  await act(async () => resolve({ done: false, state: ended("user_end") }));
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(startButton()).toBeTruthy();
+});
+
+// "Ride in": the ±5 W stepper.
+
+const plus = () =>
+  screen.getByRole<HTMLButtonElement>("button", { name: "Increase target by 5 watts" });
+const minus = () =>
+  screen.getByRole<HTMLButtonElement>("button", { name: "Decrease target by 5 watts" });
+const stepperValue = () => plus().previousElementSibling?.textContent;
+
+test("+ and − change the target by 5 W, with the zone of the new watts", async () => {
+  renderRide({ state: riding() });
+  expect(stepperValue()).toBe("170 WTarget · 83% FTP");
+
+  fake.changeTarget.mockResolvedValueOnce(done(riding({ targetW: 175 })));
+  fireEvent.click(plus());
+  expect(stepperValue()).toBe("175 WTarget · 85% FTP");
+  await flush();
+  expect(fake.changeTarget).toHaveBeenLastCalledWith({ watts: 175, label: "Z3" });
+  expect(fake.reads).toBe(1);
+  engineSays(riding({ targetW: 175, stepIndex: 1, stepElapsedMs: 0 }));
+
+  fake.changeTarget.mockResolvedValueOnce(done(riding({ targetW: 170 })));
+  fireEvent.click(minus());
+  await flush();
+  expect(fake.changeTarget).toHaveBeenLastCalledWith({ watts: 170, label: "Z3" });
+});
+
+test("a step across a zone limit changes the zone without asking", async () => {
+  renderRide({ state: riding({ targetW: 185 }) });
+  expect(screen.getByText("Z3 Tempo")).toBeTruthy();
+
+  fake.changeTarget.mockResolvedValueOnce(done(riding({ targetW: 190 })));
+  fireEvent.click(plus());
+  await flush();
+  expect(fake.changeTarget).toHaveBeenCalledWith({ watts: 190, label: "Z4" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  engineSays(riding({ targetW: 190, stepIndex: 1, stepElapsedMs: 0 }));
+  expect(screen.getByText("Z4 Threshold")).toBeTruthy();
+});
+
+test("quick taps add up: the next change starts from the target asked for", async () => {
+  renderRide({ state: riding() });
+  let first: (answer: CommandAnswer) => void = () => {};
+  fake.changeTarget.mockReturnValueOnce(new Promise<CommandAnswer>((settle) => (first = settle)));
+  fake.changeTarget.mockResolvedValueOnce(done(riding({ targetW: 185 })));
+
+  fireEvent.click(plus());
+  fireEvent.click(plus());
+  fireEvent.click(plus());
+  expect(stepperValue()).toBe("185 WTarget · 90% FTP");
+  // One change at a time: the taps after the first wait, and only the last one is sent.
+  expect(fake.changeTarget).toHaveBeenCalledTimes(1);
+
+  await act(async () => first(done(riding({ targetW: 175 }))));
+  await flush();
+  expect(fake.changeTarget.mock.calls).toEqual([
+    [{ watts: 175, label: "Z3" }],
+    [{ watts: 185, label: "Z3" }],
+  ]);
+  engineSays(riding({ targetW: 185, stepIndex: 2, stepElapsedMs: 0 }));
+  expect(stepperValue()).toBe("185 WTarget · 90% FTP");
+});
+
+test("a change the engine refuses drops what was asked for: the stepper shows the engine's target", async () => {
+  renderRide({ state: riding() });
+  fake.changeTarget.mockResolvedValueOnce({ done: false, state: riding({ state: "hold" }) });
+  fireEvent.click(plus());
+  await flush();
+
+  expect(stepperValue()).toBe("170 WTarget · 83% FTP");
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("a change that failed says so", async () => {
+  renderRide({ state: riding() });
+  fake.changeTarget.mockRejectedValueOnce(new Error("engine"));
+  fireEvent.click(plus());
+  await flush();
+
+  expect(screen.getByRole("alert").textContent).toBe("The target could not be changed. Try again.");
+  expect(stepperValue()).toBe("170 WTarget · 83% FTP");
+});
+
+test("the stepper stays between 0 W and 150 % of the FTP, and waits while the ride is paused", () => {
+  renderRide({ state: riding({ targetW: 0 }) });
+  expect(minus().disabled).toBe(true);
+  expect(plus().disabled).toBe(false);
+
+  engineSays(riding({ targetW: 307 }));
+  expect(plus().disabled).toBe(true);
+
+  engineSays(riding({ state: "paused" }));
+  expect(plus().disabled).toBe(true);
+  expect(minus().disabled).toBe(true);
+});
+
+// A ride on hold: not paused by the rider.
+
+test("a ride on hold after an interruption says why, and offers Resume and End and save", async () => {
+  renderRide({ state: riding({ state: "hold", holdReason: "interrupted" }) });
+
+  expect(screen.getByText("Ride paused at 1:05")).toBeTruthy();
+  expect(screen.getByText("WattFrame was interrupted · Resume when you are ready")).toBeTruthy();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Pause" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Increase target/ })).toBeNull();
+
+  fake.end.mockResolvedValueOnce(done(ended("user_end")));
+  fireEvent.click(screen.getByRole("button", { name: "End and save" }));
+  await flush();
+  expect(fake.end).toHaveBeenCalledTimes(1);
+});
+
+test("a lost trainer reads differently from an interruption, and from a trainer that is back", () => {
+  renderRide({
+    state: riding({
+      state: "hold",
+      holdReason: "trainer_disconnected",
+      trainer: "reconnecting",
+      powerW: null,
+    }),
+  });
+  expect(screen.getByRole("alert").textContent).toBe(
+    "Trainer connection lostPaused at 1:05 · reconnecting…",
+  );
+  expect(metric("Power")).toBe("—");
+
+  engineSays(riding({ state: "hold", holdReason: "trainer_disconnected", powerW: 0 }));
+  expect(screen.getByText("Trainer reconnected")).toBeTruthy();
+  expect(screen.getByText("after Resume", { exact: false }).textContent).toBe("170 W after Resume");
+});
+
+test("on hold, a Resume refused while the trainer is away says so", async () => {
+  const lost = riding({
+    state: "hold",
+    holdReason: "trainer_disconnected",
+    trainer: "reconnecting",
+  });
+  renderRide({ state: lost });
+  fake.resume.mockResolvedValueOnce({ done: false, state: lost });
+  fireEvent.click(screen.getByRole("button", { name: "Resume" }));
+  await flush();
+
+  expect(screen.getAllByRole("alert").map((alert) => alert.textContent)).toContain(
+    "The trainer is not connected yet.",
+  );
+});
+
+test("Resume after a hold gives the focus to Pause", async () => {
+  renderRide({ state: riding({ state: "hold", holdReason: "interrupted" }) });
+  const resume = screen.getByRole("button", { name: "Resume" });
+  resume.focus();
+  fake.resume.mockResolvedValueOnce(done(riding()));
+  fireEvent.click(resume);
+  await flush();
+
+  engineSays(riding());
+  expect(document.activeElement).toBe(pauseButton());
 });

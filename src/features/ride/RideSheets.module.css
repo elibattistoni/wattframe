@@ -1,0 +1,77 @@
+/* The Pause or end and Paused sheets (boards 2d and 5 of "Ride v1"). */
+
+.text {
+  margin: -4px 0 0;
+  font: var(--text-body);
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+
+.problem {
+  margin: 0;
+  font: var(--text-detail);
+  color: var(--color-danger-text);
+  text-align: center;
+}
+
+.button {
+  height: 52px;
+  padding: 0 var(--space-4);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-button);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font: var(--text-label);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.primary {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+/* Pause on "Pause or end?": 60 px, the sheet's main action. */
+.big {
+  height: 60px;
+  font-size: 17px;
+}
+
+/* Resume on the Paused sheet. */
+.tall {
+  height: var(--touch-ride);
+  font-size: 16px;
+}
+
+/* "Keep riding": no fill and no border. */
+.quiet {
+  height: var(--touch-button);
+  border-color: transparent;
+  background: transparent;
+  color: var(--color-text-secondary);
+}
+
+/* "Discard ride" beside "End and save": the danger colour on the text only. */
+.danger {
+  color: var(--color-danger-text);
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.pair .button {
+  height: 50px;
+}
+
+.button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}

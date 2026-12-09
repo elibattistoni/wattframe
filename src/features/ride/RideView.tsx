@@ -1,8 +1,10 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useEngine } from "../../app/EngineContext";
+import { useRideSettings } from "../../app/RideSettingsContext";
+import type { RideEnded } from "../../platform/engine";
 import { ViewTitle } from "../../ui/ViewTitle";
 import { RideReadyView } from "./RideReadyView";
-import { RidingNow } from "./RidingNow";
+import { RidingView } from "./RidingView";
 import styles from "./RideView.module.css";
 
 /**
@@ -10,19 +12,47 @@ import styles from "./RideView.module.css";
  * a ride exists (running, paused or on hold) it shows that ride, wherever it was started;
  * otherwise the Ride ready view. A ride that is still running when the view opens is shown,
  * never started a second time.
+ *
+ * When the ride it showed ends, the Ride ready view opens on the tab of the mode that was
+ * ridden. After "End and save" it says "Ride saved" (until the completed workout view of
+ * R0.2 slice 7 takes that place); after "Discard ride" it says nothing.
  */
 export function RideView() {
   const { state } = useEngine();
+  const { settings, chooseMode } = useRideSettings();
   const riding = state !== null && state.state !== "none";
+
+  // The ride on screen, to recognise its end in `lastEnded`: the engine keeps the last end
+  // there, so an end whose event the view missed is found as well.
+  const rideId = riding ? state.rideId : null;
+  const lastEnded = state?.lastEnded ?? null;
+  const [shownRide, setShownRide] = useState(rideId);
+  const [ending, setEnding] = useState<RideEnded | null>(null);
+  if (rideId !== shownRide) {
+    setShownRide(rideId);
+    if (rideId !== null) setEnding(null);
+    else if (lastEnded !== null && lastEnded.rideId === shownRide) setEnding(lastEnded);
+  }
+  useEffect(() => {
+    if (ending) chooseMode(ending.mode);
+    // Once for each end; chooseMode changes with every tab chosen.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ending]);
 
   // When the ride starts or ends, the control that had the focus is gone with the view it
   // was on. The focus moves to the title of the view that took its place, unless the rider
-  // has moved it elsewhere meanwhile (to the bottom bar, for example).
+  // has moved it elsewhere meanwhile. After an end, once the tab of the mode ridden is shown.
   const viewRef = useRef<HTMLDivElement>(null);
   const wasRiding = useRef(riding);
+  const focusPending = useRef(false);
   useEffect(() => {
-    if (wasRiding.current === riding) return;
-    wasRiding.current = riding;
+    if (wasRiding.current !== riding) {
+      wasRiding.current = riding;
+      focusPending.current = true;
+    }
+    if (!focusPending.current) return;
+    if (!riding && ending !== null && settings.mode !== ending.mode) return;
+    focusPending.current = false;
     const view = viewRef.current;
     const focused = document.activeElement;
     if (!view || (focused && focused !== document.body && !view.contains(focused))) return;
@@ -30,13 +60,18 @@ export function RideView() {
       (heading) => !heading.closest("[hidden]"),
     );
     title?.focus({ preventScroll: true });
-  }, [riding]);
+  }, [riding, settings.mode, ending]);
 
   return (
     <>
       <ViewTitle>Ride</ViewTitle>
       <div ref={viewRef} className={styles.view}>
-        {riding ? <RidingNow state={state} /> : <RideReadyView />}
+        {riding ? (
+          // Another ride is another view: its sheets and its stepper do not carry over.
+          <RidingView key={state.rideId} state={state} />
+        ) : (
+          <RideReadyView saved={ending?.reason === "user_end"} onStart={() => setEnding(null)} />
+        )}
       </div>
     </>
   );
