@@ -6,7 +6,7 @@ The native part of WattFrame that runs a ride. The design and its reasons are in
 | Folder            | What it holds                                                        | State          |
 | ----------------- | -------------------------------------------------------------------- | -------------- |
 | `engine/core/`    | The session logic in plain Kotlin, and a simulated trainer           | Built (R0.2)   |
-| `engine/android/` | The Capacitor plugin around the core: the bridge to the interface    | Planned (R0.2) |
+| `engine/android/` | The Capacitor plugin around the core: the bridge to the interface    | Built (R0.2)   |
 |                   | Bluetooth, the foreground service and the notification, in that part | Planned (R0.3) |
 
 ## Running the tests
@@ -39,6 +39,22 @@ The core knows nothing about real time or Bluetooth. Four things are passed in:
 folder, `FileRideLog` writes it) and reads a ride back (`SessionStore.read`). The format is in
 [docs/architecture.md](../docs/architecture.md), "Recorded rides". The engine's tests keep a
 ride in memory; the recording's tests use the same files in a temporary folder.
+
+`bridge/` is what the interface can ask of the engine, in the interface's terms: `Requests`
+checks a request, `Controller` runs it and records the ride, `Results` turns the answers into
+plain maps. The Android plugin is a thin layer over it, so the bridge is tested here too.
+
+## In the Android app
+
+The Android build includes both modules (`android/settings.gradle`: `:engine-core` and
+`:engine-android`), so `npm run android` compiles them into the app. `engine/core`'s output
+then goes to `android/build/engine-core`, never to `engine/core/build`.
+
+`engine/android` holds `EngineHost` (one engine per process, on its own thread, with the
+simulated devices and the recorded rides in `filesDir/sessions`), `AndroidTime` (the clock and
+the timers on that thread) and `WattFrameEnginePlugin`, registered in `MainActivity`. Its
+methods and events are in [docs/architecture.md](../docs/architecture.md), "The engine plugin".
+It is built only with the app: `bash scripts/android.sh --no-install` builds it without a phone.
 
 ## Rules for code in `engine/core`
 

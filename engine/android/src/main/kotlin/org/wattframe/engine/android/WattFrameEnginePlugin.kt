@@ -1,0 +1,146 @@
+package org.wattframe.engine.android
+
+import android.util.Log
+import android.view.WindowManager
+import com.getcapacitor.JSObject
+import com.getcapacitor.Plugin
+import com.getcapacitor.PluginCall
+import com.getcapacitor.PluginMethod
+import com.getcapacitor.annotation.CapacitorPlugin
+import org.wattframe.engine.bridge.BadRequest
+import org.wattframe.engine.bridge.Controller
+import org.wattframe.engine.bridge.RecordingFailed
+
+/**
+ * The engine as the interface sees it (`src/platform/engine.ts`).
+ *
+ * Every method moves to the engine's thread (`Controller.handle`) and answers with the state
+ * right after it. Events: `update` (the state, at least once a second during a ride) and
+ * `rideEnded` (kept until the interface listens, so an end is not lost while the web view is
+ * away). Answers and events go out on Capacitor's own plugin thread, where it keeps its
+ * listeners: Capacitor does not lock them.
+ *
+ * Only the plugin attached to the engine acts: when the activity is made again, calls and
+ * lifecycle callbacks still queued for the old one are ignored.
+ *
+ * The app leaving the front puts a running ride on hold: without a foreground service
+ * (R0.3) nothing keeps the engine running in the background. While a ride exists, the
+ * screen stays on.
+ *
+ * Errors: `BAD_REQUEST` (the request cannot be used; nothing was done), `RECORDING_FAILED`
+ * (the ride's folder cannot be written; the ride did not start), `ENGINE_ERROR` (anything
+ * else).
+ */
+@CapacitorPlugin(name = "WattFrameEngine")
+class WattFrameEnginePlugin : Plugin() {
+    private lateinit var host: EngineHost
+    private lateinit var output: Controller.Output
+
+    /** Whether this plugin last asked for the screen to stay on. Engine's thread only. */
+    private var screenKeptOn: Boolean? = null
+
+    override fun load() {
+        host = EngineHost.get(context)
+        output = object : Controller.Output {
+            override fun update(state: Map<String, Any?>) {
+                keepScreenOn(state["state"] != "none")
+                publish(UPDATE, Json.toObject(state), retain = false)
+            }
+
+            override fun rideEnded(result: Map<String, Any?>) {
+                publish(RIDE_ENDED, Json.toObject(result), retain = true)
+            }
+        }
+        host.run { controller ->
+            controller.output = output
+            keepScreenOn(controller.handle(GET_STATE, emptyMap()).rideExists)
+        }
+    }
+
+    @PluginMethod
+    fun getState(call: PluginCall) = respond(call, GET_STATE)
+
+    @PluginMethod
+    fun startRide(call: PluginCall) = respond(call, "startRide")
+
+    @PluginMethod
+    fun pause(call: PluginCall) = respond(call, "pause")
+
+    @PluginMethod
+    fun resume(call: PluginCall) = respond(call, "resume")
+
+    @PluginMethod
+    fun end(call: PluginCall) = respond(call, "end")
+
+    @PluginMethod
+    fun discard(call: PluginCall) = respond(call, "discard")
+
+    @PluginMethod
+    fun changeTarget(call: PluginCall) = respond(call, "changeTarget")
+
+    override fun handleOnStart() {
+        host.run { controller -> if (attached(controller)) controller.appCameToFront() }
+    }
+
+    override fun handleOnStop() {
+        host.run { controller ->
+            if (!attached(controller)) return@run
+            val after = controller.appLeftFront()
+            @Suppress("UNCHECKED_CAST")
+            keepScreenOn((after["state"] as Map<String, Any?>)["state"] != "none")
+        }
+    }
+
+    override fun handleOnDestroy() {
+        host.run { controller -> if (attached(controller)) controller.output = null }
+    }
+
+    /** Whether this plugin is the one the engine reports to. Engine's thread only. */
+    private fun attached(controller: Controller): Boolean = controller.output === output
+
+    /** Runs [method] on the engine's thread and answers on Capacitor's thread. */
+    private fun respond(call: PluginCall, method: String) {
+        val data = Json.toMap(call.data)
+        host.run { controller ->
+            // A call from an activity that is gone: its page is gone too, nobody waits for it.
+            if (!attached(controller)) return@run
+            try {
+                val reply = controller.handle(method, data)
+                keepScreenOn(reply.rideExists)
+                val body = Json.toObject(reply.body)
+                bridge.execute { call.resolve(body) }
+            } catch (e: BadRequest) {
+                bridge.execute { call.reject(e.message, "BAD_REQUEST") }
+            } catch (e: RecordingFailed) {
+                Log.w(TAG, "a ride could not be recorded", e)
+                bridge.execute { call.reject(e.message, "RECORDING_FAILED", e) }
+            } catch (e: Exception) {
+                Log.e(TAG, "the engine failed", e)
+                bridge.execute { call.reject(e.message ?: "the engine failed", "ENGINE_ERROR", e) }
+            }
+        }
+    }
+
+    /** Sends an event on Capacitor's thread, where it adds and removes listeners. */
+    private fun publish(event: String, data: JSObject, retain: Boolean) {
+        bridge.execute { notifyListeners(event, data, retain) }
+    }
+
+    /** The screen stays on while a ride exists. Called on the engine's thread. */
+    private fun keepScreenOn(on: Boolean) {
+        if (on == screenKeptOn) return
+        screenKeptOn = on
+        val activity = activity ?: return
+        activity.runOnUiThread {
+            val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+            if (on) activity.window.addFlags(flag) else activity.window.clearFlags(flag)
+        }
+    }
+
+    private companion object {
+        const val TAG = "WattFrameEngine"
+        const val GET_STATE = "getState"
+        const val UPDATE = "update"
+        const val RIDE_ENDED = "rideEnded"
+    }
+}

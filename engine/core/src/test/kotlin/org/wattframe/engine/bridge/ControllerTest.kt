@@ -1,0 +1,388 @@
+package org.wattframe.engine.bridge
+
+import java.io.File
+import java.nio.file.Files
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import org.wattframe.engine.FaultyScheduler
+import org.wattframe.engine.SessionEngine
+import org.wattframe.engine.VirtualTime
+import org.wattframe.engine.recording.SessionStore
+import org.wattframe.engine.sim.SimulatedHeartRate
+import org.wattframe.engine.sim.SimulatedTrainer
+
+class ControllerTest {
+    private val folder: File = Files.createTempDirectory("wattframe-controller-test").toFile()
+    private val root = File(folder, "sessions")
+    private val time = VirtualTime()
+    private val trainer = SimulatedTrainer(time, time)
+    private val heartRate = SimulatedHeartRate(time, time, trainer, 200)
+    private val engine = SessionEngine(time, time, trainer, heartRate)
+    private val store = SessionStore(root)
+    private val controller = Controller(engine, store, time, "simulated") { ftp -> heartRate.ftpW = ftp ?: 200 }
+    private val updates = ArrayList<Map<String, Any?>>()
+    private val ended = ArrayList<Map<String, Any?>>()
+
+    init {
+        controller.output = object : Controller.Output {
+            override fun update(state: Map<String, Any?>) {
+                updates.add(state)
+            }
+
+            override fun rideEnded(result: Map<String, Any?>) {
+                ended.add(result)
+            }
+        }
+        trainer.connect()
+        heartRate.connect()
+        time.advance(1_000)
+    }
+
+    @AfterTest
+    fun removeFolder() {
+        folder.deleteRecursively()
+    }
+
+    private val plan = mapOf(
+        "mode" to "plan",
+        "ftp" to 250,
+        "info" to "{\"name\":\"Short\"}",
+        "steps" to listOf(
+            mapOf("start" to 0, "duration" to 10, "watts" to 150, "block" to 0),
+            mapOf("start" to 10, "duration" to 5, "watts" to 200, "block" to 1),
+        ),
+    )
+
+    @Suppress("UNCHECKED_CAST")
+    private fun stateOf(answer: Map<String, Any?>) = answer["state"] as Map<String, Any?>
+
+    @Test
+    fun `a planned ride runs, is recorded, ends by itself and is reported once`() {
+        // Packets update the interface with or without a ride.
+        val before = updates.size
+        val answer = controller.start(plan)
+        assertEquals("started", answer["result"])
+        val id = assertNotNull(stateOf(answer)["rideId"] as String?)
+        assertEquals("running", stateOf(answer)["state"])
+        assertEquals("plan", stateOf(answer)["mode"])
+        assertEquals(15_000L, stateOf(answer)["totalMs"])
+        assertEquals(250, heartRate.ftpW)
+        // The first update already names the ride.
+        assertEquals(id, updates[before]["rideId"])
+
+        time.advance(16_000)
+        val result = ended.single()
+        assertEquals(id, result["rideId"])
+        assertEquals("complete", result["reason"])
+        assertEquals(0, result["writeErrors"])
+        assertNull(controller.state()["rideId"])
+        assertEquals("none", controller.state()["state"])
+
+        val recording = assertNotNull(store.read(id))
+        assertTrue(recording.finished)
+        assertEquals(listOf("0", "1"), recording.steps.map { it.step.tag })
+        assertEquals("{\"name\":\"Short\"}", recording.info)
+        assertEquals(250, recording.header.ftpW)
+        assertEquals("simulated", recording.header.source)
+    }
+
+    @Test
+    fun `the state is in the interface's terms`() {
+        controller.start(plan)
+        time.advance(3_000)
+        val state = controller.state()
+        assertEquals(
+            setOf(
+                "rideId", "state", "holdReason", "mode", "sessionMs", "workoutMs", "totalMs", "stepIndex",
+                "stepCount", "stepLabel", "stepElapsedMs", "stepRemainingMs", "targetW", "appliedW", "powerW",
+                "cadenceRpm", "heartRateBpm", "trainer", "heartRate", "rows", "missedSeconds", "writeErrors",
+                "lastEnded",
+            ),
+            state.keys,
+        )
+        assertEquals("ready", state["trainer"])
+        assertEquals(150, state["targetW"])
+        assertEquals(150, state["appliedW"])
+        assertEquals("0", state["stepLabel"])
+        assertEquals(7_000L, state["stepRemainingMs"])
+    }
+
+    @Test
+    fun `pause, resume and a hold when the app leaves the front`() {
+        controller.start(plan)
+        time.advance(2_000)
+
+        assertEquals(true, controller.pause()["done"])
+        assertEquals("paused", controller.state()["state"])
+        assertEquals(false, controller.pause()["done"])
+        assertEquals(true, controller.resume()["done"])
+
+        val held = controller.appLeftFront()
+        assertEquals(true, held["done"])
+        assertEquals("hold", stateOf(held)["state"])
+        assertEquals("interrupted", stateOf(held)["holdReason"])
+        // Only the rider's Resume continues, once the app is in front again.
+        time.advance(5_000)
+        assertEquals("hold", controller.state()["state"])
+        controller.appCameToFront()
+        assertEquals(true, controller.resume()["done"])
+        assertEquals("running", controller.state()["state"])
+    }
+
+    @Test
+    fun `a second ride is refused while one runs, and leaves no folder`() {
+        controller.start(plan)
+        val second = controller.start(plan)
+        assertEquals("already_riding", second["result"])
+        assertEquals(1, store.ids().size)
+    }
+
+    @Test
+    fun `a ride the trainer is not ready for does not start and leaves no folder`() {
+        trainer.disconnect()
+        val answer = controller.start(plan)
+        assertEquals("trainer_not_ready", answer["result"])
+        assertNull(stateOf(answer)["rideId"])
+        assertEquals(emptyList(), store.ids())
+        assertEquals(emptyList(), root.list()?.toList() ?: emptyList())
+    }
+
+    @Test
+    fun `a bad request changes nothing`() {
+        assertFailsWith<BadRequest> { controller.start(mapOf("mode" to "plan", "steps" to emptyList<Any>())) }
+        assertFailsWith<BadRequest> { controller.changeTarget(mapOf("watts" to -5)) }
+        assertEquals("none", controller.state()["state"])
+        assertEquals(emptyList(), store.ids())
+    }
+
+    @Test
+    fun `a ride that cannot be recorded is not started`() {
+        // A file where the sessions folder should be.
+        root.writeText("not a folder")
+        assertFailsWith<RecordingFailed> { controller.start(plan) }
+        assertEquals("none", controller.state()["state"])
+        assertTrue(trainer.targetsReceived.isEmpty())
+    }
+
+    @Test
+    fun `a free ride follows the rider's targets and is kept by End`() {
+        val answer = controller.start(mapOf("mode" to "free", "target" to mapOf("watts" to 120, "label" to "z2")))
+        assertEquals("started", answer["result"])
+        assertEquals("free", stateOf(answer)["mode"])
+        assertNull(stateOf(answer)["totalMs"])
+        time.advance(3_000)
+
+        assertEquals(true, controller.changeTarget(mapOf("watts" to 120, "toWatts" to 220, "seconds" to 10))["done"])
+        time.advance(12_000)
+        assertEquals(220, controller.state()["targetW"])
+        assertNull(controller.state()["stepRemainingMs"])
+
+        val id = controller.state()["rideId"] as String
+        assertEquals(true, controller.end()["done"])
+        assertEquals("user_end", ended.single()["reason"])
+        assertEquals(listOf("z2", ""), assertNotNull(store.read(id)).steps.map { it.step.tag })
+    }
+
+    @Test
+    fun `a target change is refused in a planned ride`() {
+        controller.start(plan)
+        assertEquals(false, controller.changeTarget(mapOf("watts" to 300))["done"])
+    }
+
+    @Test
+    fun `a discarded ride is reported and leaves nothing`() {
+        controller.start(plan)
+        time.advance(3_000)
+        val id = controller.state()["rideId"] as String
+        assertEquals(true, controller.discard()["done"])
+        assertEquals("discarded", ended.single()["reason"])
+        assertEquals(id, ended.single()["rideId"])
+        assertNull(store.read(id))
+        assertEquals(emptyList(), store.ids())
+    }
+
+    @Test
+    fun `the interface may start the next ride from inside the end of the last one`() {
+        controller.output = object : Controller.Output {
+            override fun update(state: Map<String, Any?>) {}
+
+            override fun rideEnded(result: Map<String, Any?>) {
+                ended.add(result)
+                if (ended.size == 1) {
+                    assertEquals("started", controller.start(plan)["result"])
+                }
+            }
+        }
+        controller.start(plan)
+        time.advance(1_000)
+        controller.end()
+        assertEquals(1, ended.size)
+        assertEquals("running", controller.state()["state"])
+        assertNotNull(controller.state()["rideId"])
+    }
+
+    // ------------------------------------------------------ review round 1
+
+    @Test
+    fun `getState answers the state itself, and every command the state after it`() {
+        val idle = controller.handle("getState", emptyMap())
+        assertEquals("none", idle.body["state"])
+        assertFalse(idle.rideExists)
+
+        val started = controller.handle("startRide", plan)
+        assertEquals("started", started.body["result"])
+        assertTrue(started.rideExists)
+        val riding = controller.handle("getState", emptyMap())
+        assertEquals("running", riding.body["state"])
+        assertTrue(riding.rideExists)
+
+        assertEquals(true, controller.handle("pause", emptyMap()).body["done"])
+        val ended = controller.handle("end", emptyMap())
+        assertEquals(true, ended.body["done"])
+        assertFalse(ended.rideExists)
+        assertFailsWith<BadRequest> { controller.handle("selfDestruct", emptyMap()) }
+    }
+
+    @Test
+    fun `the end of a ride that ended while no screen was attached is handed to the next one`() {
+        controller.start(plan)
+        controller.output = null
+        time.advance(16_000)
+        assertEquals(emptyList(), ended)
+
+        val later = ArrayList<Map<String, Any?>>()
+        controller.output = object : Controller.Output {
+            override fun update(state: Map<String, Any?>) {}
+
+            override fun rideEnded(result: Map<String, Any?>) {
+                later.add(result)
+            }
+        }
+        assertEquals(listOf("complete"), later.map { it["reason"] })
+        // Handed over once.
+        controller.output = controller.output
+        assertEquals(1, later.size)
+    }
+
+    @Test
+    fun `out of the front nothing starts or continues a ride`() {
+        controller.appLeftFront()
+        assertEquals("not_in_front", controller.start(plan)["result"])
+        assertEquals(emptyList(), store.ids())
+
+        controller.appCameToFront()
+        assertEquals("started", controller.start(plan)["result"])
+        controller.appLeftFront()
+        assertEquals("hold", controller.state()["state"])
+        assertEquals(false, controller.resume()["done"])
+        controller.appCameToFront()
+        // On hold until the rider's Resume.
+        assertEquals("hold", controller.state()["state"])
+        assertEquals(true, controller.resume()["done"])
+    }
+
+    @Test
+    fun `a start that fails before the engine leaves no folder behind`() {
+        val failing = Controller(engine, store, time, "simulated") { throw IllegalStateException("broken hook") }
+        assertFailsWith<IllegalStateException> { failing.start(plan) }
+        assertEquals("none", failing.state()["state"])
+        assertEquals(emptyList(), store.ids())
+        assertEquals(emptyList(), root.list()?.toList())
+    }
+
+    @Test
+    fun `an engine that fails while it starts lets go of the ride, and the next start works`() {
+        val faulty = FaultyScheduler(time)
+        // The trainer's own timers work: a link that fails is caught by the engine by design.
+        val otherTrainer = SimulatedTrainer(time, time)
+        val otherEngine = SessionEngine(time, faulty, otherTrainer)
+        val other = Controller(otherEngine, store, time, "simulated")
+        val reported = ArrayList<Map<String, Any?>>()
+        other.output = object : Controller.Output {
+            override fun update(state: Map<String, Any?>) {}
+
+            override fun rideEnded(result: Map<String, Any?>) {
+                reported.add(result)
+            }
+        }
+        otherTrainer.connect()
+        time.advance(1_000)
+
+        // The first timer the start asks for cannot be set.
+        faulty.failIn = 1
+        assertFailsWith<IllegalStateException> { other.start(plan) }
+        assertEquals("none", other.state()["state"])
+        assertNull(other.state()["rideId"])
+        assertEquals(emptyList(), store.ids())
+        // Not a ride the interface knew of: no end is reported.
+        assertEquals(emptyList(), reported)
+
+        assertEquals("started", other.start(plan)["result"])
+    }
+
+    // ------------------------------------------------------ review round 2
+
+    @Test
+    fun `the state says how the last ride ended, for an interface that missed the event`() {
+        assertNull(controller.state()["lastEnded"])
+        controller.start(plan)
+        val id = controller.state()["rideId"]
+        controller.end()
+        @Suppress("UNCHECKED_CAST")
+        val last = controller.state()["lastEnded"] as Map<String, Any?>
+        assertEquals(id, last["rideId"])
+        assertEquals("user_end", last["reason"])
+        assertEquals(ended.single(), last)
+    }
+
+    @Test
+    fun `an end comes before the update that says there is no ride`() {
+        val events = ArrayList<String>()
+        controller.output = object : Controller.Output {
+            override fun update(state: Map<String, Any?>) {
+                events.add("update:${state["state"]}")
+            }
+
+            override fun rideEnded(result: Map<String, Any?>) {
+                events.add("rideEnded")
+            }
+        }
+        controller.start(plan)
+        events.clear()
+        controller.end()
+        assertEquals(listOf("rideEnded", "update:none"), events.filter { it == "rideEnded" || it == "update:none" })
+        assertEquals("rideEnded", events.first { it == "rideEnded" || it == "update:none" })
+    }
+
+    @Test
+    fun `ends are handed over in the order they happened, even one that happens while handing over`() {
+        controller.output = null
+        controller.start(plan)
+        controller.end()
+        time.advance(2_000)
+        controller.start(plan)
+        controller.discard()
+        time.advance(2_000)
+
+        val order = ArrayList<String?>()
+        controller.output = object : Controller.Output {
+            override fun update(state: Map<String, Any?>) {}
+
+            override fun rideEnded(result: Map<String, Any?>) {
+                order.add(result["reason"] as String?)
+                if (order.size == 1) {
+                    // A ride that starts and ends while the first end is handed over.
+                    controller.start(plan)
+                    controller.end()
+                }
+            }
+        }
+        assertEquals(listOf<String?>("user_end", "discarded", "user_end"), order)
+    }
+}
