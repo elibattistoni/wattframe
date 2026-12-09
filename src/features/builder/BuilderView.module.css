@@ -22,6 +22,19 @@
   font: var(--text-title);
 }
 
+/* "Editing" above the name of the workout being edited. */
+.titleBlock {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.editing {
+  font: var(--text-field);
+  font-weight: 400;
+  color: var(--color-text-muted);
+}
+
 /* The view around it shows the focus after a change of view. */
 .title:focus-visible {
   outline: none;

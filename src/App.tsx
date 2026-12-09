@@ -139,7 +139,10 @@ function Shell() {
           />
         ) : null}
         {nav.destination === "builder" ? (
-          <BuilderView onSaved={(id) => dispatch({ type: "workoutSaved", id })} />
+          <BuilderView
+            onSaved={(id) => dispatch({ type: "workoutSaved", id })}
+            onOpenWorkout={(id) => dispatch({ type: "openWorkout", id })}
+          />
         ) : null}
         {nav.destination === "ride" ? <RideView /> : null}
         {nav.destination === "profile" ? <ProfileView /> : null}
