@@ -1026,7 +1026,7 @@ while one exists.
     sliders icon in the head of the Ride view opens a sheet of switches. The power and
     "In zone" are always shown. The rest, in this order: Heart rate, Cadence, Elapsed time,
     Average power in zone, Energy; at most four on, then the others are disabled until one
-    is turned off ("n of 4 chosen"). A switch applies at once and is written to `ride.json`
+    is turned off ("n of 4 chosen"). The sheet is for a running ride: a pause or a hold closes it. A switch applies at once and is written to `ride.json`
     (`RideSettingsContext.toggleMetric`, each change starting from the one before it), so
     the sheet has only its "×". Heart rate, Cadence and Elapsed time are on until the
     rider chooses. A missing value shows "—", never 0.
@@ -1036,8 +1036,11 @@ while one exists.
     - **Energy and Average power in zone** (`rideTotals.ts`): the engine gives neither, so
       the view adds them up from the states it sees: power times the ride time that passed
       between two states. They count only what the view has watched: a gap of more than 5 s
-      (the app was away) is not counted, nor is a missing power, nor time while paused. The
-      average starts again when "In zone" does. They are kept in the view, not recorded: a
+      (the app was away) is not counted, nor is a missing power, nor time while paused. A
+      measured 0 W counts (0 kJ); a state older than the last one changes nothing, and the
+      totals stay the same object, or the view that follows them would render again and
+      again. The average starts again when "In zone" does, and takes only the time after
+      that moment: the interval that ends past a zone limit belongs to the old zone. They are kept in the view, not recorded: a
       view that first sees a ride mid-way starts from there, and the recording is the
       figure to trust.
   - **"In zone"** (`zoneClock.ts`): the time since the target entered its current zone, on

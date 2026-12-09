@@ -78,6 +78,9 @@ export function RidingView({ state }: { state: EngineState }) {
   /** "Shown while riding": a rider's choice of values, and the sheet that changes it. */
   const { metrics } = useRideSettings().settings;
   const [choosing, setChoosing] = useState(false);
+  // Like "Pause or end?", the sheet is for a running ride: a pause or a hold closes it, so
+  // it never covers the Paused sheet, nor the hold reason with Resume and End and save.
+  if (choosing && !running) setChoosing(false);
 
   const holdCommand = useRideCommand(state);
 

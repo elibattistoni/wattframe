@@ -1609,11 +1609,36 @@ test("none chosen leaves the power and In zone; Energy and the average count fro
   expect(metric("Average power in zone")).toBe("250W");
 });
 
-test("a sheet open when the ride goes on hold stays open: it changes nothing about the ride", () => {
+test("a sheet open when the ride goes on hold closes, and the hold's Resume is in reach", () => {
   renderRide({ state: riding() });
   fireEvent.click(slidersButton());
 
   engineSays(riding({ state: "hold", holdReason: "interrupted" }));
 
-  expect(screen.getByRole("dialog", { name: "Shown while riding" })).toBeTruthy();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByRole("button", { name: "Resume" })).toBeTruthy();
+});
+
+test("a sheet open when the ride is paused closes: the Paused sheet is the one on the screen", () => {
+  renderRide({ state: riding() });
+  fireEvent.click(slidersButton());
+
+  engineSays(riding({ state: "paused" }));
+
+  expect(screen.queryByRole("dialog", { name: "Shown while riding" })).toBeNull();
+  expect(screen.getByRole("dialog", { name: "Paused" })).toBeTruthy();
+  engineSays(riding());
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("a state older than the last one does not break the Ride view", () => {
+  renderRide({
+    state: riding({ workoutMs: 10_000 }),
+    settings: { ...defaultRideSettings, metrics: ["energy"] },
+  });
+  engineSays(riding({ workoutMs: 12_000 }));
+
+  engineSays(riding({ workoutMs: 11_500 }));
+
+  expect(shown("Energy")).toBe("0kJ");
 });
