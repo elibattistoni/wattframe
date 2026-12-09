@@ -58,10 +58,11 @@ test("the Completed tab lists the recorded rides, newest first", async () => {
   expect(store.files.has("ride-summaries.json")).toBe(true);
 });
 
-test("a row does nothing yet: the Completed workout view comes with slice 7", async () => {
-  openCompleted([easy]);
+test("a row opens that ride", async () => {
+  openCompleted([easy, threshold]);
   const list = await screen.findByRole("list", { name: "Completed workouts" });
-  expect(within(list).queryByRole("button")).toBeNull();
+  fireEvent.click(within(list).getByRole("button", { name: /Easy spin/ }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Easy spin" })).toBeTruthy();
 });
 
 test("a ride the stand-in discarded or did not finish is not listed", async () => {

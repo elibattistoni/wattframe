@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useReducer, useRef, useState } from "react";
 import styles from "./App.module.css";
-import { CompletedRidesProvider } from "./app/CompletedRidesContext";
+import { CompletedRidesProvider, useCompletedRides } from "./app/CompletedRidesContext";
 import { DraftProvider } from "./app/DraftContext";
 import { EngineProvider, useEngine } from "./app/EngineContext";
 import { initialNavState, navReducer, systemBack, type Destination } from "./app/navigation";
@@ -10,6 +10,7 @@ import { useWorkouts, WorkoutsProvider } from "./app/WorkoutsContext";
 import { BuilderView } from "./features/builder/BuilderView";
 import { ProfileView } from "./features/profile/ProfileView";
 import { RideView } from "./features/ride/RideView";
+import { CompletedWorkoutView } from "./features/workouts/CompletedWorkoutView";
 import { PlannedWorkoutView } from "./features/workouts/PlannedWorkoutView";
 import { WorkoutsView } from "./features/workouts/WorkoutsView";
 import { addBackHandler, leaveApp, listenToSystemBack } from "./platform/systemBack";
@@ -76,6 +77,9 @@ function Shell() {
       ? workouts.find((workout) => workout.id === nav.openWorkout)
       : undefined;
 
+  // The completed ride whose view fills the screen.
+  const openRide = nav.destination === "workouts" ? nav.openRide : null;
+
   // A workout that is open but no longer there (deleted, or unreadable after a re-read):
   // the list shows instead.
   useEffect(() => {
@@ -125,16 +129,23 @@ function Shell() {
   // from a workout's view, to that workout's row in the list. Not at the start, and not
   // when only the Workouts tab changes.
   const viewRef = useRef<HTMLElement>(null);
-  const shown = `${nav.destination}/${open?.id ?? ""}`;
+  const shown = `${nav.destination}/${open?.id ?? ""}/${openRide ?? ""}`;
   const shownBefore = useRef(shown);
+  // The row to return to, when the list did not have it yet: a ride just saved is listed
+  // once the Completed list has read it again.
+  const rowPending = useRef<string | null>(null);
   useEffect(() => {
     if (shownBefore.current === shown) return;
     shownBefore.current = shown;
+    rowPending.current = null;
     const view = viewRef.current;
     if (view === null) return;
-    const row = nav.focusWorkout
-      ? view.querySelector<HTMLElement>(`[data-focus="workout-${nav.focusWorkout}"]`)
-      : null;
+    const focusId = nav.focusWorkout
+      ? `workout-${nav.focusWorkout}`
+      : nav.focusRide
+        ? `ride-${nav.focusRide}`
+        : null;
+    const row = focusId ? view.querySelector<HTMLElement>(`[data-focus="${focusId}"]`) : null;
     if (row !== null) {
       // The row may be far down the list: it is scrolled into view.
       row.focus();
@@ -143,7 +154,24 @@ function Shell() {
     // A new view starts at its top, not where the list was scrolled to.
     view.scrollTop = 0;
     view.querySelector("h1")?.focus({ preventScroll: true });
-  }, [shown, nav.focusWorkout]);
+    rowPending.current = focusId;
+  }, [shown, nav.focusWorkout, nav.focusRide]);
+
+  // When the Completed list has read the rides again, the row it lacked gets the focus, if
+  // the focus is still on the title the shell gave it.
+  const { completed } = useCompletedRides();
+  useEffect(() => {
+    const focusId = rowPending.current;
+    const view = viewRef.current;
+    if (focusId === null || view === null) return;
+    const row = view.querySelector<HTMLElement>(`[data-focus="${focusId}"]`);
+    if (row === null) return;
+    rowPending.current = null;
+    const active = document.activeElement;
+    if (active === null || active === document.body || active === view.querySelector("h1")) {
+      row.focus();
+    }
+  }, [completed]);
 
   return (
     <div className={styles.shell}>
@@ -151,7 +179,9 @@ function Shell() {
         back={
           open
             ? { label: "Workouts", onClick: () => dispatch({ type: "closeWorkout" }) }
-            : undefined
+            : openRide !== null
+              ? { label: "Workouts", onClick: () => dispatch({ type: "closeRide" }) }
+              : undefined
         }
       />
       <main ref={viewRef} className={styles.view}>
@@ -165,6 +195,15 @@ function Shell() {
             onDeleted={() => dispatch({ type: "workoutDeleted" })}
             onStart={() => dispatch({ type: "startWorkout", id: open.id })}
           />
+        ) : openRide !== null ? (
+          <CompletedWorkoutView
+            // Another ride is another view: its sheets and its read do not carry over.
+            key={openRide}
+            id={openRide}
+            justSaved={nav.rideJustSaved}
+            onGone={() => dispatch({ type: "rideDeleted" })}
+            onDeleted={() => dispatch({ type: "rideDeleted" })}
+          />
         ) : nav.destination === "workouts" ? (
           <WorkoutsView
             tab={nav.workoutsTab}
@@ -172,6 +211,7 @@ function Shell() {
             onShowTab={(tab) => dispatch({ type: "showWorkoutsTab", tab })}
             onGo={go}
             onOpenWorkout={(id) => dispatch({ type: "openWorkout", id })}
+            onOpenRide={(id) => dispatch({ type: "openRide", id })}
             listViews={nav.listViews}
             onListView={(tab, view) => dispatch({ type: "setListView", tab, view })}
           />
@@ -182,7 +222,9 @@ function Shell() {
             onOpenWorkout={(id) => dispatch({ type: "openWorkout", id })}
           />
         ) : null}
-        {nav.destination === "ride" ? <RideView /> : null}
+        {nav.destination === "ride" ? (
+          <RideView onSaved={(id) => dispatch({ type: "rideSaved", id })} />
+        ) : null}
         {nav.destination === "profile" ? <ProfileView /> : null}
       </main>
       {rideOn ? (
@@ -197,8 +239,10 @@ function Shell() {
           ) : null}
         </div>
       ) : null}
-      {/* A workout's view fills the screen; its own footer holds "Start workout". */}
-      {open || rideOn ? null : <BottomBar current={nav.destination} onGo={go} />}
+      {/* A workout's or a ride's view fills the screen; its own footer holds its button. */}
+      {open || openRide !== null || rideOn ? null : (
+        <BottomBar current={nav.destination} onGo={go} />
+      )}
     </div>
   );
 }

@@ -118,13 +118,14 @@ function renderRide({
   ftp = 205 as number | null,
   settings = { mode: "free" } as RideSettings,
   state = noRide as EngineState | null,
+  onSaved = undefined as ((rideId: string) => void) | undefined,
 } = {}) {
   const store = memoryFileStore();
   render(
     <ProfileProvider store={store} initial={{ ftp, name: null }}>
       <RideSettingsProvider store={store} initial={settings}>
         <EngineProvider>
-          <RideView />
+          <RideView onSaved={onSaved} />
         </EngineProvider>
       </RideSettingsProvider>
     </ProfileProvider>,
@@ -571,6 +572,37 @@ test("a ride the phone could not store whole says so, instead of “Ride saved�
     ).toBeTruthy(),
   );
   expect(screen.queryByText("Ride saved")).toBeNull();
+});
+
+test("with a view for saved rides, End and save opens it instead of the Ride ready view", async () => {
+  const onSaved = vi.fn();
+  renderRide({ state: riding({ state: "paused" }), onSaved });
+  fake.end.mockResolvedValueOnce(done(ended("user_end")));
+  fireEvent.click(sheetButton("Paused", "End and save"));
+  await flush();
+  const end = ended("user_end");
+  engineSays(end);
+  await waitFor(() => expect(onSaved).toHaveBeenCalledWith(end.lastEnded?.rideId));
+  expect(onSaved).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText("Ride saved")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Start free ride" })).toBeNull();
+});
+
+test("a ride not stored whole, or discarded, stays on the Ride ready view", async () => {
+  const onSaved = vi.fn();
+  renderRide({ state: riding({ state: "paused" }), onSaved });
+  const end = ended("user_end");
+  const partly = { ...end, lastEnded: end.lastEnded && { ...end.lastEnded, writeErrors: 2 } };
+  engineSays(partly);
+  await waitFor(() =>
+    expect(
+      screen.getByText("The ride ended, but the phone could not store all of it"),
+    ).toBeTruthy(),
+  );
+  engineSays(riding({ rideId: "r2" }));
+  engineSays(ended("discarded", "r2"));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Start free ride" })).toBeTruthy());
+  expect(onSaved).not.toHaveBeenCalled();
 });
 
 test("“End and save” on “Pause or end?” ends the ride without pausing it", async () => {

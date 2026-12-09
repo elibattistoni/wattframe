@@ -41,6 +41,8 @@ interface WorkoutsViewProps {
   onGo: (destination: Destination) => void;
   /** Opens a planned workout's own view. */
   onOpenWorkout: (id: string) => void;
+  /** Opens a completed ride's own view. */
+  onOpenRide: (id: string) => void;
   /** The category chip and the order of each list. */
   listViews: Record<WorkoutsTab, ListView>;
   onListView: (tab: WorkoutsTab, view: ListView) => void;
@@ -56,6 +58,7 @@ export function WorkoutsView({
   onShowTab,
   onGo,
   onOpenWorkout,
+  onOpenRide,
   listViews,
   onListView,
 }: WorkoutsViewProps) {
@@ -211,6 +214,7 @@ export function WorkoutsView({
               onSort={() => setSorting("completed")}
               onRetry={reload}
               onGo={onGo}
+              onOpenRide={onOpenRide}
             />
           )}
         </div>
@@ -265,6 +269,7 @@ interface CompletedPanelProps {
   onSort: () => void;
   onRetry: () => void;
   onGo: (destination: Destination) => void;
+  onOpenRide: (id: string) => void;
 }
 
 /** The Completed tab: the recorded rides, newest first, or why there are none to show. */
@@ -275,6 +280,7 @@ function CompletedPanel({
   onSort,
   onRetry,
   onGo,
+  onOpenRide,
 }: CompletedPanelProps) {
   // While the rides are read the tab stays empty: a phone lists them in a moment, and the
   // Empty state would be wrong if there are some.
@@ -314,6 +320,8 @@ function CompletedPanel({
               duration={formatMinutes(ride.seconds)}
               shape={ride.shape}
               dates={[formatRideDay(ride.startedWallMs)]}
+              onOpen={() => onOpenRide(ride.id)}
+              focusId={`ride-${ride.id}`}
             />
           </li>
         )}

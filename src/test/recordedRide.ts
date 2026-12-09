@@ -6,6 +6,15 @@ export interface Stretch {
   watts: number | null;
   /** "running" unless said otherwise. */
   state?: "running" | "paused" | "hold";
+  /**
+   * A new target starts with this stretch: steady at `watts`, or a ramp to `toWatts`. Without
+   * one the stretch goes on with the target before (the first: steady 150 W, "Z2").
+   */
+  target?: { watts: number; toWatts?: number; seconds?: number; label?: string };
+  /** Heart rate in each second: 120 unless said otherwise; null: nothing measured. */
+  heartRate?: number | null;
+  /** Cadence in each second: 88 while there is power unless said otherwise. */
+  cadence?: number | null;
 }
 
 interface RideOptions {
@@ -50,7 +59,20 @@ export function recordedRide(
   };
   let workoutMs = 0;
   let second = 0;
+  const steps: RecordedRide["steps"] = [];
   for (const stretch of stretches) {
+    if (stretch.target || steps.length === 0) {
+      const target = stretch.target ?? { watts: 150, label: "Z2" };
+      steps.push({
+        index: steps.length,
+        startMs: workoutMs,
+        durationMs: target.toWatts === undefined ? 0 : (target.seconds ?? stretch.seconds) * 1000,
+        startW: target.watts,
+        endW: target.toWatts ?? target.watts,
+        label: target.label ?? "",
+      });
+    }
+    const step = steps[steps.length - 1] as RecordedRide["steps"][number];
     const state = stretch.state ?? "running";
     for (let i = 0; i < stretch.seconds; i++) {
       second++;
@@ -59,12 +81,14 @@ export function recordedRide(
       rows.state.push(state);
       rows.holdReason.push(state === "hold" ? "interrupted" : null);
       rows.workoutMs.push(workoutMs);
-      rows.stepIndex.push(0);
-      rows.targetW.push(stretch.watts ?? 0);
+      rows.stepIndex.push(step.index);
+      rows.targetW.push(stretch.target || steps.length > 1 ? step.endW : (stretch.watts ?? 0));
       rows.appliedW.push(state === "running" ? stretch.watts : null);
       rows.powerW.push(state === "hold" ? null : stretch.watts);
-      rows.cadenceRpm.push(stretch.watts ? 88 : null);
-      rows.heartRateBpm.push(120);
+      rows.cadenceRpm.push(
+        stretch.cadence !== undefined ? stretch.cadence : stretch.watts ? 88 : null,
+      );
+      rows.heartRateBpm.push(stretch.heartRate !== undefined ? stretch.heartRate : 120);
     }
   }
   const info =
@@ -89,7 +113,7 @@ export function recordedRide(
       missedSeconds: 0,
       writeErrors: 0,
     },
-    steps: [{ index: 0, startMs: 0, durationMs: 0, startW: 150, endW: 150, label: "Z2" }],
+    steps,
     rows,
     events: [],
     droppedLines: options.droppedLines ?? 0,

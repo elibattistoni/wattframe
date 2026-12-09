@@ -211,6 +211,19 @@ export interface WattFrameEnginePlugin {
    * recorded. An id the engine did not make is refused (`BAD_REQUEST`).
    */
   readRide(request: { id: string }): Promise<{ ride: RecordedRide | null }>;
+  /**
+   * Replaces what the interface kept with a completed ride (its `info`) with `info`, as
+   * given: a new name, for example. `done` is false, and nothing changed, if there is no
+   * such ride or it is the ride being recorded. Rejects (`ENGINE_ERROR`) if it could not be
+   * written: the old `info` is then still there. At most 64 KB, as for a start.
+   */
+  setRideInfo(request: { id: string; info: string }): Promise<{ done: boolean }>;
+  /**
+   * Removes a completed ride and everything recorded of it. `done` is true also if there was
+   * no such ride, and false if it is the ride being recorded or could not be removed (it is
+   * then still whole).
+   */
+  deleteRide(request: { id: string }): Promise<{ done: boolean }>;
   addListener(
     event: "update",
     listener: (state: EngineState) => void,

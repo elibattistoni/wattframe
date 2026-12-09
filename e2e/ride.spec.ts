@@ -147,17 +147,34 @@ test("Discard asks first, then opens the Ride ready view on Free ride", async ({
   await expect(mainNav(page)).toBeVisible();
 });
 
-test("End and save lands on the Ride ready view with “Ride saved”", async ({ page }) => {
+test("End and save lands on the ride's Completed view with its message", async ({ page }) => {
   await openRide(page);
   await page.getByRole("button", { name: "Start free ride" }).tap();
+  // A few seconds ridden, so the ride has a summary to show.
+  await expect(page.getByText(/^Target (9\d|10\d) W$/)).toBeVisible();
+  await page.waitForTimeout(3_000);
   await pauseButton(page).tap();
   await page
     .getByRole("dialog", { name: "Pause or end?" })
     .getByRole("button", { name: "End and save" })
     .tap();
 
-  await expect(page.getByRole("button", { name: "Start free ride" })).toBeVisible();
-  await expect(page.getByText("Ride saved")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Free ride" })).toBeVisible();
+  await expect(page.getByText("Workout complete")).toBeVisible();
+  await expect(page.getByText("saved in Completed")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Summary" })).toBeVisible();
+  await expect(page.getByText("Ride saved")).toHaveCount(0);
+  await expect(mainNav(page)).toHaveCount(0);
+
+  // ‹ Workouts: the Completed list, with the ride on it.
+  await page.getByRole("button", { name: /Workouts/ }).tap();
+  await expect(page.getByRole("tab", { name: "Completed 1", selected: true })).toBeVisible();
+  // The list reads the new ride again; its row then gets the focus.
+  await expect(
+    page
+      .getByRole("list", { name: "Completed workouts" })
+      .getByRole("button", { name: /Free ride/ }),
+  ).toBeFocused();
   await expect(mainNav(page)).toBeVisible();
 });
 

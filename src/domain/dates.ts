@@ -30,3 +30,10 @@ export function formatRideDay(wallMs: number, now: Date = new Date()): string {
 export function formatMinutes(seconds: number): string {
   return `${Math.max(1, Math.round(seconds / 60))} min`;
 }
+
+/** The time of day a ride started, "09:10", on the phone's clock in its time zone. */
+export function formatTimeOfDay(wallMs: number): string {
+  const date = new Date(wallMs);
+  const two = (value: number) => String(value).padStart(2, "0");
+  return `${two(date.getHours())}:${two(date.getMinutes())}`;
+}

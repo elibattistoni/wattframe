@@ -530,4 +530,118 @@ class ControllerTest {
         assertFailsWith<BadRequest> { controller.handle("readRide", mapOf("id" to 20261208)) }
         assertFailsWith<BadRequest> { controller.handle("readRide", mapOf("id" to null)) }
     }
+
+    // ------------------------------------------------- rename and delete a ride (slice 7)
+
+    @Test
+    fun `a completed ride's info is replaced, and only that ride's`() {
+        val first = rideAndEnd(free, 3)
+        val second = rideAndEnd(plan, 3)
+        val reply = controller.handle("setRideInfo", mapOf("id" to first, "info" to "{\"version\":1,\"name\":\"Hills\"}"))
+        assertEquals(mapOf("done" to true), reply.body)
+        assertFalse(reply.rideExists)
+        assertEquals("{\"version\":1,\"name\":\"Hills\"}", rideOf(controller.readRide(mapOf("id" to first)))?.get("info"))
+        assertEquals("{\"name\":\"Short\"}", rideOf(controller.readRide(mapOf("id" to second)))?.get("info"))
+        // Still listed as before.
+        assertEquals(listOf(second, first), ridesOf(controller.listRides()).map { it["id"] })
+    }
+
+    @Test
+    fun `the ride being recorded and a ride that is not there are not renamed`() {
+        controller.start(free)
+        val open = controller.state()["rideId"] as String
+        time.advance(3_000)
+        val reply = controller.handle("setRideInfo", mapOf("id" to open, "info" to "{}"))
+        assertEquals(mapOf("done" to false), reply.body)
+        assertTrue(reply.rideExists)
+        assertEquals(mapOf("done" to false), controller.setRideInfo(mapOf("id" to "20200101-000000", "info" to "{}")))
+        assertFalse(File(root, "20200101-000000").exists())
+        controller.end()
+        assertNull(rideOf(controller.readRide(mapOf("id" to open))).let { it?.get("info") })
+    }
+
+    @Test
+    fun `info that cannot be used is refused, and nothing changes`() {
+        val id = rideAndEnd(free, 3)
+        val tooLong = "x".repeat(Requests.MAX_INFO_BYTES + 1)
+        for (request in listOf(
+            mapOf("id" to id),
+            mapOf("id" to id, "info" to null),
+            mapOf("id" to id, "info" to 12),
+            mapOf("id" to id, "info" to tooLong),
+            mapOf("info" to "{}"),
+            mapOf("id" to "../outside", "info" to "{}"),
+        )) {
+            assertFailsWith<BadRequest>(request.toString()) { controller.handle("setRideInfo", request) }
+        }
+        assertNull(rideOf(controller.readRide(mapOf("id" to id)))?.get("info"))
+        // The longest info a start takes is taken here too.
+        val longest = "x".repeat(Requests.MAX_INFO_BYTES)
+        assertEquals(mapOf("done" to true), controller.setRideInfo(mapOf("id" to id, "info" to longest)))
+    }
+
+    @Test
+    fun `a completed ride is deleted, and a ride that is not there is gone already`() {
+        val first = rideAndEnd(free, 3)
+        val second = rideAndEnd(free, 3)
+        val reply = controller.handle("deleteRide", mapOf("id" to first))
+        assertEquals(mapOf("done" to true), reply.body)
+        assertFalse(reply.rideExists)
+        assertEquals(listOf(second), ridesOf(controller.listRides()).map { it["id"] })
+        assertNull(rideOf(controller.readRide(mapOf("id" to first))))
+        // Again: it is gone either way.
+        assertEquals(mapOf("done" to true), controller.deleteRide(mapOf("id" to first)))
+    }
+
+    @Test
+    fun `the ride being recorded is not deleted`() {
+        controller.start(free)
+        val open = controller.state()["rideId"] as String
+        time.advance(3_000)
+        val reply = controller.handle("deleteRide", mapOf("id" to open))
+        assertEquals(mapOf("done" to false), reply.body)
+        assertTrue(reply.rideExists)
+        assertTrue(File(root, open).isDirectory)
+        assertEquals("running", controller.state()["state"])
+        controller.end()
+        assertEquals(listOf(open), ridesOf(controller.listRides()).map { it["id"] })
+    }
+
+    @Test
+    fun `a folder that is not a ride that can be read is not deleted`() {
+        val id = rideAndEnd(free, 3)
+        val header = File(File(root, id), "header.csv")
+        header.writeText(header.readText().replace("id,$id", "id,20200101-000000"))
+        assertEquals(mapOf("done" to false), controller.deleteRide(mapOf("id" to id)))
+        assertTrue(File(root, id).isDirectory)
+
+        val noHeader = "20200101-000001"
+        File(root, noHeader).mkdirs()
+        assertEquals(mapOf("done" to false), controller.deleteRide(mapOf("id" to noHeader)))
+        assertTrue(File(root, noHeader).isDirectory)
+    }
+
+    @Test
+    fun `a ride that did not end properly, or was discarded, is not deleted`() {
+        val unfinished = rideAndEnd(free, 3)
+        File(File(root, unfinished), "end.csv").delete()
+        assertEquals(mapOf("done" to false), controller.deleteRide(mapOf("id" to unfinished)))
+        assertTrue(File(root, unfinished).isDirectory)
+
+        val discarded = rideAndEnd(free, 3)
+        val end = File(File(root, discarded), "end.csv")
+        end.writeText(end.readText().replace(Regex("(?m)^reason,.*$"), "reason,discarded"))
+        assertEquals(mapOf("done" to false), controller.deleteRide(mapOf("id" to discarded)))
+        assertTrue(File(root, discarded).isDirectory)
+    }
+
+    @Test
+    fun `a ride is deleted only by an id the engine makes`() {
+        File(folder, "outside").mkdirs()
+        for (id in listOf("../outside", "..", "", "sessions", "20261208-204512/..")) {
+            assertFailsWith<BadRequest>(id) { controller.handle("deleteRide", mapOf("id" to id)) }
+        }
+        assertFailsWith<BadRequest> { controller.handle("deleteRide", emptyMap()) }
+        assertTrue(File(folder, "outside").isDirectory)
+    }
 }

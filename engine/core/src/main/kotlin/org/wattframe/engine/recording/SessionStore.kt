@@ -8,6 +8,7 @@ import java.nio.file.LinkOption
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import org.wattframe.engine.EndReason
 import org.wattframe.engine.RideMode
 
 /**
@@ -180,6 +181,41 @@ class SessionStore internal constructor(private val root: File, private val sink
             droppedLines = steps.dropped + rows.dropped + events.dropped,
             unreadableFiles = unreadable,
         )
+    }
+
+    /**
+     * Replaces what the interface keeps with a ride ([create]'s `info`) with [info], as given:
+     * a renamed ride, for example. The file is written whole (see [Disk.writeWhole]), so a
+     * reader finds the old text or the new one, never a mix.
+     *
+     * False, and nothing written, if there is no such ride (no folder, or a header that cannot
+     * be read or names another ride) or it is still being recorded: its `info` stays the one
+     * it started with until it ends.
+     *
+     * @throws IOException if the file could not be written. The old one is then still there.
+     */
+    fun writeInfo(id: String, info: String): Boolean {
+        if (id in open) return false
+        // The checks of reading it: a folder that is not a ride is never written in.
+        if (entry(id) == null) return false
+        Disk.writeWhole(File(File(root, id), Format.INFO_FILE), info)
+        return true
+    }
+
+    /**
+     * Removes a completed ride on the rider's request: as [delete], but only a folder that
+     * reads as this ride ([entry]) and ended properly without being discarded, the rides the
+     * Completed list shows. True if there is no folder: the ride is gone either way. Anything
+     * else (a start that failed, a header naming another ride, a newer version, a ride that
+     * did not end properly and may still be recovered, a discard whose removal failed) is left
+     * for the engine's own handling.
+     */
+    fun deleteRecorded(id: String): Boolean {
+        if (!isId(id) || id in open || rootIsLink()) return false
+        if (!Files.exists(File(root, id).toPath(), LinkOption.NOFOLLOW_LINKS)) return true
+        val end = entry(id)?.end ?: return false
+        if (end.reason == EndReason.DISCARDED) return false
+        return delete(id)
     }
 
     /**

@@ -109,11 +109,13 @@ class Controller(
 
     /**
      * One call of the plugin, by its method name: `getState` answers the state itself,
-     * `listRides` and `readRide` the recorded rides ([listRides], [readRide]), every other
+     * `listRides` and `readRide` the recorded rides ([listRides], [readRide]),
+     * `setRideInfo` and `deleteRide` `{ done }` ([setRideInfo], [deleteRide]), every other
      * method `{ done, state }` or `{ result, state }`.
      *
      * @throws BadRequest for an unknown method or a request that cannot be used.
      * @throws RecordingFailed as [start].
+     * @throws java.io.IOException as [setRideInfo].
      */
     fun handle(method: String, data: Map<String, Any?>): Reply {
         if (method == "getState") {
@@ -129,6 +131,8 @@ class Controller(
             "changeTarget" -> changeTarget(data)
             "listRides" -> return Reply(listRides(), rideExists(state()))
             "readRide" -> return Reply(readRide(data), rideExists(state()))
+            "setRideInfo" -> return Reply(setRideInfo(data), rideExists(state()))
+            "deleteRide" -> return Reply(deleteRide(data), rideExists(state()))
             else -> throw BadRequest("unknown method: $method")
         }
         @Suppress("UNCHECKED_CAST")
@@ -162,6 +166,33 @@ class Controller(
         val id = Requests.rideId(request)
         val recording = if (id == rideId) null else store.read(id)
         return mapOf("ride" to recording?.let(Results::recording))
+    }
+
+    /**
+     * `{ done }`: replaces what the interface keeps with a recorded ride (its `info`, as
+     * `startRide` took it) with `info`, as given. The rider renamed it, for example.
+     * False, and nothing changed, if there is no such ride or it is the ride being recorded:
+     * the interface then has nothing to rename.
+     *
+     * @throws BadRequest if the id is not the name of a ride, or the info cannot be used.
+     * @throws java.io.IOException if the file could not be written: the old `info` stays.
+     */
+    fun setRideInfo(request: Map<String, Any?>): Map<String, Any?> {
+        val (id, info) = Requests.rideInfo(request)
+        return mapOf("done" to (id != rideId && store.writeInfo(id, info)))
+    }
+
+    /**
+     * `{ done }`: removes a recorded ride and everything recorded of it. True also if there
+     * was no such ride: either way it is gone. False if it is the ride being recorded (that
+     * one is discarded, not deleted), the folder is not a ride that can be read, or it could
+     * not be removed: the ride is then still whole.
+     *
+     * @throws BadRequest if the id is not the name of a ride.
+     */
+    fun deleteRide(request: Map<String, Any?>): Map<String, Any?> {
+        val id = Requests.rideId(request)
+        return mapOf("done" to (id != rideId && store.deleteRecorded(id)))
     }
 
     fun state(): Map<String, Any?> = Results.snapshot(engine.snapshot(), rideId) + ("lastEnded" to lastEnded)
