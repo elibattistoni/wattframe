@@ -10,8 +10,12 @@ const plannedRows = (page: Page) =>
   page.getByRole("list", { name: "Planned workouts" }).getByRole("listitem");
 const recentRows = (page: Page) =>
   page.getByRole("list", { name: "Recent planned workouts" }).getByRole("listitem");
-/** A day as the app writes it this year: "9 Dec". */
-const DAY = String.raw`\d{1,2} [A-Z][a-z]{2}`;
+/**
+ * The day of the fake clock, as the app writes it. Midday, so the 30 minutes ridden never
+ * cross midnight (or New Year, which would add a year to the dates).
+ */
+const TODAY = new Date(2026, 5, 15, 12);
+const DAY = "15 Jun";
 
 async function goTo(page: Page, name: string) {
   await bottomBar(page).getByRole("button", { name }).tap();
@@ -39,7 +43,7 @@ async function saveWorkout(page: Page, name: string, zones: RegExp[]) {
  * who rides Tempo, the older, to its end from the Ride ready view's recent workouts.
  */
 async function rideTheOlderWorkout(page: Page) {
-  await page.clock.install();
+  await page.clock.install({ time: TODAY });
   await page.goto("/");
   await page.getByRole("button", { name: /Set your FTP/ }).tap();
   await page.getByRole("textbox", { name: "FTP in watts" }).fill("205");
