@@ -46,7 +46,7 @@ interface BuilderViewProps {
  */
 export function BuilderView({ onSaved }: BuilderViewProps) {
   const { profile, saveFtp } = useProfile();
-  const { addWorkout } = useWorkouts();
+  const { saveWorkout } = useWorkouts();
   const {
     draft,
     saveBlocks,
@@ -229,7 +229,7 @@ export function BuilderView({ onSaved }: BuilderViewProps) {
           ftp={ftp}
           onSave={async (name) => {
             const { id, created } = beginSave(name);
-            await addWorkout({ id, name, created, blocks, tags: [] });
+            await saveWorkout({ id, name, created, blocks, tags: [] });
             // The workout is in Planned, and the Builder starts again empty. If the empty
             // draft cannot be written the blocks stay here, and the Builder says so; the
             // workout is saved all the same.
