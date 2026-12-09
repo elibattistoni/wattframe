@@ -1,11 +1,25 @@
 import { createContext, use, useEffect, useRef, useState } from "react";
-import { engineFollower, type EngineFollower, type EngineState } from "../platform/engine";
+import {
+  engine,
+  engineFollower,
+  type EngineFollower,
+  type EngineState,
+  type StartAnswer,
+  type StartRequest,
+} from "../platform/engine";
 
 interface EngineContextValue {
   /** The engine's state as last read; null until the first read answers. */
   state: EngineState | null;
   /** Reads the state again: after a command, so the view shows what it did. */
   refresh: () => void;
+  /**
+   * Starts a ride. While a start is on its way, another call gets its answer instead of
+   * sending a second one, even from a view that was left and opened again meanwhile.
+   */
+  startRide: (request: StartRequest) => Promise<StartAnswer>;
+  /** True while a start is on its way. */
+  starting: boolean;
 }
 
 const EngineContext = createContext<EngineContextValue | null>(null);
@@ -28,7 +42,27 @@ export function EngineProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const value: EngineContextValue = { state, refresh: () => follower.current?.read() };
+  const pendingStart = useRef<Promise<StartAnswer> | null>(null);
+  const [starting, setStarting] = useState(false);
+  function startRide(request: StartRequest): Promise<StartAnswer> {
+    pendingStart.current ??= (async () => {
+      setStarting(true);
+      try {
+        return await engine.startRide(request);
+      } finally {
+        pendingStart.current = null;
+        setStarting(false);
+      }
+    })();
+    return pendingStart.current;
+  }
+
+  const value: EngineContextValue = {
+    state,
+    refresh: () => follower.current?.read(),
+    startRide,
+    starting,
+  };
   return <EngineContext value={value}>{children}</EngineContext>;
 }
 

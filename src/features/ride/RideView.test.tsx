@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+import { useState } from "react";
 import { EngineProvider } from "../../app/EngineContext";
 import { ProfileProvider } from "../../app/ProfileContext";
 import { RideSettingsProvider } from "../../app/RideSettingsContext";
@@ -385,4 +386,42 @@ test("a ride that starts leaves the focus where the rider moved it", async () =>
   engineSays(riding());
   expect(document.activeElement).toBe(elsewhere);
   elsewhere.remove();
+});
+
+test("leaving the Ride tab while a start is on its way and coming back does not start a second ride", async () => {
+  function Away() {
+    const [away, setAway] = useState(false);
+    return (
+      <>
+        <button type="button" onClick={() => setAway((was) => !was)}>
+          Elsewhere
+        </button>
+        {away ? null : <RideView />}
+      </>
+    );
+  }
+  const store = memoryFileStore();
+  render(
+    <ProfileProvider store={store} initial={{ ftp: 205, name: null }}>
+      <RideSettingsProvider store={store} initial={{ mode: "free" }}>
+        <EngineProvider>
+          <Away />
+        </EngineProvider>
+      </RideSettingsProvider>
+    </ProfileProvider>,
+  );
+  engineSays(noRide);
+  let resolve: (answer: StartAnswer) => void = () => {};
+  fake.startRide.mockReturnValueOnce(new Promise<StartAnswer>((done) => (resolve = done)));
+  fireEvent.click(startButton());
+
+  fireEvent.click(screen.getByRole("button", { name: "Elsewhere" }));
+  fireEvent.click(screen.getByRole("button", { name: "Elsewhere" }));
+  expect(startButton().getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(startButton());
+  expect(fake.startRide).toHaveBeenCalledTimes(1);
+
+  await act(async () => resolve({ result: "started", state: noRide }));
+  expect(fake.reads).toBe(2);
+  expect(startButton().getAttribute("aria-disabled")).toBeNull();
 });

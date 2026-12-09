@@ -3,7 +3,7 @@ import { useEngine } from "../../app/EngineContext";
 import { useProfile } from "../../app/ProfileContext";
 import { useRideSettings } from "../../app/RideSettingsContext";
 import { formatRange, ZONES, zoneRanges, type Zone } from "../../domain/zones";
-import { engine, type StartResult } from "../../platform/engine";
+import type { StartResult } from "../../platform/engine";
 import type { RideReadyMode } from "../../storage/rideFile";
 import { ZoneFill } from "../../ui/ZoneBadge";
 import { EditFtpSheet } from "../profile/EditFtpSheet";
@@ -121,12 +121,10 @@ function PlannedPanel() {
 function FreeRidePanel() {
   const name = useId();
   const { profile, saveFtp } = useProfile();
-  const { state, refresh } = useEngine();
+  const { state, refresh, startRide, starting } = useEngine();
   const { ftp } = profile;
   const [choice, setChoice] = useState<FreeStart>("warm-up");
   const [settingFtp, setSettingFtp] = useState(false);
-  const [starting, setStarting] = useState(false);
-  const startingRef = useRef(false);
   const [problem, setProblem] = useState<string | null>(null);
 
   // The trainer must be connected before a ride can start. In R0.2 it is simulated and
@@ -141,16 +139,16 @@ function FreeRidePanel() {
   }
 
   async function start() {
-    if (startingRef.current || !trainerReady) return;
+    // A start already on its way is not sent again (see EngineProvider): a second tap
+    // waits for the same answer.
+    if (!trainerReady) return;
     if (ftp === null) {
       setSettingFtp(true);
       return;
     }
-    startingRef.current = true;
-    setStarting(true);
     setProblem(null);
     try {
-      const { result } = await engine.startRide({
+      const { result } = await startRide({
         mode: "free",
         target: freeTarget(choice, ftp),
         ftp,
@@ -166,9 +164,6 @@ function FreeRidePanel() {
           ? "The phone could not store the ride, so it did not start. Try again."
           : "The ride could not start. Try again.",
       );
-    } finally {
-      startingRef.current = false;
-      setStarting(false);
     }
   }
 
