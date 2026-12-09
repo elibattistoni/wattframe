@@ -9,6 +9,9 @@ buildscript {
     dependencies {
         classpath 'com.android.tools.build:gradle:8.13.0'
         classpath 'com.google.gms:google-services:4.4.4'
+        // For the session engine (engine/). The version @capacitor/filesystem already builds
+        // with, and the one in engine/settings.gradle.
+        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.20'
 
         // NOTE: Do not place your application dependencies here; they belong
         // in the individual module build.gradle files
@@ -22,6 +25,12 @@ allprojects {
         google()
         mavenCentral()
     }
+}
+
+// engine/core is also built on its own (npm run engine:test): its output here goes to a
+// folder of this build, so the two builds never share one.
+project(':engine-core') {
+    layout.buildDirectory = rootProject.layout.buildDirectory.dir('engine-core')
 }
 
 task clean(type: Delete) {
