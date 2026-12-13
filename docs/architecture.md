@@ -535,8 +535,9 @@ error, e.g. `too_frequent`, `out_of_resources`, or `no_scanner`).
   "refused": it remembers a refusal, which Android alone does not say. Two cases ask again,
   because the rider never refused: a dialog that returned no answer at all (e.g. the activity
   was destroyed while it was open; that search holds as `needs_permission`, the next one
-  asks), and a permission granted and later taken back in settings (Capacitor forgets a
-  refusal once the permission is granted, and Android allows asking again). `src/platform/devices.permission.test.ts` fails if any file but the
+  asks), and a permission granted in the dialog and later taken back in settings (Capacitor
+  forgets a refusal only when the dialog returns a grant). A refusal followed by a grant in
+  settings and a revoke there still reads as refused, and Add sends the rider to settings. `src/platform/devices.permission.test.ts` fails if any file but the
   allowed views calls `startSearch`, so opening the app or editing a workout can never ask.
 - **The permission is checked before Bluetooth**, because Android's "turn on Bluetooth"
   dialog needs `BLUETOOTH_CONNECT`.
