@@ -416,7 +416,7 @@ class SessionEngineTest {
     }
 
     @Test
-    fun `an answer later than 3 seconds never confirms a target`() {
+    fun `an answer that arrives after its 3 second timeout never confirms a target`() {
         val b = Bench()
         b.trainer.ackDelayMs = 4_000
         b.startPlan(steady(60, 100))
@@ -1270,6 +1270,9 @@ class SessionEngineTest {
         assertEquals(StartResult.STARTING, b.startPlan(steady(60, 100)))
         assertTrue(b.snap.starting)
         assertEquals(RideState.NONE, b.snap.state)
+        // The request goes out on the engine's next turn, not inside the call.
+        assertEquals(0, b.trainer.controlRequests)
+        b.time.runDue()
         assertEquals(1, b.trainer.controlRequests)
         assertTrue(b.trainer.targetsReceived.isEmpty())
         assertTrue(b.log.events.isEmpty())

@@ -216,7 +216,8 @@ class SessionEngine(
     /**
      * Starts a ride, or asks the trainer for control first ([StartResult.STARTING]): then the
      * ride begins when control is granted, and a start that is refused begins no ride and
-     * writes nothing to [log]. The listener hears how it ended ([Listener.onStartSettled]).
+     * writes nothing to [log]. The listener hears how it ended ([Listener.onStartSettled]),
+     * always after this call returned.
      */
     fun start(setup: RideSetup, log: RideLog): StartResult = act {
         if (ride != null || pendingStart != null) return@act StartResult.ALREADY_RIDING
@@ -226,7 +227,9 @@ class SessionEngine(
         if (!trainer.hasControl) {
             pendingStart = PendingStart(setup, log)
             updateDue = true
-            sendControlIfDue()
+            // On the engine's next turn, not inside this call: however the link answers, the
+            // start is settled after the caller has its STARTING, never before.
+            scheduler.schedule(0) { act { sendControlIfDue() } }
             return@act StartResult.STARTING
         }
         begin(setup, log)

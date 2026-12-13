@@ -70,14 +70,6 @@ class Controller(
     /** The folder of a start that waits for control: removed if the start is refused. */
     private var pendingLog: FileRideLog? = null
 
-    /**
-     * True while [start] waits for the engine. A start settled meanwhile (a link that answers
-     * from inside the request) is answered by [start] itself, in [settledInStart], and not
-     * reported a second time.
-     */
-    private var inStart = false
-    private var settledInStart: StartResult? = null
-
     /** Ends of rides that no output has taken yet, oldest first. */
     private val unreported = ArrayDeque<Map<String, Any?>>()
 
@@ -113,10 +105,6 @@ class Controller(
                     pendingLog = null
                 } else {
                     dropPending()
-                }
-                if (inStart) {
-                    settledInStart = result
-                    return
                 }
                 output?.startSettled(started(result))
             }
@@ -335,25 +323,16 @@ class Controller(
         // Before the engine is asked: a start that waits for control may be refused before
         // the engine even answers.
         pendingLog = log
-        val outerInStart = inStart
-        val outerSettled = settledInStart
-        inStart = true
-        settledInStart = null
         try {
             beforeStart(req.ftpW)
             val result = engine.start(req.setup, log)
             // A listener may have started another ride meanwhile: only this call's folder and
-            // ride are touched below.
-            val settledNow = settledInStart
-            if (result == StartResult.STARTING && settledNow != null) {
-                // Settled inside the call: answered here, and its folder was already handled.
-                return started(settledNow)
-            }
+            // ride are touched below. A start that waits is settled later, never inside the call.
             if (result == StartResult.STARTED) {
                 if (pendingLog === log) pendingLog = null
             } else if (result != StartResult.STARTING) {
                 forget(log)
-                log.discard()
+                discardQuietly(log)
             }
             return started(result)
         } catch (e: Exception) {
@@ -371,9 +350,6 @@ class Controller(
                 e.addSuppressed(cleanup)
             }
             throw e
-        } finally {
-            inStart = outerInStart
-            settledInStart = outerSettled
         }
     }
 

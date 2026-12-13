@@ -933,7 +933,7 @@ class ControllerTest {
         listenForStarts()
         trainer.answerNextControlWith(ControlResult.REJECTED)
         controller.start(plan)
-        root.setWritable(false)
+        assertTrue(root.setWritable(false))
         try {
             time.advance(200)
         } finally {
@@ -943,36 +943,101 @@ class ControllerTest {
         assertEquals("control_unavailable", settled.single()["result"])
         assertNull(controller.state()["rideId"])
         assertEquals("none", controller.state()["state"])
+        // The folder stayed: it is offered as an interrupted ride.
+        assertEquals(1, store.interruptedIds().size)
+    }
+
+    /** A controller on a scripted trainer whose answers come from inside the requests. */
+    private class Scripted(time: VirtualTime, root: File, beforeStart: (Int?) -> Unit = {}) {
+        val link = ScriptedLink().apply { hasControl = false }
+        val engine = SessionEngine(time, time, link)
+        val store = SessionStore(root)
+        val controller = Controller(engine, store, time, "simulated", beforeStart)
+        val settled = ArrayList<Map<String, Any?>>()
+        var onUpdate: (Map<String, Any?>) -> Unit = {}
+
+        init {
+            controller.output = object : Controller.Output {
+                override fun update(state: Map<String, Any?>) = onUpdate(state)
+
+                override fun rideEnded(result: Map<String, Any?>) = Unit
+
+                override fun startSettled(result: Map<String, Any?>) {
+                    settled.add(result)
+                }
+            }
+        }
     }
 
     @Test
-    fun `a start settled from inside the request is answered by the start itself`() {
-        val link = ScriptedLink()
-        link.hasControl = false
-        val engine = SessionEngine(time, time, link)
-        val controller = Controller(engine, SessionStore(root), time, "simulated")
-        val events = ArrayList<Map<String, Any?>>()
-        controller.output = object : Controller.Output {
-            override fun update(state: Map<String, Any?>) = Unit
-
-            override fun rideEnded(result: Map<String, Any?>) = Unit
-
-            override fun startSettled(result: Map<String, Any?>) {
-                events.add(result)
-            }
-        }
-
-        link.duringControl = { answerControl(ControlResult.REJECTED) }
-        val refused = controller.start(plan)
-        assertEquals("control_unavailable", refused["result"])
-        assertNull(stateOf(refused)["rideId"])
+    fun `a link that answers from inside the request settles the start after the reply`() {
+        val s = Scripted(time, root)
+        s.link.duringControl = { answerControl(ControlResult.REJECTED) }
+        val refused = s.controller.start(plan)
+        assertEquals("starting", refused["result"])
+        assertTrue(s.settled.isEmpty())
+        time.runDue()
+        assertEquals("control_unavailable", s.settled.single()["result"])
+        assertNull(s.controller.state()["rideId"])
         assertEquals(emptyList(), store.ids())
 
-        link.duringControl = { answerControl(ControlResult.SUCCESS) }
-        val granted = controller.start(plan)
-        assertEquals("started", granted["result"])
-        assertEquals("running", stateOf(granted)["state"])
+        s.link.duringControl = { answerControl(ControlResult.SUCCESS) }
+        val granted = s.controller.start(plan)
+        assertEquals("starting", granted["result"])
+        val id = stateOf(granted)["rideId"]
+        time.runDue()
+        assertEquals("started", s.settled.last()["result"])
+        assertEquals("running", stateOf(s.settled.last())["state"])
+        assertEquals(id, s.controller.state()["rideId"])
+        assertEquals(listOf(id), store.ids())
+    }
+
+    @Test
+    fun `starts made from inside updates each get their own result and folder`() {
+        val s = Scripted(time, root)
+        // The first request is refused, the next one granted.
+        s.link.duringControl = {
+            answerControl(if (controlRequests == 1) ControlResult.REJECTED else ControlResult.SUCCESS)
+        }
+        val nested = ArrayList<Map<String, Any?>>()
+        s.onUpdate = { state ->
+            // While a start waits, another is refused; once it is refused, the next one starts.
+            if (nested.size < 3 && state["state"] == "none") nested.add(s.controller.start(plan))
+        }
+        val outer = s.controller.start(plan)
+        assertEquals("starting", outer["result"])
+        val outerId = stateOf(outer)["rideId"]
+        assertEquals("already_riding", nested.first()["result"])
+
+        time.runDue()
+        // The outer start's refusal went to the outer start: its folder is gone.
+        assertEquals("control_unavailable", s.settled.first()["result"])
+        val second = nested.first { it["result"] == "starting" }
+        val secondId = assertNotNull(stateOf(second)["rideId"] as String?)
+        assertFalse(secondId == outerId)
+        time.runDue()
+        assertEquals("started", s.settled.last()["result"])
+        assertEquals(secondId, s.controller.state()["rideId"])
+        assertEquals("running", s.controller.state()["state"])
+        assertEquals(listOf(secondId), store.ids())
+    }
+
+    @Test
+    fun `a start refused at once still answers when its folder cannot be removed`() {
+        var locked = false
+        val s = Scripted(time, root) { locked = root.setWritable(false) }
+        s.link.hasControl = true
+        s.link.supportsTargetPower = false
+        val answer = try {
+            s.controller.start(plan)
+        } finally {
+            root.setWritable(true)
+        }
+
+        assertTrue(locked)
+        assertEquals("control_unavailable", answer["result"])
+        assertNull(stateOf(answer)["rideId"])
+        // The folder stayed: it is offered as an interrupted ride.
         assertEquals(1, store.ids().size)
-        assertTrue(events.isEmpty())
     }
 }
