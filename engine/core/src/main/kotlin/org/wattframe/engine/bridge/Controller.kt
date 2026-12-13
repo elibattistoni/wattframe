@@ -6,6 +6,7 @@ import org.wattframe.engine.RideResult
 import org.wattframe.engine.RideState
 import org.wattframe.engine.SessionEngine
 import org.wattframe.engine.StartResult
+import org.wattframe.engine.recording.FileRideLog
 import org.wattframe.engine.recording.SessionStore
 
 /** The ride could not be recorded, so it was not started. [cause] says why. */
@@ -43,6 +44,14 @@ class Controller(
 
         /** A ride ended, by itself, by End or by Discard. Called once per ride. */
         fun rideEnded(result: Map<String, Any?>)
+
+        /**
+         * A start that answered `starting` is settled: `{ result, state }`, where result is
+         * `started`, `trainer_not_ready` or `control_unavailable`. Only a real trainer makes a
+         * start wait (the simulated one grants control when it connects); the plugin hands it
+         * on from R0.3 slice 7.
+         */
+        fun startSettled(result: Map<String, Any?>) {}
     }
 
     /**
@@ -55,8 +64,11 @@ class Controller(
             reportEnds()
         }
 
-    /** The ride being recorded, or null. */
+    /** The ride being recorded, or null. Also set while a start waits for control. */
     private var rideId: String? = null
+
+    /** The folder of a start that waits for control: removed if the start is refused. */
+    private var pendingLog: FileRideLog? = null
 
     /** Ends of rides that no output has taken yet, oldest first. */
     private val unreported = ArrayDeque<Map<String, Any?>>()
@@ -87,7 +99,24 @@ class Controller(
                 unreported.addLast(ended)
                 reportEnds()
             }
+
+            override fun onStartSettled(result: StartResult) {
+                if (result == StartResult.STARTED) {
+                    pendingLog = null
+                } else {
+                    dropPending()
+                }
+                output?.startSettled(started(result))
+            }
         }
+    }
+
+    /** A start that waited for control did not become a ride: its folder goes. */
+    private fun dropPending() {
+        val log = pendingLog ?: return
+        pendingLog = null
+        rideId = null
+        log.discard()
     }
 
     /** Hands the kept ends to the output, oldest first, one hand-over at a time. */
@@ -257,16 +286,19 @@ class Controller(
     fun state(): Map<String, Any?> = Results.snapshot(engine.snapshot(), rideId) + ("lastEnded" to lastEnded)
 
     /**
-     * Starts a ride: `{ result, state }`, where result is `started`, `already_riding`,
-     * `invalid_setup`, `trainer_not_ready` or `not_in_front`. A ride that does not start
-     * leaves no folder.
+     * Starts a ride: `{ result, state }`, where result is `started`, `starting`,
+     * `already_riding`, `invalid_setup`, `trainer_not_ready`, `control_unavailable` or
+     * `not_in_front`. A ride that does not start leaves no folder. `starting`: the trainer is
+     * asked for control first, and the output hears how it ended ([Output.startSettled]);
+     * the ride's folder exists meanwhile and goes if the start is refused.
      *
      * @throws BadRequest if the request cannot be used. Nothing was done.
      * @throws RecordingFailed if the ride's folder could not be written. Nothing was started.
      */
     fun start(request: Map<String, Any?>): Map<String, Any?> {
         val req = Requests.start(request)
-        if (engine.snapshot().state != RideState.NONE) return started(StartResult.ALREADY_RIDING)
+        val now = engine.snapshot()
+        if (now.state != RideState.NONE || now.starting) return started(StartResult.ALREADY_RIDING)
         if (!inFront) return started(NOT_IN_FRONT)
         val log = try {
             store.create(req.setup.mode, clock.wallMs(), source, req.ftpW, req.info)
@@ -275,10 +307,16 @@ class Controller(
         }
         // Known before the engine starts, so the first update already names the ride.
         rideId = log.id
+        // Before the engine is asked: a start that waits for control may be refused before
+        // the engine even answers.
+        pendingLog = log
         try {
             beforeStart(req.ftpW)
             val result = engine.start(req.setup, log)
-            if (result != StartResult.STARTED) {
+            if (result == StartResult.STARTED) {
+                pendingLog = null
+            } else if (result != StartResult.STARTING) {
+                pendingLog = null
                 rideId = null
                 log.discard()
             }
@@ -286,9 +324,10 @@ class Controller(
         } catch (e: Exception) {
             // Not a ride the interface knows of: its end is not reported.
             rideId = null
+            pendingLog = null
             // An engine that took the ride before it failed lets go of it, then its folder goes.
             try {
-                if (engine.snapshot().state != RideState.NONE) engine.discard()
+                if (!engine.cancelStart() && engine.snapshot().state != RideState.NONE) engine.discard()
             } catch (cleanup: Exception) {
                 e.addSuppressed(cleanup)
             }
@@ -309,8 +348,15 @@ class Controller(
     /** "End and save". */
     fun end(): Map<String, Any?> = done(engine.end())
 
-    /** "Discard ride": the ride ends and its folder is removed. */
-    fun discard(): Map<String, Any?> = done(engine.discard())
+    /** "Discard ride": the ride ends and its folder is removed. Also a start that waits for control. */
+    fun discard(): Map<String, Any?> = done(cancelStart() || engine.discard())
+
+    /** Gives up a start that waits for control, and its folder. */
+    private fun cancelStart(): Boolean {
+        if (!engine.cancelStart()) return false
+        dropPending()
+        return true
+    }
 
     /** Free mode: the rider chose a new target (see [Requests.freeTarget]). */
     fun changeTarget(target: Map<String, Any?>): Map<String, Any?> = done(engine.changeTarget(Requests.freeTarget(target)))
@@ -322,7 +368,8 @@ class Controller(
      */
     fun appLeftFront(): Map<String, Any?> {
         inFront = false
-        return done(engine.holdForInterruption())
+        // A start that waits for control is given up: the ride would begin out of the front.
+        return done(cancelStart() || engine.holdForInterruption())
     }
 
     /** The app is in front again. A ride on hold stays on hold until the rider's Resume. */

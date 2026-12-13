@@ -10,6 +10,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import org.wattframe.engine.ControlResult
 import org.wattframe.engine.FaultyScheduler
 import org.wattframe.engine.SessionEngine
 import org.wattframe.engine.VirtualTime
@@ -776,5 +777,97 @@ class ControllerTest {
             assertFailsWith<BadRequest>(method) { controller.handle(method, emptyMap()) }
         }
         assertTrue(File(folder, "outside").isDirectory)
+    }
+
+    // --------------------------------------------- control (R0.3 slice 1)
+
+    /** The trainer's connections start without control, so a start waits for it. */
+    private fun withoutControl() {
+        trainer.controlOnConnect = false
+        trainer.disconnect()
+        trainer.reconnect()
+    }
+
+    private val settled = ArrayList<Map<String, Any?>>()
+
+    private fun listenForStarts() {
+        controller.output = object : Controller.Output {
+            override fun update(state: Map<String, Any?>) {
+                updates.add(state)
+            }
+
+            override fun rideEnded(result: Map<String, Any?>) {
+                ended.add(result)
+            }
+
+            override fun startSettled(result: Map<String, Any?>) {
+                settled.add(result)
+            }
+        }
+    }
+
+    @Test
+    fun `a start that waits for control keeps its folder, and the ride begins when control is granted`() {
+        withoutControl()
+        listenForStarts()
+        val answer = controller.start(plan)
+        assertEquals("starting", answer["result"])
+        assertEquals("none", stateOf(answer)["state"])
+        val id = assertNotNull(stateOf(answer)["rideId"] as String?)
+        assertEquals(listOf(id), store.ids())
+        assertEquals("already_riding", controller.start(plan)["result"])
+
+        time.advance(200)
+        assertEquals("started", settled.single()["result"])
+        assertEquals("running", stateOf(settled.single())["state"])
+        assertEquals(id, controller.state()["rideId"])
+        time.advance(16_000)
+        assertEquals("complete", ended.single()["reason"])
+        assertTrue(assertNotNull(store.read(id)).finished)
+    }
+
+    @Test
+    fun `a start refused by the trainer leaves no folder`() {
+        withoutControl()
+        listenForStarts()
+        trainer.answerNextControlWith(ControlResult.REJECTED)
+        assertEquals("starting", controller.start(plan)["result"])
+        time.advance(200)
+
+        assertEquals("control_unavailable", settled.single()["result"])
+        assertNull(controller.state()["rideId"])
+        assertEquals(emptyList(), store.ids())
+        assertTrue(ended.isEmpty())
+    }
+
+    @Test
+    fun `a trainer that cannot take a target power starts no ride and leaves no folder`() {
+        trainer.supportsTargetPower = false
+        val answer = controller.start(plan)
+        assertEquals("control_unavailable", answer["result"])
+        assertNull(stateOf(answer)["rideId"])
+        assertEquals(emptyList(), store.ids())
+    }
+
+    @Test
+    fun `a start that waits is given up when the app leaves the front, or by Discard`() {
+        withoutControl()
+        listenForStarts()
+        trainer.ackDelayMs = 500
+        controller.start(plan)
+        assertEquals(true, controller.appLeftFront()["done"])
+        assertEquals(emptyList(), store.ids())
+        controller.appCameToFront()
+        time.advance(1_000)
+        assertEquals("none", controller.state()["state"])
+        assertTrue(settled.isEmpty())
+
+        controller.start(plan)
+        assertEquals(true, controller.discard()["done"])
+        assertEquals(emptyList(), store.ids())
+        assertNull(controller.state()["rideId"])
+        time.advance(1_000)
+        assertEquals("none", controller.state()["state"])
+        assertTrue(settled.isEmpty())
     }
 }
