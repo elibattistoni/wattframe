@@ -15,7 +15,12 @@ import type { Step } from "../domain/workout";
  */
 
 export type RideState = "none" | "running" | "paused" | "hold";
-export type HoldReason = "trainer_disconnected" | "trainer_silent" | "interrupted";
+/**
+ * `control_unavailable`: the trainer is connected but the app may not set its resistance.
+ * Only a real trainer causes it; its view on the Ride screen comes with the R0.3 device states.
+ */
+export type HoldReason =
+  "trainer_disconnected" | "trainer_silent" | "interrupted" | "control_unavailable";
 export type RideMode = "plan" | "free";
 export type LinkState = "idle" | "ready" | "reconnecting";
 /**
