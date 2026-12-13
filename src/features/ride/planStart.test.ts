@@ -27,7 +27,7 @@ const workout: Workout = {
 };
 
 test("a planned workout starts with its steps in watts at the Profile FTP", () => {
-  expect(planRequest(workout, 205)).toEqual({
+  expect(planRequest(workout, 205, true)).toEqual({
     mode: "plan",
     ftp: 205,
     steps: [
@@ -38,11 +38,16 @@ test("a planned workout starts with its steps in watts at the Profile FTP", () =
       { start: 2280, duration: 240, watts: 103, block: 1 },
     ],
     info: planRideInfo(workout),
+    blockAlerts: true,
   });
 });
 
+test("the start carries the rider's choice of block change alerts", () => {
+  expect(planRequest(workout, 205, false)).toMatchObject({ blockAlerts: false });
+});
+
 test("a workout with an FTP of its own is ridden at it", () => {
-  const request = planRequest({ ...workout, ftp: 250 }, 205);
+  const request = planRequest({ ...workout, ftp: 250 }, 205, true);
   expect(request).toMatchObject({ ftp: 250 });
   expect(request.mode === "plan" && request.steps[1]?.watts).toBe(225);
 });

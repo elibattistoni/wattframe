@@ -35,6 +35,15 @@ package org.wattframe.engine
  *
  * A heart rate monitor is optional and read-only. Losing it never stops anything: the heart
  * rate is missing until it is back.
+ *
+ * Block change alerts are timed here, on the workout clock, so they come on time also when
+ * the interface is asleep: [ALERT_LEAD_MS] before each change of step in a planned workout,
+ * if a step follows, the listener is told once ([Listener.onBlockAlert]). Only on time: a
+ * change whose mark is first seen more than [ALERT_LATE_MS] after it passed (a late wake
+ * that is not yet a gap, a step shorter than 5 s) gets no alert, and neither does one whose
+ * mark passed while the alerts were off. Either way the change counts as handled, so its
+ * alert never comes later, also after a Pause and Resume. The workout clock moves only while
+ * the ride runs, so a mark is always passed while running.
  */
 class SessionEngine(
     private val clock: Clock,
@@ -47,6 +56,9 @@ class SessionEngine(
         fun onUpdate()
 
         fun onRideEnded(result: RideResult)
+
+        /** A block change is coming: told once per change, on time only. */
+        fun onBlockAlert(alert: BlockAlert) {}
     }
 
     var listener: Listener? = null
@@ -104,12 +116,24 @@ class SessionEngine(
 
         /** What the trainer last confirmed. */
         var appliedW: Int? = null
+
+        /**
+         * The last step whose change is handled: its alert mark was passed, whether the
+         * alert went out or not. Steps only move forward in a plan, so one number is enough.
+         */
+        var alertedStep = -1
     }
 
     private var ride: Ride? = null
     private var inFlight: Command? = null
     private var pumpTimer: Cancellable? = null
     private var targetTimer: Cancellable? = null
+
+    /**
+     * Whether block change alerts go out. The rider's choice ("Block change alerts" on
+     * Profile): given with each start and whenever it changes, ride or no ride.
+     */
+    private var blockAlerts = true
 
     private var lastData: TrainerData? = null
     private var lastDataMono = Long.MIN_VALUE
@@ -132,6 +156,13 @@ class SessionEngine(
     private var delivering = false
     private var updateDue = false
     private val ended = ArrayDeque<RideResult>()
+    private val alerts = ArrayDeque<PendingAlert>()
+
+    /**
+     * An alert whose mark was passed on time, waiting until the engine is done. [changeAtMono]
+     * is when its change falls due, so the delay of what came between (a slow write) counts.
+     */
+    private class PendingAlert(val ride: Ride, val alert: BlockAlert, val changeAtMono: Long)
 
     init {
         trainer.listener = object : TrainerListener {
@@ -185,7 +216,10 @@ class SessionEngine(
         }
         r.totalMs = at
         ride = r
-        event(r, Events.SESSION_START, "mode=${r.mode} steps=${r.steps.size} total_ms=${r.totalMs}")
+        event(
+            r, Events.SESSION_START,
+            "mode=${r.mode} steps=${r.steps.size} total_ms=${r.totalMs} block_alerts=${onOff(blockAlerts)}",
+        )
         for (index in r.steps.indices) logStep(r, index)
         event(r, Events.STEP, "index=0 tag=${r.steps[0].tag}")
         // The clocks start once the start records are written: the time that took (a long
@@ -203,6 +237,7 @@ class SessionEngine(
     fun pause(): Boolean = act {
         val r = runningRide() ?: return@act false
         r.state = RideState.PAUSED
+        dropAlerts(r)
         abandonCommand()
         forgetTarget(r)
         r.appliedW = null
@@ -256,6 +291,19 @@ class SessionEngine(
         logStep(r, r.stepIndex)
         event(r, Events.STEP, "index=${r.stepIndex} tag=${step.tag}")
         pump()
+        true
+    }
+
+    /**
+     * Turns block change alerts on or off, at once. False if they already were. A change
+     * whose mark passed while they were off gets no alert when they are turned on again.
+     */
+    fun setBlockAlerts(on: Boolean): Boolean = act {
+        if (blockAlerts == on) return@act false
+        // A mark that passed before this call is handled under the choice it passed under.
+        if (ride?.state == RideState.RUNNING) pump()
+        blockAlerts = on
+        ride?.let { event(it, Events.BLOCK_ALERTS, onOff(on)) }
         true
     }
 
@@ -355,9 +403,13 @@ class SessionEngine(
         try {
             while (true) {
                 val result = ended.removeFirstOrNull()
+                val pending = if (result == null) alerts.removeFirstOrNull() else null
+                val alert = pending?.let(::dispatch)
                 try {
                     if (result != null) {
                         listener?.onRideEnded(result)
+                    } else if (pending != null) {
+                        if (alert != null) listener?.onBlockAlert(alert)
                     } else if (updateDue) {
                         updateDue = false
                         listener?.onUpdate()
@@ -411,6 +463,7 @@ class SessionEngine(
                 r.workoutMs += delta
                 advance(r)
                 if (ride !== r) return // the workout just completed
+                checkBlockAlert(r)
             }
         }
 
@@ -445,6 +498,55 @@ class SessionEngine(
         // none goes out while a change of the connection waits to be handled: it would go
         // to a connection the engine has not heard about yet.
         if (inFlight == null && linkChangesWaiting == 0 && target != r.settledW) sendTarget(r, target)
+    }
+
+    /**
+     * The alert of the change at the end of the current step, once its mark is passed: sent
+     * if the mark was passed at most [ALERT_LATE_MS] ago and alerts are on, and handled
+     * either way. Called while RUNNING, after the workout clock moved.
+     */
+    private fun checkBlockAlert(r: Ride) {
+        if (r.mode != RideMode.PLAN) return
+        val index = r.stepIndex
+        // Handled already, or the last step: the workout ends, no block follows.
+        if (index <= r.alertedStep || index + 1 >= r.steps.size) return
+        val changeInMs = r.starts[index + 1] - r.workoutMs
+        if (changeInMs > ALERT_LEAD_MS) return
+        r.alertedStep = index
+        val detail = "step=$index change_in_ms=$changeInMs"
+        when {
+            ALERT_LEAD_MS - changeInMs > ALERT_LATE_MS -> event(r, Events.BLOCK_ALERT, "$detail sent=false reason=late")
+            !blockAlerts -> event(r, Events.BLOCK_ALERT, "$detail sent=false reason=off")
+            // Sent when the engine is done ([dispatch]), if still on time and still running.
+            else -> alerts.addLast(
+                PendingAlert(r, BlockAlert(index, r.steps[index + 1].tag, changeInMs), r.lastPumpMono + changeInMs),
+            )
+        }
+    }
+
+    /**
+     * The alert to hand to the listener now, or null if it is no longer on time: the work
+     * since its mark was seen (a slow write) took it past [ALERT_LATE_MS]. Its ride is still
+     * running: a pause, a hold or an end drops it first ([dropAlerts]).
+     */
+    private fun dispatch(p: PendingAlert): BlockAlert? {
+        val changeInMs = p.changeAtMono - clock.monoMs()
+        val detail = "step=${p.alert.endingStep} change_in_ms=$changeInMs"
+        if (ALERT_LEAD_MS - changeInMs > ALERT_LATE_MS) {
+            event(p.ride, Events.BLOCK_ALERT, "$detail sent=false reason=late")
+            return null
+        }
+        event(p.ride, Events.BLOCK_ALERT, "$detail sent=true")
+        return p.alert.copy(changeInMs = changeInMs)
+    }
+
+    /** The ride stopped running before its alert went out: the alert goes, its change stays handled. */
+    private fun dropAlerts(r: Ride) {
+        alerts.removeAll { p ->
+            if (p.ride !== r) return@removeAll false
+            event(r, Events.BLOCK_ALERT, "step=${p.alert.endingStep} sent=false reason=stopped")
+            true
+        }
     }
 
     private fun targetNow(r: Ride): Int =
@@ -491,7 +593,10 @@ class SessionEngine(
         event(r, Events.TICK_GAP, "missed=$missed first_missing_slot=${r.lastSlot + 1}")
     }
 
-    /** Sets the timer for the next thing that is due: the next second, or the next step. */
+    /**
+     * Sets the timer for the next thing that is due: the next second, the next step, or the
+     * mark of the next block change alert.
+     */
     private fun schedule(r: Ride, now: Long) {
         pumpTimer?.cancel()
         var delay = 1000L - (now - r.t0Mono) % 1000L
@@ -501,8 +606,13 @@ class SessionEngine(
             val hasEnd = r.mode == RideMode.PLAN || (step.isRamp && elapsed < step.durationMs)
             val toEnd = step.durationMs - elapsed
             if (hasEnd && toEnd in 1 until delay) delay = toEnd
+            val alertDue = r.mode == RideMode.PLAN && r.stepIndex > r.alertedStep && r.stepIndex + 1 < r.steps.size
+            val toMark = toEnd - ALERT_LEAD_MS
+            if (alertDue && toMark in 1 until delay) delay = toMark
         }
-        pumpTimer = scheduler.schedule(delay) {
+        // The work since [now] (a slow write) is part of the wait already.
+        val spent = (clock.monoMs() - now).coerceAtLeast(0L)
+        pumpTimer = scheduler.schedule((delay - spent).coerceAtLeast(0L)) {
             pumpTimer = null
             act { pump() }
         }
@@ -675,6 +785,7 @@ class SessionEngine(
         if (r.state != RideState.RUNNING) return
         r.state = RideState.HOLD
         r.holdReason = reason
+        dropAlerts(r)
         abandonCommand()
         event(r, Events.HOLD, "reason=$reason step=${r.stepIndex} target_w=${targetNow(r)} trainer=${trainer.state}")
     }
@@ -713,6 +824,8 @@ class SessionEngine(
         pumpTimer = null
         abandonCommand()
         release(r)
+        // Written while the recording is still open.
+        dropAlerts(r)
         val sessionMs = clock.monoMs() - r.t0Mono
         // The second the ride ends in is not a whole one, so it is not missing.
         countMissed(r, sessionMs / 1000)
@@ -765,5 +878,17 @@ class SessionEngine(
 
         /** A target is sent at most this many times. */
         const val MAX_ATTEMPTS = 2
+
+        /** How long before a block change its alert goes out. */
+        const val ALERT_LEAD_MS = 5_000L
+
+        /**
+         * How late an alert may still go out after its mark: a timer that fired a little
+         * late, or a Resume just after the mark. Later than this it would no longer mark 5 s.
+         * The interface plays its sound by the same rule (`SOUND_LATE_MS`).
+         */
+        const val ALERT_LATE_MS = 300L
+
+        private fun onOff(on: Boolean) = if (on) "on" else "off"
     }
 }

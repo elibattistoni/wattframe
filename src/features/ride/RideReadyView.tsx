@@ -124,7 +124,7 @@ function FreeRidePanel({ saved, onStart }: Pick<RideReadyViewProps, "saved" | "o
   const { state, refresh, startRide, starting } = useEngine();
   const { ftp } = profile;
   // Kept in the context: it survives a look at the Planned list in Pick mode.
-  const { freeStart: choice, chooseFreeStart: setChoice } = useRideSettings();
+  const { freeStart: choice, chooseFreeStart: setChoice, settings } = useRideSettings();
   const [settingFtp, setSettingFtp] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -155,6 +155,8 @@ function FreeRidePanel({ saved, onStart }: Pick<RideReadyViewProps, "saved" | "o
         target: freeTarget(choice, ftp),
         ftp,
         info: freeRideInfo(),
+        // A free ride has no block changes; the engine keeps the choice for the next ride.
+        blockAlerts: settings.blockAlerts,
       });
       // A ride that was already running is shown, not started again. Either way the view
       // follows the engine: it reads the state now rather than wait for an update.

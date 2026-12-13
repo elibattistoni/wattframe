@@ -95,16 +95,25 @@ export interface FreeTarget {
   label?: string;
 }
 
+/**
+ * What every start may carry. `blockAlerts`: whether the engine sends block change alerts
+ * during the ride (the Profile switch); left out, they are on. Later changes go through
+ * `setBlockAlerts`.
+ */
+interface StartOptions {
+  ftp?: number;
+  /** Kept with the ride as given (the workout as built, its name). The engine never reads it. */
+  info?: string;
+  blockAlerts?: boolean;
+}
+
 export type StartRequest =
-  | {
+  | (StartOptions & {
       mode: "plan";
       /** The workout as `expand()` gives it. A step must start where the one before ends. */
       steps: readonly Step[];
-      ftp?: number;
-      /** Kept with the ride as given (the workout as built, its name). The engine never reads it. */
-      info?: string;
-    }
-  | { mode: "free"; target: FreeTarget; ftp?: number; info?: string };
+    })
+  | (StartOptions & { mode: "free"; target: FreeTarget });
 
 export interface StartAnswer {
   result: StartResult;
@@ -213,6 +222,15 @@ export interface WattFrameEnginePlugin {
   discard(): Promise<CommandAnswer>;
   /** Free mode only. */
   changeTarget(target: FreeTarget): Promise<CommandAnswer>;
+  /**
+   * The rider turned block change alerts on or off ("Block change alerts" on Profile). It
+   * holds from now on, ride or no ride, until the next call or the next start. The engine
+   * times the alerts itself, so it needs the choice also while the web view is asleep; a
+   * change whose moment passed while they were off gets no alert later. `done` is false if
+   * they already were. The engine's `blockAlert` event is not followed here yet: the alert
+   * over other apps (R0.3 slice 13) listens to it.
+   */
+  setBlockAlerts(request: { on: boolean }): Promise<CommandAnswer>;
   /**
    * The completed rides, newest first: each ended properly and was not discarded. The ride
    * being recorded is never listed, nor one that did not end properly.

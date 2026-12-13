@@ -170,6 +170,7 @@ test("Start workout starts the chosen workout in plan mode, at its FTP", async (
       workoutId: "w2",
       workout: { blocks: [{ type: "steady", power: 0.9, seconds: 1800 }] },
     }),
+    blockAlerts: true,
   });
   stop();
 });

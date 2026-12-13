@@ -1,5 +1,6 @@
 import { createContext, use, useRef, useState } from "react";
 import type { FreeStart } from "../features/ride/freeStart";
+import { engine } from "../platform/engine";
 import type { FileStore } from "../storage/fileStore";
 import { toggleRideMetric, type RideMetricId, type RideMetricMode } from "../domain/rideMetrics";
 import { saveRideSettings, type RideReadyMode, type RideSettings } from "../storage/rideFile";
@@ -17,7 +18,11 @@ interface RideSettingsContextValue {
    * it, so two taps before the screen draws again both count.
    */
   toggleMetric: (mode: RideMetricMode, id: RideMetricId, on: boolean) => void;
-  /** Turns the block change alerts (sound and screen edge) on or off, at once, and writes it. */
+  /**
+   * Turns the block change alerts (sound and screen edge) on or off, at once, and writes it.
+   * The engine is told at once too: it times the alerts, also while the web view sleeps. A
+   * call that fails is not reported; the next start carries the choice again.
+   */
   setBlockAlerts: (on: boolean) => void;
   /**
    * How a free ride starts, as chosen on the Free ride tab. Kept here, while the app is
@@ -72,7 +77,9 @@ export function RideSettingsProvider({ store, initial, children }: RideSettingsP
   }
 
   function setBlockAlerts(on: boolean) {
-    if (on !== latest.current.blockAlerts) change({ blockAlerts: on });
+    if (on === latest.current.blockAlerts) return;
+    change({ blockAlerts: on });
+    engine.setBlockAlerts({ on }).catch(() => undefined);
   }
 
   return (

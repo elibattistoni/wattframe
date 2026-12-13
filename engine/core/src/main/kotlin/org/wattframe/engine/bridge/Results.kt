@@ -1,6 +1,7 @@
 package org.wattframe.engine.bridge
 
 import java.util.Locale
+import org.wattframe.engine.BlockAlert
 import org.wattframe.engine.RideResult
 import org.wattframe.engine.Snapshot
 import org.wattframe.engine.recording.RideEntry
@@ -50,6 +51,13 @@ object Results {
         "rows" to r.rows,
         "missedSeconds" to r.missedSeconds,
         "writeErrors" to r.logErrors,
+    )
+
+    fun blockAlert(a: BlockAlert, rideId: String?): Map<String, Any?> = mapOf(
+        "rideId" to rideId,
+        "stepIndex" to a.endingStep,
+        "nextStepLabel" to a.nextTag,
+        "changeInMs" to a.changeInMs,
     )
 
     /** A recorded ride as a list shows it. Its [RideEntry.end] must be there. */

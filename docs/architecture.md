@@ -205,6 +205,26 @@ Rules the engine keeps. Each one has a test named after it:
   end a ride and start the next one. A listener that throws is reported (an event in the
   recording, and a handler the app can set) and changes nothing else. Every heart rate and
   trainer packet tells the listener, with or without a ride.
+- **Block change alerts are timed on the workout clock** (`BlockAlertTest`, R0.3 slice 3).
+  5 s before each step change of a plan, if a step follows, the listener hears
+  `onBlockAlert` once. The engine wakes at that mark, not only once a second. Only on time:
+  a mark first seen more than 300 ms after it passed (a late wake that is not yet a gap)
+  gets no alert, and neither does one that passed while the alerts were off. Either way the
+  change counts as handled, so its alert never comes later: not after a Pause and Resume,
+  not when the alerts are turned on again. A pause or a hold before the mark stops the
+  workout clock, so the alert comes on time once the ride runs up to it. Nothing in free
+  mode. The rider's choice ("Block change alerts") comes with each start and with
+  `setBlockAlerts`, ride or no ride; a change of it first brings the ride up to now, so a
+  mark already passed is handled under the choice it passed under. The alert goes out when
+  the engine has finished what it was doing (the row of the second, waiting link
+  callbacks): it is checked again then, and dropped if that work took it past 300 ms. A
+  Pause, a hold or an end in the same moment drops it too. The timer that follows a slow
+  write counts the time the write took, so it still wakes at the mark. Each mark the engine
+  sees writes a `block_alert` event: `step=… change_in_ms=… sent=true`, or `sent=false`
+  with `reason=late`, `off` or `stopped`. A late wake that skips whole steps (shorter than
+  the delay) writes nothing for their changes: no alert was due for them. Each change of
+  the choice during a ride writes a `block_alerts` event, and `session_start` names the
+  choice.
 
 Decisions:
 
@@ -344,6 +364,7 @@ src/platform/engine.ts ──▶ WattFrameEnginePlugin ──▶ EngineHost ─�
 | ---------------------------- | --------------------------------------------------------------- | ------------------- |
 | `getState()`                 | Reads the state                                                 | the state           |
 | `startRide(request)`         | Starts a plan (`steps` from `expand()`) or a free ride          | `{ result, state }` |
+| `setBlockAlerts({ on })`     | The rider turned block change alerts on or off                  | `{ done, state }`   |
 | `pause()`, `resume()`        | The rider's Pause and Resume (Resume also ends a hold)          | `{ done, state }`   |
 | `end()`, `discard()`         | "End and save", "Discard ride"                                  | `{ done, state }`   |
 | `changeTarget(target)`       | Free mode: `{ watts }`, or a ramp `{ watts, toWatts, seconds }` | `{ done, state }`   |
@@ -357,6 +378,16 @@ src/platform/engine.ts ──▶ WattFrameEnginePlugin ──▶ EngineHost ─�
 | `discardInterrupted({ id })` | "Discard ride" at launch: removes a ride without an end         | `{ done }`          |
 | event `update`               | The state changed: at least once a second during a ride         | the state           |
 | event `rideEnded`            | A ride ended: by itself, by End or by Discard; once             | how it ended        |
+| event `blockAlert`           | A block change in 5 s: once per change, on time only; not kept  | the change          |
+
+`startRide` takes `blockAlerts` (true or false; left out, the alerts are on), and
+`setBlockAlerts` changes it from then on. The interface sends the Profile switch with each
+start and every change of it (`RideSettingsContext.setBlockAlerts`), so the engine knows it
+while the web view sleeps. `blockAlert` is `{ rideId, stepIndex, nextStepLabel, changeInMs }`
+(the step that ends, the label of the next one: its block). Nothing in the interface listens
+to it yet: the web view still times its own sound and edge (see "Block change alerts"), and
+the alert over other apps (R0.3 slice 13) will use it. The stand-in takes `blockAlerts` and
+`setBlockAlerts` and checks them, but sends no `blockAlert`: it moves one second at a time.
 
 The state's `lastEnded` repeats the last `rideEnded`, and an end comes before the update that
 says there is no ride.
@@ -1342,7 +1373,9 @@ while one exists.
       Reason: one clock for the sound and the pulse, and no change to the engine. In R0.2 the
       ride goes on hold when the app leaves the front, so nothing has to fire while the web
       view is away. The alert over other apps (R0.3) needs the engine to time it, from the
-      foreground service.
+      foreground service: since R0.3 slice 3 the engine times each alert by the same rules
+      (5 s, 300 ms, once per change) and sends `blockAlert` (see "The engine plugin"). Until
+      slice 13 nothing plays it, so the web view's sound stays the only one.
     - **The sound plays once per change, on time only**: when the 5 s mark passes while
       running, at most 300 ms late. A ride resumed with 4 s left, or a view opened more than
       300 ms after the 5 s mark, gets the pulses still to come but no sound; one opened or
@@ -1362,7 +1395,8 @@ while one exists.
       keeps the time of each in `window.wattframeAlertSounds`, which the browser tests read.
     - **The switch** ("Block change alerts", `SwitchRow` in Profile's "While riding", under
       "Shown while riding") is on until the rider turns it off, applies at once and is
-      written to `ride.json` (`blockAlerts`). Its line names the sound and the screen edge;
+      written to `ride.json` (`blockAlerts`). The engine is told at once as well
+      (`setBlockAlerts`), and every start carries it. Its line names the sound and the screen edge;
       the notification joins it in R0.3. The design's row has no icon; here it has a bell,
       as the "Shown while riding" row beside it has its icon.
   - **"In zone"** (`zoneClock.ts`): the time since the target entered its current zone, on

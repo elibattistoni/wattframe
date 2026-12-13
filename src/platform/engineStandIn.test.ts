@@ -856,3 +856,24 @@ test("interrupted rides take only the requests the phone takes", async () => {
     await expect(standIn[call](null as never)).rejects.toMatchObject({ code: "BAD_REQUEST" });
   }
 });
+
+// ------------------------------------------------------- block change alerts
+
+test("block alerts are taken as true or false, at a start and with setBlockAlerts", async () => {
+  await expect(
+    standIn.startRide({ ...plan, blockAlerts: "no" } as unknown as StartRequest),
+  ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  expect((await standIn.startRide({ ...plan, blockAlerts: false })).result).toBe("started");
+  // The start set them off; with no ride or with one, the answer says whether they changed.
+  expect((await standIn.setBlockAlerts({ on: false })).done).toBe(false);
+  const answer = await standIn.setBlockAlerts({ on: true });
+  expect(answer.done).toBe(true);
+  expect(answer.state.state).toBe("running");
+  await standIn.discard();
+  expect((await standIn.setBlockAlerts({ on: false })).done).toBe(true);
+  for (const bad of [{}, { on: null }, { on: 1 }, { on: "true" }]) {
+    await expect(standIn.setBlockAlerts(bad as unknown as { on: boolean })).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+    });
+  }
+});
