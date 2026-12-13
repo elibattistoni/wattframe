@@ -1270,9 +1270,6 @@ class SessionEngineTest {
         assertEquals(StartResult.STARTING, b.startPlan(steady(60, 100)))
         assertTrue(b.snap.starting)
         assertEquals(RideState.NONE, b.snap.state)
-        // The request goes out on the engine's next turn, not inside the call.
-        assertEquals(0, b.trainer.controlRequests)
-        b.time.runDue()
         assertEquals(1, b.trainer.controlRequests)
         assertTrue(b.trainer.targetsReceived.isEmpty())
         assertTrue(b.log.events.isEmpty())

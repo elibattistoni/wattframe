@@ -226,7 +226,7 @@ class Bench(ftpW: Int = 200) {
                 ended.add(result)
             }
 
-            override fun onStartSettled(result: StartResult) {
+            override fun onStartSettled(result: StartResult, log: RideLog) {
                 startsSettled.add(result)
             }
         }

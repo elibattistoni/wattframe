@@ -2,6 +2,7 @@ package org.wattframe.engine.bridge
 
 import org.wattframe.engine.Clock
 import org.wattframe.engine.EndReason
+import org.wattframe.engine.RideLog
 import org.wattframe.engine.RideResult
 import org.wattframe.engine.RideState
 import org.wattframe.engine.SessionEngine
@@ -100,23 +101,17 @@ class Controller(
                 reportEnds()
             }
 
-            override fun onStartSettled(result: StartResult) {
+            override fun onStartSettled(result: StartResult, log: RideLog) {
+                // Only that start's folder: another start may wait by now.
                 if (result == StartResult.STARTED) {
-                    pendingLog = null
-                } else {
-                    dropPending()
+                    if (pendingLog === log) pendingLog = null
+                } else if (log is FileRideLog) {
+                    forget(log)
+                    discardQuietly(log)
                 }
                 output?.startSettled(started(result))
             }
         }
-    }
-
-    /** A start that waited for control did not become a ride: its folder goes. */
-    private fun dropPending() {
-        val log = pendingLog ?: return
-        pendingLog = null
-        rideId = null
-        discardQuietly(log)
     }
 
     /**

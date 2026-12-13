@@ -62,9 +62,11 @@ class SessionEngine(
         /**
          * A start that answered [StartResult.STARTING] is settled: [StartResult.STARTED] (the
          * ride began), [StartResult.TRAINER_NOT_READY] or [StartResult.CONTROL_UNAVAILABLE].
-         * Called once per such start, unless it was cancelled with [cancelStart].
+         * Called once per such start, unless it was cancelled with [cancelStart], always on a
+         * later turn of the engine than the one that settled it, so never inside a call that
+         * is still running, such as the start itself. [log] is the one the start was given.
          */
-        fun onStartSettled(result: StartResult) {}
+        fun onStartSettled(result: StartResult, log: RideLog) {}
     }
 
     var listener: Listener? = null
@@ -87,6 +89,9 @@ class SessionEngine(
 
     /** A start that waits for the trainer to grant control. */
     private class PendingStart(val setup: RideSetup, val log: RideLog)
+
+    /** How a start that waited ended, for [Listener.onStartSettled]. */
+    private class Settled(val result: StartResult, val log: RideLog)
 
     /** How far the engine trusts the trainer's connection after it dropped one. */
     private enum class LinkTrust {
@@ -171,7 +176,7 @@ class SessionEngine(
     private var delivering = false
     private var updateDue = false
     private val ended = ArrayDeque<RideResult>()
-    private val settled = ArrayDeque<StartResult>()
+    private val settled = ArrayDeque<Settled>()
 
     init {
         trainer.listener = object : TrainerListener {
@@ -217,7 +222,7 @@ class SessionEngine(
      * Starts a ride, or asks the trainer for control first ([StartResult.STARTING]): then the
      * ride begins when control is granted, and a start that is refused begins no ride and
      * writes nothing to [log]. The listener hears how it ended ([Listener.onStartSettled]),
-     * always after this call returned.
+     * on a later turn, so always after this call returned.
      */
     fun start(setup: RideSetup, log: RideLog): StartResult = act {
         if (ride != null || pendingStart != null) return@act StartResult.ALREADY_RIDING
@@ -227,9 +232,7 @@ class SessionEngine(
         if (!trainer.hasControl) {
             pendingStart = PendingStart(setup, log)
             updateDue = true
-            // On the engine's next turn, not inside this call: however the link answers, the
-            // start is settled after the caller has its STARTING, never before.
-            scheduler.schedule(0) { act { sendControlIfDue() } }
+            sendControlIfDue()
             return@act StartResult.STARTING
         }
         begin(setup, log)
@@ -467,7 +470,7 @@ class SessionEngine(
                 val result = if (start == null) ended.removeFirstOrNull() else null
                 try {
                     if (start != null) {
-                        listener?.onStartSettled(start)
+                        listener?.onStartSettled(start.result, start.log)
                     } else if (result != null) {
                         listener?.onRideEnded(result)
                     } else if (updateDue) {
@@ -766,7 +769,7 @@ class SessionEngine(
             if (start != null) {
                 pendingStart = null
                 begin(start.setup, start.log)
-                settled.addLast(StartResult.STARTED)
+                reportSettled(StartResult.STARTED, start.log)
             }
         } else if (r != null && r.resuming) {
             r.resuming = false
@@ -792,10 +795,19 @@ class SessionEngine(
 
     /** A start that waits for control ends without a ride. */
     private fun settleStart(result: StartResult) {
-        if (pendingStart == null) return
+        val start = pendingStart ?: return
         pendingStart = null
-        settled.addLast(result)
+        reportSettled(result, start.log)
         updateDue = true
+    }
+
+    /**
+     * Tells the listener how a start ended, on the engine's next turn: however the link
+     * answered (from inside a request, from a packet an update delivered, by dropping), the
+     * caller of [start] has its STARTING first, and each report names its own start's log.
+     */
+    private fun reportSettled(result: StartResult, log: RideLog) {
+        scheduler.schedule(0) { act { settled.addLast(Settled(result, log)) } }
     }
 
     // ---------------------------------------------------------------- links

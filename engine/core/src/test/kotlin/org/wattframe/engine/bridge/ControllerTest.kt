@@ -11,6 +11,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.wattframe.engine.ControlResult
+import org.wattframe.engine.LinkState
 import org.wattframe.engine.FaultyScheduler
 import org.wattframe.engine.ScriptedLink
 import org.wattframe.engine.SessionEngine
@@ -993,32 +994,86 @@ class ControllerTest {
     }
 
     @Test
-    fun `starts made from inside updates each get their own result and folder`() {
+    fun `a start refused at once is reported after a start made from its update`() {
         val s = Scripted(time, root)
-        // The first request is refused, the next one granted.
+        // The first request is refused, the next one granted, each from inside the request.
         s.link.duringControl = {
             answerControl(if (controlRequests == 1) ControlResult.REJECTED else ControlResult.SUCCESS)
         }
-        val nested = ArrayList<Map<String, Any?>>()
+        var nested: Map<String, Any?>? = null
         s.onUpdate = { state ->
-            // While a start waits, another is refused; once it is refused, the next one starts.
-            if (nested.size < 3 && state["state"] == "none") nested.add(s.controller.start(plan))
+            if (nested == null && state["state"] == "none" && s.link.controlRequests == 1) {
+                nested = emptyMap()
+                nested = s.controller.start(plan)
+            }
         }
         val outer = s.controller.start(plan)
         assertEquals("starting", outer["result"])
-        val outerId = stateOf(outer)["rideId"]
-        assertEquals("already_riding", nested.first()["result"])
+        val second = assertNotNull(nested)
+        assertEquals("starting", second["result"])
+        val secondId = assertNotNull(stateOf(second)["rideId"] as String?)
+        assertTrue(s.settled.isEmpty())
 
         time.runDue()
-        // The outer start's refusal went to the outer start: its folder is gone.
-        assertEquals("control_unavailable", s.settled.first()["result"])
-        val second = nested.first { it["result"] == "starting" }
-        val secondId = assertNotNull(stateOf(second)["rideId"] as String?)
-        assertFalse(secondId == outerId)
+        // Each report went to its own start: the refused one's folder is gone, not the other.
+        assertEquals(listOf("control_unavailable", "started"), s.settled.map { it["result"] })
+        assertEquals(secondId, s.controller.state()["rideId"])
+        assertEquals("running", s.controller.state()["state"])
+        assertEquals(listOf(secondId), store.ids())
+    }
+
+    @Test
+    fun `a packet delivered from an update does not settle the start before its reply`() {
+        val s = Scripted(time, root)
+        s.link.duringControl = { answerControl(ControlResult.REJECTED) }
+        val order = ArrayList<String>()
+        var sent = false
+        s.onUpdate = {
+            if (!sent) {
+                sent = true
+                s.link.packet(100)
+            }
+        }
+        val outerOutput = s.controller.output!!
+        s.controller.output = object : Controller.Output by outerOutput {
+            override fun startSettled(result: Map<String, Any?>) {
+                order.add("event:${result["result"]}")
+                outerOutput.startSettled(result)
+            }
+        }
+        order.add("reply:${s.controller.start(plan)["result"]}")
+        time.runDue()
+
+        assertTrue(sent)
+        assertEquals(listOf("reply:starting", "event:control_unavailable"), order)
+        assertEquals(emptyList(), store.ids())
+    }
+
+    @Test
+    fun `a disconnect and a new start from the same update leave the new start its folder`() {
+        val s = Scripted(time, root)
+        var second: Map<String, Any?>? = null
+        s.onUpdate = { state ->
+            if (second == null && state["state"] == "none" && s.link.controlRequests == 1) {
+                second = emptyMap()
+                s.link.changeState(LinkState.RECONNECTING)
+                s.link.changeState(LinkState.READY)
+                second = s.controller.start(plan)
+            }
+        }
+        s.controller.start(plan)
+        val next = assertNotNull(second)
+        assertEquals("starting", next["result"])
+        val secondId = assertNotNull(stateOf(next)["rideId"] as String?)
+
+        time.runDue()
+        assertEquals("trainer_not_ready", s.settled.single()["result"])
+        assertEquals(listOf(secondId), store.ids())
+
+        s.link.answerControl(ControlResult.SUCCESS)
         time.runDue()
         assertEquals("started", s.settled.last()["result"])
         assertEquals(secondId, s.controller.state()["rideId"])
-        assertEquals("running", s.controller.state()["state"])
         assertEquals(listOf(secondId), store.ids())
     }
 
