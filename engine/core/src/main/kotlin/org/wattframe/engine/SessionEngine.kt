@@ -328,8 +328,21 @@ class SessionEngine(
         pump()
     }
 
-    /** Puts a running ride on hold because the app can no longer be trusted to run. */
+    /**
+     * Puts a running ride on hold because the app can no longer be trusted to run. A Resume
+     * that waits for control is given up too: a grant that arrives later must not start the
+     * ride out of the rider's sight. Its request keeps its 3 seconds; only a new Resume
+     * continues the ride.
+     */
     fun holdForInterruption(): Boolean = act {
+        val waiting = ride
+        if (waiting != null && waiting.resuming) {
+            waiting.resuming = false
+            abandonRequest()
+            event(waiting, Events.RESUME_CANCELLED, "")
+            pump()
+            return@act true
+        }
         val r = runningRide() ?: return@act false
         hold(r, HoldReason.INTERRUPTED)
         pump()
@@ -708,7 +721,12 @@ class SessionEngine(
             // An answer to a target given up by a pause, a hold or the end of a ride.
             if (r != null) {
                 event(r, Events.TARGET_RESPONSE_UNEXPECTED, "result=$result watts=$watts")
-                if (result == ControlResult.NOT_PERMITTED) r.controlLost = true
+                if (result == ControlResult.NOT_PERMITTED) {
+                    r.controlLost = true
+                    // A quick Resume may have run on before the trainer said so: no target goes
+                    // out to a trainer that just refused one, until the rider's next Resume.
+                    if (r.state == RideState.RUNNING) holdForControl(r)
+                }
             }
         } else if (result == ControlResult.SUCCESS) {
             r.appliedW = watts

@@ -1500,4 +1500,61 @@ class SessionEngineTest {
         b.time.advance(400)
         assertEquals(200, b.log.rows.last().appliedW)
     }
+
+    // ------------------------------------------------- Codex round 1 on PR 46
+
+    @Test
+    fun `a Resume that waits for control is given up when the app leaves the front`() {
+        val b = Bench()
+        b.trainer.releaseDropsControl = true
+        b.trainer.ackDelayMs = 500
+        b.startPlan(steady(60, 100))
+        b.time.advance(2_000)
+        b.engine.pause()
+        assertTrue(b.engine.resume())
+        assertTrue(b.engine.holdForInterruption())
+        b.time.advance(5_000)
+
+        // The grant arrived, but nothing continues the ride out of the rider's sight.
+        assertEquals(RideState.PAUSED, b.snap.state)
+        assertEquals(listOf(100), b.trainer.targetsReceived)
+        assertEquals(1, b.log.eventsOf(Events.RESUME_CANCELLED).size)
+        assertTrue(b.trainer.invalidations.isEmpty())
+
+        assertTrue(b.engine.resume())
+        b.time.advance(1_100)
+        assertEquals(RideState.RUNNING, b.snap.state)
+        assertEquals(100, b.snap.appliedW)
+    }
+
+    @Test
+    fun `a late not permitted for a given-up target holds a ride that a quick Resume ran on`() {
+        val time = VirtualTime()
+        val link = ScriptedLink()
+        val engine = SessionEngine(time, time, link)
+        val log = MemoryLog()
+        engine.start(RideSetup(RideMode.PLAN, listOf(steady(60, 200))), log)
+        time.advance(100)
+        assertTrue(engine.pause())
+        // The link still thinks it has control: Resume runs on, and the target waits.
+        assertTrue(engine.resume())
+        assertEquals(RideState.RUNNING, engine.snapshot().state)
+
+        // Only now the trainer refuses the given-up target, and the link learns it has no control.
+        link.hasControl = false
+        link.answer(ControlResult.NOT_PERMITTED)
+
+        assertEquals(listOf(200), link.targets)
+        assertEquals(0, link.controlRequests)
+        assertEquals(RideState.HOLD, engine.snapshot().state)
+        assertEquals(HoldReason.CONTROL_UNAVAILABLE, engine.snapshot().holdReason)
+
+        link.hasControl = true
+        link.duringControl = { answerControl(ControlResult.SUCCESS) }
+        link.duringTarget = { answer(ControlResult.SUCCESS) }
+        assertTrue(engine.resume())
+        assertEquals(1, link.controlRequests)
+        assertEquals(listOf(200, 200), link.targets)
+        assertEquals(200, engine.snapshot().appliedW)
+    }
 }

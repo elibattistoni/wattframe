@@ -114,6 +114,7 @@ object Events {
     const val RESUME = "resume"
     const val RESUME_IGNORED = "resume_ignored"
     const val RESUME_REFUSED = "resume_refused"
+    const val RESUME_CANCELLED = "resume_cancelled"
     const val HOLD = "hold"
     const val STALL = "stall"
     const val NO_DATA = "no_data"
