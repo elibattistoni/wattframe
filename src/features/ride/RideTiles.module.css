@@ -105,6 +105,17 @@
   white-space: nowrap;
 }
 
+/* The narrower gap and 1.2 line height fit the name and two description lines
+   in 64 px without changing the swipe distance. Recheck both ramps if the type grows. */
+.tile[data-ramp] {
+  gap: var(--space-1);
+}
+
+.tile[data-ramp] .detail {
+  white-space: normal;
+  line-height: 1.2;
+}
+
 .dots {
   margin-top: 2px;
   display: flex;

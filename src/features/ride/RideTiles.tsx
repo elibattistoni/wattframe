@@ -167,6 +167,7 @@ export function RideTiles({ current, centre, ftp, disabled, onChoose }: RideTile
                 tabIndex={index === focusIndex ? 0 : -1}
                 disabled={disabled}
                 className={styles.tile}
+                data-ramp={isRampChoice(choice) || undefined}
                 // A tile that jumps from one side to the other does so out of sight, at once.
                 data-far={Math.abs(offset) > COUNT / 2 - 1.5 || undefined}
                 style={{ transform: `translateX(calc(-50% + ${offset * PITCH}px))` }}
