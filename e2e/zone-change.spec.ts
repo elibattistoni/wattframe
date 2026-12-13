@@ -57,6 +57,8 @@ for (const size of [
     page,
   }) => {
     await page.setViewportSize(size);
+    // Tapping a moving tile can make Playwright scroll the page before we measure it.
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await rideIn(page, "Tempo");
     const inset = size.height > 800 ? 48 : 0;
     await page.evaluate(async (bottom) => {
