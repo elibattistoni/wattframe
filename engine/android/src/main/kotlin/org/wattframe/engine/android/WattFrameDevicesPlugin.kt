@@ -25,6 +25,7 @@ import com.getcapacitor.annotation.PermissionCallback
 import org.wattframe.engine.devices.DeviceSearch
 import org.wattframe.engine.devices.NearbyPermission
 import org.wattframe.engine.devices.Radio
+import org.wattframe.engine.devices.ScanQuota
 import org.wattframe.engine.devices.SearchState
 
 /**
@@ -67,6 +68,13 @@ class WattFrameDevicesPlugin : Plugin() {
     /** Whether the permission dialog took [starting], to answer it later. Main thread. */
     private var startingTaken = false
 
+    /**
+     * The `turnOnBluetooth` calls waiting for Android's dialog, first the one that opened it.
+     * Only one dialog opens at a time: Capacitor keeps one call per activity result, so a
+     * second dialog would leave the first call unanswered. Main thread.
+     */
+    private val enabling = ArrayList<PluginCall>()
+
     /** Set when the activity goes: callbacks still on their way then do nothing. */
     private var destroyed = false
 
@@ -86,7 +94,7 @@ class WattFrameDevicesPlugin : Plugin() {
                 askPermission = ::askPermission,
             )
             val time = AndroidTime(main)
-            search = DeviceSearch(time, time, platform)
+            search = DeviceSearch(time, time, platform, quota = quota)
             search.onChange = { state -> publish(state) }
             // Bluetooth's state is a system broadcast: no other app can send it to us.
             ContextCompat.registerReceiver(
@@ -124,13 +132,18 @@ class WattFrameDevicesPlugin : Plugin() {
             // Android's dialog needs BLUETOOTH_CONNECT; a search asks for it first.
             state.bluetooth == Radio.UNAVAILABLE || state.permission != NearbyPermission.GRANTED ->
                 call.resolve(done(false, state))
-            else -> try {
-                startActivityForResult(call, Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), "bluetoothAnswered")
-            } catch (e: SecurityException) {
-                Log.w(TAG, "Android refused to ask for Bluetooth", e)
-                call.resolve(done(false, search.state()))
-            } catch (e: ActivityNotFoundException) {
-                call.resolve(done(false, search.state()))
+            // The dialog is open already: this call gets its answer too.
+            enabling.isNotEmpty() -> enabling.add(call)
+            else -> {
+                enabling.add(call)
+                try {
+                    startActivityForResult(call, Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), "bluetoothAnswered")
+                } catch (e: SecurityException) {
+                    Log.w(TAG, "Android refused to ask for Bluetooth", e)
+                    answerEnabling(search.state())
+                } catch (e: ActivityNotFoundException) {
+                    answerEnabling(search.state())
+                }
             }
         }
     }
@@ -169,9 +182,17 @@ class WattFrameDevicesPlugin : Plugin() {
         // The broadcast may come before or after this: read the radio now all the same.
         val state = search.bluetoothChanged()
         if (call != null) {
-            call.resolve(done(state.bluetooth == Radio.ON, state))
+            if (call !in enabling) call.resolve(done(state.bluetooth == Radio.ON, state))
             bridge.releaseCall(call)
         }
+        answerEnabling(state)
+    }
+
+    /** Answers every call waiting for the "turn on Bluetooth" dialog. Main thread. */
+    private fun answerEnabling(state: SearchState) {
+        val answer = done(state.bluetooth == Radio.ON, state)
+        for (waiting in enabling) waiting.resolve(answer)
+        enabling.clear()
     }
 
     override fun handleOnStart() {
@@ -229,6 +250,9 @@ class WattFrameDevicesPlugin : Plugin() {
 
     companion object {
         const val NEARBY = "nearby"
+
+        /** Android counts scan starts per app: one quota for every search of the process. Main thread. */
+        private val quota = ScanQuota()
         private const val TAG = "WattFrameDevices"
         private const val CHANGE = "change"
     }
