@@ -3,6 +3,7 @@ package org.wattframe.app;
 import android.os.Bundle;
 import com.getcapacitor.BridgeActivity;
 import org.wattframe.engine.android.WattFrameAlertsPlugin;
+import org.wattframe.engine.android.WattFrameDevicesPlugin;
 import org.wattframe.engine.android.WattFrameEnginePlugin;
 
 public class MainActivity extends BridgeActivity {
@@ -12,6 +13,7 @@ public class MainActivity extends BridgeActivity {
         // The app's own plugins are registered before the bridge starts.
         registerPlugin(WattFrameEnginePlugin.class);
         registerPlugin(WattFrameAlertsPlugin.class);
+        registerPlugin(WattFrameDevicesPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }
