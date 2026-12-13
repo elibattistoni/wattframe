@@ -86,8 +86,34 @@ for (const size of [
     await expect(soFar(page)).toBeVisible();
     expect(await checkControls()).toBeCloseTo(all, 0);
     await expect(soFar(page)).not.toBeInViewport();
+    await expect(page.getByText("Target 200 W")).toBeVisible({ timeout: 6_000 });
+    await switchTo(page, /Endurance/, "Z2 Endurance");
+    const segments = soFar(page).getByRole("listitem");
+    await expect(segments).toHaveCount(2, { timeout: 6_000 });
+    expect(await checkControls()).toBeCloseTo(all, 0);
+
+    // An interruption replaces the tiles with Resume and End and save.
+    for (const value of ["hidden", "visible"]) {
+      await page.evaluate((visibility) => {
+        Object.defineProperty(document, "visibilityState", {
+          value: visibility,
+          configurable: true,
+        });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, value);
+    }
+    const resume = page.getByRole("button", { name: "Resume" });
+    const end = page.getByRole("button", { name: "End and save" });
+    await expect(resume).toBeInViewport({ ratio: 1 });
+    await expect(end).toBeInViewport({ ratio: 1 });
+    const bottom = await end.evaluate((element) => element.getBoundingClientRect().bottom);
+    expect(size.height - inset - bottom).toBeGreaterThanOrEqual(16);
+    expect(size.height - inset - bottom).toBeLessThanOrEqual(44);
+    await expect(soFar(page)).not.toBeInViewport();
+    await resume.tap();
+    expect(await checkControls()).toBeCloseTo(all, 0);
     await soFar(page).scrollIntoViewIfNeeded();
-    await expect(soFar(page).getByRole("listitem")).toBeInViewport({ ratio: 1 });
+    await expect(segments.last()).toBeInViewport({ ratio: 1 });
   });
 }
 
@@ -273,8 +299,13 @@ test("when the warm-up ends the view says so and holds its power; the warm-up is
   await page.clock.install();
   await rideIn(page, "Warm-up");
   await expect(tile(page, /Warm-up/)).toHaveAttribute("aria-checked", "true");
+  await page.evaluate(() => document.fonts.ready);
+  const pauseTop = () =>
+    page.getByRole("button", { name: "Pause" }).evaluate((el) => el.getBoundingClientRect().top);
+  const before = await pauseTop();
   await page.clock.runFor("10:05");
   await expect(page.getByRole("status").getByText("Warm-up done · holding 154 W")).toBeVisible();
+  expect(await pauseTop()).toBeCloseTo(before, 0);
   await expect(page.getByText("Target 154 W")).toBeVisible();
   await expect(tile(page, /Endurance/)).toHaveAttribute("aria-checked", "true");
   await expect(soFar(page).getByRole("listitem")).toHaveText([/Warm-up.*10:0\d.*92→154 W/]);
@@ -289,6 +320,7 @@ for (const size of [
   }) => {
     await page.setViewportSize(size);
     await rideIn(page, "Tempo");
+    await expect(page.getByText("Recording")).toBeInViewport({ ratio: 1 });
     await tile(page, /Tempo/).scrollIntoViewIfNeeded();
     await expect(tile(page, /Tempo/)).toBeInViewport({ ratio: 1 });
     await tile(page, /Threshold/).tap();

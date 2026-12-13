@@ -289,7 +289,8 @@
 
 /*
  * "Warm-up done · holding 154 W". A live region must be in the page before its text
- * comes, or it is not read: empty, it stays, and takes back the gap before it.
+ * comes, or it is not read. Reserve its line during the ramp so Pause stays put
+ * when the message appears. Steady zones need neither the line nor its gap.
  */
 .rampDone {
   margin: 0;
@@ -299,6 +300,10 @@
   text-align: center;
 }
 
-.rampDone:empty {
+.rampDone[data-ramp] {
+  min-height: 1lh;
+}
+
+.rampDone:empty:not([data-ramp]) {
   margin-top: calc(-1 * var(--space-2));
 }
