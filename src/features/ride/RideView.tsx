@@ -58,10 +58,19 @@ export function RideView({ onSaved, plan }: RideViewProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ending]);
 
+  const viewRef = useRef<HTMLDivElement>(null);
+  // Show the reason for a hold even from deep in the history. Once on hold the
+  // rider can scroll again without engine updates pulling the view back up.
+  const freeRideOnHold = state?.mode === "free" && state.state === "hold";
+  useLayoutEffect(() => {
+    if (!freeRideOnHold) return;
+    const main = viewRef.current?.closest("main");
+    if (main) main.scrollTop = 0;
+  }, [freeRideOnHold]);
+
   // When the ride starts, ends or is replaced by another, the control that had the focus is gone with the view it
   // was on. The focus moves to the title of the view that took its place, unless the rider
   // has moved it elsewhere meanwhile. After an end, once the tab of the mode ridden is shown.
-  const viewRef = useRef<HTMLDivElement>(null);
   const wasShown = useRef(rideId);
   const focusPending = useRef(false);
   useEffect(() => {

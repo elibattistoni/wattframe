@@ -94,7 +94,10 @@ for (const size of [
     await expect(segments).toHaveCount(2, { timeout: 6_000 });
     expect(await checkControls()).toBeCloseTo(all, 0);
 
-    // An interruption replaces the tiles with Resume and End and save.
+    // An interruption must show its reason even while the rider is reading history.
+    await soFar(page).scrollIntoViewIfNeeded();
+    await expect(segments.last()).toBeInViewport({ ratio: 1 });
+    await expect(page.getByText("Recording")).not.toBeInViewport();
     for (const value of ["hidden", "visible"]) {
       await page.evaluate((visibility) => {
         Object.defineProperty(document, "visibilityState", {
@@ -104,6 +107,7 @@ for (const size of [
         document.dispatchEvent(new Event("visibilitychange"));
       }, value);
     }
+    await expect(page.getByText(/WattFrame was interrupted/)).toBeInViewport({ ratio: 1 });
     const resume = page.getByRole("button", { name: "Resume" });
     const end = page.getByRole("button", { name: "End and save" });
     await expect(resume).toBeInViewport({ ratio: 1 });

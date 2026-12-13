@@ -1410,7 +1410,9 @@ while one exists.
     so the completion message cannot move Pause. Steady zones use that space for
     thumb reach. Choosing or leaving a ramp can therefore move Pause by the height
     of the line and its gap (about 27 px). Short screens can still scroll. A new
-    free ride starts at the top even if the rider scrolled down to Start.
+    free ride starts at the top even if the rider scrolled down to Start. When a free
+    ride goes on hold, the view returns to the top once to show the reason. The rider
+    can then scroll through history again while the ride stays on hold.
   - **"This ride so far"** (`RideSoFar.tsx`, `segmentsSoFar.ts`, board 2b): the segments
     that ended, newest first, with time and average power (a ramp: "92→154 W"). They come
     from `readRideSoFar` and the completed ride's own rule (`rideSegments`), so the list
