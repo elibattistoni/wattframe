@@ -119,21 +119,22 @@ export function ZoneChangeSheet({ choice, from, to, onConfirm, onClose }: ZoneCh
           {problem}
         </p>
       ) : null}
-      <button
-        type="button"
-        className={styles.confirm}
-        disabled={busy}
-        onClick={() => void confirm()}
-      >
-        Switch to {title}
-        {busy ? null : (
-          <span
-            aria-hidden="true"
-            className={styles.countdownBar}
-            style={{ transform: `scaleX(${share})` }}
-          />
-        )}
-      </button>
+      <div className={styles.action}>
+        <button
+          type="button"
+          className={styles.confirm}
+          disabled={busy}
+          onClick={() => void confirm()}
+        >
+          Switch to {title}
+        </button>
+        <span
+          aria-hidden="true"
+          data-testid="zone-countdown"
+          className={styles.countdownBar}
+          style={{ transform: `scaleX(${busy ? 0 : share})` }}
+        />
+      </div>
       <div className={styles.footer}>
         <span className={styles.countdown}>
           {busy ? "Changing…" : `Closes in ${secondsLeft} s · you keep riding ${keep}`}

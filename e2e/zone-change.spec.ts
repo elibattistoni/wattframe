@@ -253,6 +253,18 @@ for (const size of [
     for (const name of ["Switch to Z4 Threshold", "Cancel"]) {
       await expect(zoneSheet(page).getByRole("button", { name })).toBeInViewport({ ratio: 1 });
     }
+    const confirm = zoneSheet(page).getByRole("button", { name: "Switch to Z4 Threshold" });
+    const bar = zoneSheet(page).getByTestId("zone-countdown");
+    await expect(bar).toBeInViewport({ ratio: 1 });
+    await expect(confirm).toHaveCSS("height", "60px");
+    // Measure both in the same frame, even while the sheet is sliding up.
+    const gap = await bar.evaluate((line) => {
+      const button = line.previousElementSibling;
+      if (!(button instanceof HTMLButtonElement)) throw new Error("Expected Switch before bar");
+      return line.getBoundingClientRect().top - button.getBoundingClientRect().bottom;
+    });
+    expect(gap).toBeGreaterThanOrEqual(0);
+    expect(gap).toBeLessThanOrEqual(8);
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
