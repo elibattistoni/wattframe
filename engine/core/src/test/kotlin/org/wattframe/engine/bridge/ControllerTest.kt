@@ -12,6 +12,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.wattframe.engine.ControlResult
 import org.wattframe.engine.FaultyScheduler
+import org.wattframe.engine.ScriptedLink
 import org.wattframe.engine.SessionEngine
 import org.wattframe.engine.VirtualTime
 import org.wattframe.engine.recording.SessionStore
@@ -869,5 +870,109 @@ class ControllerTest {
         time.advance(1_000)
         assertEquals("none", controller.state()["state"])
         assertTrue(settled.isEmpty())
+    }
+
+    // ------------------------------------------- Codex round 1 on PR 46
+
+    @Test
+    fun `a Resume that waits for control does not continue the ride after the app left the front`() {
+        trainer.releaseDropsControl = true
+        trainer.ackDelayMs = 500
+        controller.start(plan)
+        time.advance(2_000)
+        controller.pause()
+        assertEquals(true, controller.resume()["done"])
+        assertEquals(true, controller.appLeftFront()["done"])
+        time.advance(2_000)
+
+        assertEquals("paused", controller.state()["state"])
+        assertEquals(listOf(150), trainer.targetsReceived)
+
+        controller.appCameToFront()
+        assertEquals(true, controller.resume()["done"])
+        time.advance(1_100)
+        assertEquals("running", controller.state()["state"])
+        assertEquals(listOf(150, 150), trainer.targetsReceived)
+    }
+
+    @Test
+    fun `a ride started from the update of a discarded start keeps its own folder`() {
+        withoutControl()
+        trainer.ackDelayMs = 500
+        var second: Map<String, Any?>? = null
+        var armed = false
+        controller.output = object : Controller.Output {
+            override fun update(state: Map<String, Any?>) {
+                if (armed && second == null && state["state"] == "none") {
+                    armed = false
+                    second = controller.start(plan)
+                }
+            }
+
+            override fun rideEnded(result: Map<String, Any?>) = Unit
+        }
+        val first = assertNotNull(stateOf(controller.start(plan))["rideId"] as String?)
+        armed = true
+        assertEquals(true, controller.discard()["done"])
+
+        val answer = assertNotNull(second)
+        assertEquals("starting", answer["result"])
+        val id = assertNotNull(stateOf(answer)["rideId"] as String?)
+        assertFalse(id == first)
+        assertEquals(listOf(id), store.ids())
+        assertEquals(id, controller.state()["rideId"])
+
+        time.advance(1_000)
+        assertEquals("running", controller.state()["state"])
+        assertEquals(id, controller.state()["rideId"])
+    }
+
+    @Test
+    fun `a refusal is reported even when the start's folder cannot be removed`() {
+        withoutControl()
+        listenForStarts()
+        trainer.answerNextControlWith(ControlResult.REJECTED)
+        controller.start(plan)
+        root.setWritable(false)
+        try {
+            time.advance(200)
+        } finally {
+            root.setWritable(true)
+        }
+
+        assertEquals("control_unavailable", settled.single()["result"])
+        assertNull(controller.state()["rideId"])
+        assertEquals("none", controller.state()["state"])
+    }
+
+    @Test
+    fun `a start settled from inside the request is answered by the start itself`() {
+        val link = ScriptedLink()
+        link.hasControl = false
+        val engine = SessionEngine(time, time, link)
+        val controller = Controller(engine, SessionStore(root), time, "simulated")
+        val events = ArrayList<Map<String, Any?>>()
+        controller.output = object : Controller.Output {
+            override fun update(state: Map<String, Any?>) = Unit
+
+            override fun rideEnded(result: Map<String, Any?>) = Unit
+
+            override fun startSettled(result: Map<String, Any?>) {
+                events.add(result)
+            }
+        }
+
+        link.duringControl = { answerControl(ControlResult.REJECTED) }
+        val refused = controller.start(plan)
+        assertEquals("control_unavailable", refused["result"])
+        assertNull(stateOf(refused)["rideId"])
+        assertEquals(emptyList(), store.ids())
+
+        link.duringControl = { answerControl(ControlResult.SUCCESS) }
+        val granted = controller.start(plan)
+        assertEquals("started", granted["result"])
+        assertEquals("running", stateOf(granted)["state"])
+        assertEquals(1, store.ids().size)
+        assertTrue(events.isEmpty())
     }
 }

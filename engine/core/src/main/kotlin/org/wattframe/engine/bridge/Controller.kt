@@ -70,6 +70,14 @@ class Controller(
     /** The folder of a start that waits for control: removed if the start is refused. */
     private var pendingLog: FileRideLog? = null
 
+    /**
+     * True while [start] waits for the engine. A start settled meanwhile (a link that answers
+     * from inside the request) is answered by [start] itself, in [settledInStart], and not
+     * reported a second time.
+     */
+    private var inStart = false
+    private var settledInStart: StartResult? = null
+
     /** Ends of rides that no output has taken yet, oldest first. */
     private val unreported = ArrayDeque<Map<String, Any?>>()
 
@@ -106,6 +114,10 @@ class Controller(
                 } else {
                     dropPending()
                 }
+                if (inStart) {
+                    settledInStart = result
+                    return
+                }
                 output?.startSettled(started(result))
             }
         }
@@ -116,7 +128,20 @@ class Controller(
         val log = pendingLog ?: return
         pendingLog = null
         rideId = null
-        log.discard()
+        discardQuietly(log)
+    }
+
+    /**
+     * Removes the folder of a ride that never began. If that fails, the folder stays and is
+     * offered as an interrupted ride at the next launch, which the rider can discard: the
+     * refusal is still reported.
+     */
+    private fun discardQuietly(log: FileRideLog) {
+        try {
+            log.discard()
+        } catch (e: Exception) {
+            // See above.
+        }
     }
 
     /** Hands the kept ends to the output, oldest first, one hand-over at a time. */
@@ -310,21 +335,30 @@ class Controller(
         // Before the engine is asked: a start that waits for control may be refused before
         // the engine even answers.
         pendingLog = log
+        val outerInStart = inStart
+        val outerSettled = settledInStart
+        inStart = true
+        settledInStart = null
         try {
             beforeStart(req.ftpW)
             val result = engine.start(req.setup, log)
+            // A listener may have started another ride meanwhile: only this call's folder and
+            // ride are touched below.
+            val settledNow = settledInStart
+            if (result == StartResult.STARTING && settledNow != null) {
+                // Settled inside the call: answered here, and its folder was already handled.
+                return started(settledNow)
+            }
             if (result == StartResult.STARTED) {
-                pendingLog = null
+                if (pendingLog === log) pendingLog = null
             } else if (result != StartResult.STARTING) {
-                pendingLog = null
-                rideId = null
+                forget(log)
                 log.discard()
             }
             return started(result)
         } catch (e: Exception) {
             // Not a ride the interface knows of: its end is not reported.
-            rideId = null
-            pendingLog = null
+            forget(log)
             // An engine that took the ride before it failed lets go of it, then its folder goes.
             try {
                 if (!engine.cancelStart() && engine.snapshot().state != RideState.NONE) engine.discard()
@@ -337,7 +371,16 @@ class Controller(
                 e.addSuppressed(cleanup)
             }
             throw e
+        } finally {
+            inStart = outerInStart
+            settledInStart = outerSettled
         }
+    }
+
+    /** Lets go of [log] as the ride being started, if it still is that. */
+    private fun forget(log: FileRideLog) {
+        if (pendingLog === log) pendingLog = null
+        if (rideId == log.id) rideId = null
     }
 
     fun pause(): Map<String, Any?> = done(engine.pause())
@@ -353,8 +396,14 @@ class Controller(
 
     /** Gives up a start that waits for control, and its folder. */
     private fun cancelStart(): Boolean {
-        if (!engine.cancelStart()) return false
-        dropPending()
+        if (!engine.snapshot().starting) return false
+        // Let go of it before the engine tells anyone: an output that starts the next ride
+        // from that update gets a folder of its own, which nothing here touches.
+        val log = pendingLog
+        pendingLog = null
+        rideId = null
+        engine.cancelStart()
+        if (log != null) discardQuietly(log)
         return true
     }
 
