@@ -887,8 +887,9 @@ lives above the views so it is still there after a change of tab.
   graph, so all remain reachable without changing durations or import limits.
 - **Focus.** When a change removes the control the focus would return to (the first slot,
   a deleted block, "Clear", "Undo"), the view moves the focus to what took its place.
-  After an edit, focus goes to the edited graph block because the Blocks button can
-  disappear when the new duration makes every block wide enough to tap.
+  After an edit the dialog returns focus to the control that opened it. If the Blocks
+  button disappears because the new duration makes every block wide enough to tap,
+  focus falls back to the edited graph block.
 - **Save workout** (`SaveWorkoutSheet.tsx`) shows once the Builder has a block and an FTP.
   The name starts as a suggestion from the main block (`suggestName` in
   `src/domain/workoutName.ts`): the longest block in the zone that gives the workout its

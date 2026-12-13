@@ -386,7 +386,7 @@ test("the add slot clears Save on a short phone when the block fills the axis", 
   await expect(sheet(page)).toHaveAccessibleName("Add block");
 });
 
-test("an edit that removes Blocks leaves focus on the edited graph block", async ({ page }) => {
+async function editMiddleBlock(page: Page, minutes: string) {
   await openBuilder(page);
   await importSteadyBlocks(page, [10800, 30, 10800]);
   await page.getByRole("button", { name: "Blocks", exact: true }).tap();
@@ -397,10 +397,19 @@ test("an edit that removes Blocks leaves focus on the edited graph block", async
     .getByRole("button", { name: /^Edit block/ })
     .tap();
   await tapToType(sheet(page).getByRole("textbox", { name: "Duration" }));
-  await page.keyboard.type("180");
+  await page.keyboard.type(minutes);
   await page.keyboard.press("Enter");
   await sheet(page).getByRole("button", { name: "Save changes" }).tap();
   await expect(sheet(page)).toHaveCount(0);
+}
+
+test("an edit that leaves the block narrow returns focus to Blocks", async ({ page }) => {
+  await editMiddleBlock(page, "1");
+  await expect(page.getByRole("button", { name: "Blocks", exact: true })).toBeFocused();
+});
+
+test("an edit that removes Blocks leaves focus on the edited graph block", async ({ page }) => {
+  await editMiddleBlock(page, "180");
   await expect(page.getByRole("button", { name: "Blocks", exact: true })).toHaveCount(0);
   await expect(blocks(page).nth(1)).toBeFocused();
 });

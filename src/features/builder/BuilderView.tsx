@@ -83,6 +83,8 @@ async function readWorkoutFile(file: File) {
   return parseZwo(text, file.name);
 }
 
+type FocusTarget = string | { fallback: string };
+
 interface BuilderViewProps {
   /** The workout was saved as a planned workout, under this id. */
   onSaved: (id: string) => void;
@@ -117,7 +119,7 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
   const [cancelFailed, setCancelFailed] = useState(false);
   const viewRef = useRef<HTMLDivElement>(null);
   /** What gets the focus once the sheets are closed, when what had it is gone. */
-  const focusNext = useRef<string | null>(null);
+  const focusNext = useRef<FocusTarget | null>(null);
   /** True from the moment the FTP sheet saved until it closed. */
   const ftpSaved = useRef(false);
   /** The phone's file picker: a file field the Import button opens. */
@@ -152,10 +154,12 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
   // change on the screen, after the closing sheet has given the focus back.
   useLayoutEffect(() => {
     if (open !== null || focusNext.current === null) return;
-    const target = viewRef.current?.querySelector<HTMLElement>(
-      `[data-focus="${focusNext.current}"]`,
-    );
+    const next = focusNext.current;
     focusNext.current = null;
+    // Keep the dialog's normal return to Blocks or the original graph button.
+    if (typeof next !== "string" && document.activeElement !== document.body) return;
+    const name = typeof next === "string" ? next : next.fallback;
+    const target = viewRef.current?.querySelector<HTMLElement>(`[data-focus="${name}"]`);
     target?.focus({ preventScroll: true });
   });
 
@@ -164,7 +168,7 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
   useEffect(() => forgetUndo, [forgetUndo]);
 
   /** Writes the workout. Only a deletion can be undone afterwards. */
-  async function change(next: Block[], after: { focus?: string; deleted?: Deleted } = {}) {
+  async function change(next: Block[], after: { focus?: FocusTarget; deleted?: Deleted } = {}) {
     await saveBlocks(next, { deleted: after.deleted });
     focusNext.current = after.focus ?? null;
   }
@@ -174,7 +178,7 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
     return change(
       blocks.map((item, index) => (index === at ? block : item)),
       {
-        focus: `block-${at}`,
+        focus: { fallback: `block-${at}` },
       },
     );
   }
