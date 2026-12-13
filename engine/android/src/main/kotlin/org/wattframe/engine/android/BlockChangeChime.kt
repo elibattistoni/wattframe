@@ -18,9 +18,9 @@ internal object BlockChangeChime {
 
     private class Note(val hz: Double, val startMs: Int, val lengthMs: Int)
 
-    private val NOTES = listOf(Note(880.0, 0, 140), Note(1318.5, 150, 250))
-    private const val ATTACK_MS = 5
-    private const val PEAK = 0.6
+    private val NOTES = listOf(Note(523.25, 0, 115), Note(659.25, 135, 210))
+    private const val ATTACK_MS = 4
+    private const val PEAK = 0.59
     private const val FLOOR = 0.001
 
     /** How long the chime lasts. */

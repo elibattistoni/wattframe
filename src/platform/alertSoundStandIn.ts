@@ -6,13 +6,13 @@ import type { WattFrameAlertsPlugin } from "./alertSound";
  * same notes (`BlockChangeChime.kt`): change both together.
  */
 export const CHIME_NOTES = [
-  { hz: 880, startMs: 0, lengthMs: 140 },
-  { hz: 1318.5, startMs: 150, lengthMs: 250 },
+  { hz: 523.25, startMs: 0, lengthMs: 115 },
+  { hz: 659.25, startMs: 135, lengthMs: 210 },
 ] as const;
 /** Each note rises over this long, then fades away to its end. */
-export const CHIME_ATTACK_MS = 5;
+export const CHIME_ATTACK_MS = 4;
 /** The loudest a note gets, of the full scale. */
-export const CHIME_PEAK = 0.6;
+export const CHIME_PEAK = 0.59;
 
 /** Where the browser tests read what the stand-in played: one entry per chime. */
 export const PLAYED_KEY = "wattframeAlertSounds";

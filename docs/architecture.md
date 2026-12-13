@@ -1330,8 +1330,8 @@ while one exists.
       running, at most 300 ms late. A ride resumed with 4 s left, or a view opened more than
       300 ms after the 5 s mark, gets the pulses still to come but no sound; one opened or
       resumed within those 300 ms plays it, a little late.
-    - **The sound** is a two-note chime (880 Hz for 140 ms, then 1318.5 Hz for 250 ms, each
-      with a 5 ms rise and an exponential fade), made in code: no audio file. The app's
+    - **The sound** is a two-note chime (523.25 Hz for 115 ms, a 20 ms gap, then 659.25 Hz
+      for 210 ms, each with a 4 ms rise and an exponential fade), made in code: no audio file. The app's
       second native plugin, `WattFrameAlerts` (`engine/android`, `WattFrameAlertsPlugin.kt`,
       `BlockChangeChime.kt`), plays it with an `AudioTrack` at the **media volume** (usage
       `MEDIA`), so a silent phone still plays it and headphones get it. It asks for a short
