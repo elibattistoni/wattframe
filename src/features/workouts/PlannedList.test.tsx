@@ -776,3 +776,47 @@ test("each row uses its own gradient and the workout FTP for rounded zone limits
   }
   expect(ids.size).toBe(2);
 });
+
+function intervalPreview(work: number, recovery: number, repeats: number) {
+  openApp({
+    workouts: [
+      {
+        id: A,
+        name: "Repeats",
+        created: "2026-12-05T10:00:00.000Z",
+        tags: [],
+        blocks: [
+          {
+            type: "intervals",
+            work: { power: work, seconds: 60 },
+            recovery: { power: recovery, seconds: 60 },
+            repeats,
+          },
+        ],
+      },
+    ],
+  });
+  return within(screen.getByRole("list", { name: "Planned workouts" })).getByRole("listitem");
+}
+
+test("a Planned interval preview alternates work and recovery through the last round", () => {
+  const row = intervalPreview(1.1, 0.5, 2);
+  expect(thumbParts(row).map((part) => part.zone)).toEqual(["5", "1", "5", "1"]);
+  const heights = [...row.querySelectorAll("rect[data-zone]")].map((bar) =>
+    Number(bar.getAttribute("height")),
+  );
+  expect(heights).toEqual(
+    [1.1, 0.5, 1.1, 0.5].map((power) => expect.closeTo((29 * power) / 1.5, 5)),
+  );
+});
+
+test("short same-zone interval parts touch and fill the entire thumbnail", () => {
+  const row = intervalPreview(0.7, 0.6, 20);
+  const parts = thumbParts(row);
+  expect(parts).toHaveLength(40);
+  for (const [index, part] of parts.entries()) {
+    expect(part.zone).toBe("2");
+    expect(part.x).toBeCloseTo(index * 1.4);
+    expect(part.width).toBeCloseTo(1.4);
+  }
+});

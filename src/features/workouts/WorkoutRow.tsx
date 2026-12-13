@@ -21,8 +21,8 @@ const PART_HEIGHT: Record<ZoneId, number> = { 1: 8, 2: 13, 3: 17, 4: 21, 5: 25, 
 
 /**
  * Where each part of a shape is drawn: equal neighbours are joined, each part is as
- * wide as its share of the time, and a 1 px gap follows each but the last (never more than
- * half a thin part). However many parts there are, they stay inside the thumbnail.
+ * wide as its share of the time. Leave a gap before a new zone or beside a ramp, at
+ * most 1 px or half a thin part. In one zone the height change separates flat parts.
  */
 export function thumbBars(shape: readonly ThumbPart[]) {
   const joined: ThumbPart[] = [];
@@ -39,7 +39,9 @@ export function thumbBars(shape: readonly ThumbPart[]) {
     const x = (start / total) * THUMB.width;
     start += part.seconds;
     const end = (start / total) * THUMB.width;
-    const gap = index === joined.length - 1 ? 0 : Math.min(1, (end - x) / 2);
+    const next = joined[index + 1];
+    const separate = next && (part.ramp || next.ramp || part.zone !== next.zone);
+    const gap = separate ? Math.min(1, (end - x) / 2) : 0;
     return { ...part, x, width: end - x - gap };
   });
 }

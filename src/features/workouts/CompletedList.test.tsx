@@ -58,7 +58,8 @@ test("the Completed tab lists the recorded rides, newest first", async () => {
   expect(screen.queryByRole("heading", { name: "No completed rides yet" })).toBeNull();
   // Each row has the thumbnail of its power: the threshold ride climbs to Z4 twice.
   const parts = rows[0]?.querySelectorAll("rect[data-zone]") ?? [];
-  expect([...parts].map((part) => part.getAttribute("data-zone"))).toContain("4");
+  const z4 = [...parts].find((part) => part.getAttribute("data-zone") === "4");
+  expect(z4?.getAttribute("height")).toBe("21");
   // What the list showed is kept, so the rides are not read whole again.
   expect(store.files.has("ride-summaries.json")).toBe(true);
 });

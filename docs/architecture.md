@@ -940,7 +940,8 @@ holds them above the views, written first and shown after, like the profile and 
 - **The shape** is a 56 × 30 picture. Width follows duration. Planned uses one height
   scale from 0 to 150 % of FTP for ramps, steady blocks and interval parts, with at least
   1 px visible. This keeps a higher ramp end above a lower steady block in the same zone.
-  Only adjacent flat parts at equal power merge. Ramps use the graph's `RampShape` with
+  Only adjacent flat parts at equal power merge. Different powers in one zone touch
+  so gaps do not break up short intervals. Ramps use the graph's `RampShape` with
   both endpoint colours. Completed keeps its recorded zone stretches and the zone
   heights from 8 px (Z1) to 29 px (Z6). Time in zones is calculated separately.
 - **Dates** (`src/domain/dates.ts`) use a fixed list of three-letter months ("5 Sep"), not
