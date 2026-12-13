@@ -301,6 +301,7 @@
 }
 
 .rampDone[data-ramp] {
+  min-height: 1.45em; /* --text-detail line height in WebViews without lh */
   min-height: 1lh;
 }
 

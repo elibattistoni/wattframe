@@ -1407,7 +1407,9 @@ while one exists.
     of Android's navigation bar. The history follows this first screen in the same scroll
     area. This also keeps Resume and End and save low on hold, regardless of how many
     segments have ended. During a warm-up or cool-down the live region reserves one line
-    so the completion message cannot move Pause. Short screens can still scroll. A new
+    so the completion message cannot move Pause. Steady zones use that space for
+    thumb reach. Choosing or leaving a ramp can therefore move Pause by the height
+    of the line and its gap (about 27 px). Short screens can still scroll. A new
     free ride starts at the top even if the rider scrolled down to Start.
   - **"This ride so far"** (`RideSoFar.tsx`, `segmentsSoFar.ts`, board 2b): the segments
     that ended, newest first, with time and average power (a ramp: "92→154 W"). They come
