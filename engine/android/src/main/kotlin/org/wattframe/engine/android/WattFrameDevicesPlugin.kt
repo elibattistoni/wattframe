@@ -84,26 +84,33 @@ class WattFrameDevicesPlugin : Plugin() {
         }
     }
 
+    /**
+     * Capacitor loads plugins on the main thread, while the activity is made: the search is set
+     * up at once, so an activity result Android delivers right after (to an activity made again
+     * for it) finds it. Posted only if ever called from another thread.
+     */
     override fun load() {
-        main.post {
-            if (destroyed) return@post
-            platform = AndroidSearchPlatform(
-                context = context,
-                main = main,
-                permissionState = { getPermissionState(NEARBY) },
-                askPermission = ::askPermission,
-            )
-            val time = AndroidTime(main)
-            search = DeviceSearch(time, time, platform, quota = quota)
-            search.onChange = { state -> publish(state) }
-            // Bluetooth's state is a system broadcast: no other app can send it to us.
-            ContextCompat.registerReceiver(
-                context,
-                bluetoothChanged,
-                IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
-                ContextCompat.RECEIVER_NOT_EXPORTED,
-            )
-        }
+        if (Looper.myLooper() == Looper.getMainLooper()) setUp() else main.post(::setUp)
+    }
+
+    private fun setUp() {
+        if (destroyed) return
+        platform = AndroidSearchPlatform(
+            context = context,
+            main = main,
+            permissionState = { getPermissionState(NEARBY) },
+            askPermission = ::askPermission,
+        )
+        val time = AndroidTime(main)
+        search = DeviceSearch(time, time, platform, quota = quota)
+        search.onChange = { state -> publish(state) }
+        // Bluetooth's state is a system broadcast: no other app can send it to us.
+        ContextCompat.registerReceiver(
+            context,
+            bluetoothChanged,
+            IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
     }
 
     @PluginMethod
