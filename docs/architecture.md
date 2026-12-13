@@ -214,9 +214,17 @@ Rules the engine keeps. Each one has a test named after it:
   not when the alerts are turned on again. A pause or a hold before the mark stops the
   workout clock, so the alert comes on time once the ride runs up to it. Nothing in free
   mode. The rider's choice ("Block change alerts") comes with each start and with
-  `setBlockAlerts`, ride or no ride. Each mark writes a `block_alert` event
-  (`step=… change_in_ms=… sent=true`, or `sent=false reason=late|off`), each change of the
-  choice during a ride a `block_alerts` event, and `session_start` names the choice.
+  `setBlockAlerts`, ride or no ride; a change of it first brings the ride up to now, so a
+  mark already passed is handled under the choice it passed under. The alert goes out when
+  the engine has finished what it was doing (the row of the second, waiting link
+  callbacks): it is checked again then, and dropped if that work took it past 300 ms. A
+  Pause, a hold or an end in the same moment drops it too. The timer that follows a slow
+  write counts the time the write took, so it still wakes at the mark. Each mark the engine
+  sees writes a `block_alert` event: `step=… change_in_ms=… sent=true`, or `sent=false`
+  with `reason=late`, `off` or `stopped`. A late wake that skips whole steps (shorter than
+  the delay) writes nothing for their changes: no alert was due for them. Each change of
+  the choice during a ride writes a `block_alerts` event, and `session_start` names the
+  choice.
 
 Decisions:
 
