@@ -1331,10 +1331,11 @@ while one exists.
       300 ms after the 5 s mark, gets the pulses still to come but no sound; one opened or
       resumed within those 300 ms plays it, a little late.
     - **The sound** is a two-note chime (523.25 Hz for 115 ms, a 20 ms gap, then 659.25 Hz
-      for 210 ms, each with a 4 ms rise and an exponential fade), made in code: no audio file. The app's
-      second native plugin, `WattFrameAlerts` (`engine/android`, `WattFrameAlertsPlugin.kt`,
-      `BlockChangeChime.kt`), plays it with an `AudioTrack` at the **media volume** (usage
-      `MEDIA`), so a silent phone still plays it and headphones get it. It asks for a short
+      for 210 ms, each with a 4 ms rise and an exponential fade), made in code:
+      no audio file. The app's second native plugin, `WattFrameAlerts`
+      (`engine/android`, `WattFrameAlertsPlugin.kt`, `BlockChangeChime.kt`), plays it
+      with an `AudioTrack` at the **media volume** (usage `MEDIA`), so a silent phone
+      still plays it and headphones get it. It asks for a short
       audio focus that lets other apps lower their sound (`GAIN_TRANSIENT_MAY_DUCK`) and
       gives it back 150 ms after the chime; when the focus is refused (a phone call) the
       chime is skipped. A chime that cannot be written, rewound or played gives the focus
