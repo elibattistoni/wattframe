@@ -364,43 +364,76 @@ class SessionEngineTest {
     }
 
     @Test
-    fun `a trainer that wants to be asked for control is asked, and the target sent again`() {
+    fun `a trainer that says the app has no control holds the ride, and only Resume asks for it`() {
         val b = Bench()
         b.trainer.answerNextWith(ControlResult.NOT_PERMITTED)
         b.startPlan(steady(60, 100))
+        b.time.advance(5_000)
+
+        assertEquals(RideState.HOLD, b.snap.state)
+        assertEquals(HoldReason.CONTROL_UNAVAILABLE, b.snap.holdReason)
+        assertNull(b.snap.appliedW)
+        assertEquals(0, b.trainer.controlRequests)
+        assertEquals(listOf(100), b.trainer.targetsReceived)
+        // The recording goes on.
+        assertEquals(6, b.log.rows.size)
+
+        assertTrue(b.engine.resume())
         b.time.advance(300)
         assertEquals(1, b.trainer.controlRequests)
+        assertEquals(RideState.RUNNING, b.snap.state)
         assertEquals(listOf(100, 100), b.trainer.targetsReceived)
         assertEquals(100, b.snap.appliedW)
     }
 
     @Test
-    fun `a target without an answer is sent once more, then given up`() {
+    fun `a target without an answer drops the connection and holds the ride, without a retry`() {
         val b = Bench()
         b.trainer.dropNextAnswer()
         b.startPlan(steady(60, 100))
         b.time.advance(2_900)
-        assertEquals(listOf(100), b.trainer.targetsReceived)
-        b.trainer.dropNextAnswer()
-        b.time.advance(100)
-        assertEquals(listOf(100, 100), b.trainer.targetsReceived)
-
-        b.time.advance(20_000)
-        assertEquals(listOf(100, 100), b.trainer.targetsReceived)
-        assertEquals(1, b.log.eventsOf(Events.TARGET_FAIL).size)
-        assertNull(b.snap.appliedW)
         assertEquals(RideState.RUNNING, b.snap.state)
+        b.time.advance(100)
+
+        assertEquals(listOf(100), b.trainer.targetsReceived)
+        assertEquals(listOf(true), b.trainer.invalidations)
+        assertEquals(LinkState.RECONNECTING, b.trainer.state)
+        assertEquals(RideState.HOLD, b.snap.state)
+        assertEquals(HoldReason.TRAINER_DISCONNECTED, b.snap.holdReason)
+        assertNull(b.snap.appliedW)
+        assertEquals(1, b.log.eventsOf(Events.TARGET_TIMEOUT).size)
+        assertEquals(listOf("reconnect=true"), b.log.eventsOf(Events.LINK_INVALIDATE).map { it.detail })
+
+        // Resume waits for a fresh connection; then it applies the target that is due.
+        assertFalse(b.engine.resume())
+        b.trainer.reconnect()
+        b.time.advance(10_000)
+        assertEquals(listOf(100), b.trainer.targetsReceived)
+        assertTrue(b.engine.resume())
+        b.time.advance(200)
+        assertEquals(listOf(100, 100), b.trainer.targetsReceived)
+        assertEquals(100, b.snap.appliedW)
     }
 
     @Test
-    fun `a target without an answer succeeds on the second try`() {
+    fun `an answer that arrives after its 3 second timeout never confirms a target`() {
         val b = Bench()
-        b.trainer.dropNextAnswer()
+        b.trainer.ackDelayMs = 4_000
         b.startPlan(steady(60, 100))
-        b.time.advance(3_200)
-        assertEquals(listOf(100, 100), b.trainer.targetsReceived)
+        b.time.advance(10_000)
+
+        // The connection the target went out on was dropped at 3 s: its answer never came.
+        assertEquals(RideState.HOLD, b.snap.state)
+        assertNull(b.snap.appliedW)
+        assertTrue(b.log.eventsOf(Events.TARGET_ACK).isEmpty())
+        assertTrue(b.log.rows.all { it.appliedW == null })
+
+        b.trainer.ackDelayMs = 100
+        b.trainer.reconnect()
+        assertTrue(b.engine.resume())
+        b.time.advance(200)
         assertEquals(100, b.snap.appliedW)
-        assertTrue(b.log.eventsOf(Events.TARGET_FAIL).isEmpty())
+        assertEquals(listOf("watts=100"), b.log.eventsOf(Events.TARGET_ACK).map { it.detail })
     }
 
     // ------------------------------------------------------------ free mode
@@ -551,7 +584,29 @@ class SessionEngineTest {
     }
 
     @Test
-    fun `a command given up and never answered holds the next one back for 3 seconds`() {
+    fun `a target given up by a pause and never answered drops the connection, and the ride stays paused`() {
+        val b = Bench()
+        b.trainer.dropNextAnswer()
+        b.startPlan(steady(60, 100))
+        b.time.advance(100)
+        b.engine.pause()
+        b.time.advance(3_000)
+
+        assertEquals(RideState.PAUSED, b.snap.state)
+        assertEquals(listOf(true), b.trainer.invalidations)
+        assertEquals(listOf("watts=100 abandoned=true"), b.log.eventsOf(Events.TARGET_TIMEOUT).map { it.detail })
+        assertFalse(b.engine.resume())
+
+        b.trainer.reconnect()
+        assertTrue(b.engine.resume())
+        b.time.advance(200)
+        assertEquals(RideState.RUNNING, b.snap.state)
+        assertEquals(listOf(100, 100), b.trainer.targetsReceived)
+        assertEquals(100, b.snap.appliedW)
+    }
+
+    @Test
+    fun `after a quick Pause and Resume the next target waits, and a target never answered holds the ride`() {
         val b = Bench()
         b.trainer.dropNextAnswer()
         b.startPlan(steady(60, 100))
@@ -561,10 +616,61 @@ class SessionEngineTest {
 
         b.time.advance(2_800)
         assertEquals(listOf(100), b.trainer.targetsReceived)
+        assertNull(b.snap.appliedW)
         b.time.advance(300)
-        assertEquals(listOf(100, 100), b.trainer.targetsReceived)
-        assertEquals(100, b.snap.appliedW)
-        assertTrue(b.log.eventsOf(Events.TARGET_FAIL).isEmpty())
+        // No retry: the connection is dropped and the running ride goes on hold.
+        assertEquals(listOf(100), b.trainer.targetsReceived)
+        assertEquals(RideState.HOLD, b.snap.state)
+        assertEquals(HoldReason.TRAINER_DISCONNECTED, b.snap.holdReason)
+        assertNull(b.snap.appliedW)
+    }
+
+    @Test
+    fun `a target given up by End and never answered drops the connection for good`() {
+        val b = Bench()
+        b.trainer.dropNextAnswer()
+        b.startPlan(steady(60, 100))
+        b.time.advance(100)
+        b.engine.end()
+        b.time.advance(3_000)
+
+        assertEquals(listOf(false), b.trainer.invalidations)
+        assertEquals(LinkState.IDLE, b.trainer.state)
+        b.time.advance(60_000)
+        assertEquals(LinkState.IDLE, b.trainer.state)
+        assertEquals(StartResult.TRAINER_NOT_READY, b.engine.start(RideSetup(RideMode.PLAN, listOf(steady(60, 150))), MemoryLog()))
+
+        // The rider connects again: a new ride starts as usual.
+        b.trainer.connect()
+        val second = MemoryLog()
+        assertEquals(StartResult.STARTED, b.engine.start(RideSetup(RideMode.PLAN, listOf(steady(60, 150))), second))
+        b.time.advance(200)
+        assertEquals(150, b.snap.appliedW)
+    }
+
+    @Test
+    fun `a new ride is held when the last ride's target was never answered`() {
+        val b = Bench()
+        b.trainer.dropNextAnswer()
+        b.startPlan(steady(60, 100))
+        b.time.advance(100)
+        b.engine.end()
+        val second = MemoryLog()
+        assertEquals(StartResult.STARTED, b.engine.start(RideSetup(RideMode.PLAN, listOf(steady(60, 150))), second))
+        b.time.advance(3_000)
+
+        // The new ride's first target never went out on that connection.
+        assertEquals(listOf(100), b.trainer.targetsReceived)
+        assertEquals(listOf(true), b.trainer.invalidations)
+        assertEquals(RideState.HOLD, b.snap.state)
+        assertEquals(HoldReason.TRAINER_DISCONNECTED, b.snap.holdReason)
+        assertEquals(1, second.eventsOf(Events.TARGET_TIMEOUT).size)
+
+        b.trainer.reconnect()
+        assertTrue(b.engine.resume())
+        b.time.advance(200)
+        assertEquals(listOf(100, 150), b.trainer.targetsReceived)
+        assertEquals(150, b.snap.appliedW)
     }
 
     @Test
@@ -601,32 +707,8 @@ class SessionEngineTest {
         assertEquals(RideState.HOLD, b.snap.state)
         assertEquals(HoldReason.INTERRUPTED, b.snap.holdReason)
         assertEquals(listOf(200), b.trainer.targetsReceived)
-    }
-
-    @Test
-    fun `a target that is no longer due is not sent again`() {
-        val b = Bench()
-        b.trainer.dropNextAnswer()
-        b.startPlan(steady(1, 100), steady(60, 200))
-        b.time.advance(3_500)
-
-        assertEquals(listOf(100, 200), b.trainer.targetsReceived)
-        assertEquals(200, b.snap.appliedW)
-        assertTrue(b.log.eventsOf(Events.TARGET_RETRY).isEmpty())
-    }
-
-    @Test
-    fun `after a trainer asked for control, the target that is due by then is sent`() {
-        val b = Bench()
-        b.trainer.ackDelayMs = 1_500
-        b.trainer.answerNextWith(ControlResult.NOT_PERMITTED)
-        b.startPlan(steady(1, 100), steady(60, 200))
-        b.time.advance(1_600)
-
-        assertEquals(1, b.trainer.controlRequests)
-        assertEquals(listOf(100, 200), b.trainer.targetsReceived)
-        b.time.advance(1_600)
-        assertEquals(200, b.snap.appliedW)
+        // The answer's time ran out as well: its connection is dropped all the same.
+        assertEquals(listOf(true), b.trainer.invalidations)
     }
 
     // ------------------------------------------------ more about the gaps
@@ -860,7 +942,7 @@ class SessionEngineTest {
     // ---------------------------------------------------- review round 2
 
     @Test
-    fun `a target the rider goes back to is sent again when the one between got no answer`() {
+    fun `a target the rider goes back to waits while the one between has no answer`() {
         val b = Bench()
         b.startFree(steady(0, 100))
         b.time.advance(200)
@@ -870,14 +952,22 @@ class SessionEngineTest {
         b.trainer.dropNextAnswer()
         b.engine.changeTarget(steady(0, 200))
         b.time.advance(1_000)
+        // Applied is what the trainer last confirmed, never the target that waits.
+        assertEquals(100, b.snap.appliedW)
         b.engine.changeTarget(steady(0, 100))
-        assertEquals(200, b.trainer.targetW)
+        b.time.advance(2_000)
 
-        b.time.advance(10_000)
+        // 100 W was never sent, and nothing is shown as confirmed.
+        assertEquals(listOf(100, 200), b.trainer.targetsReceived)
+        assertEquals(RideState.HOLD, b.snap.state)
+        assertNull(b.snap.appliedW)
+
+        b.trainer.reconnect()
+        assertTrue(b.engine.resume())
+        b.time.advance(200)
         assertEquals(listOf(100, 200, 100), b.trainer.targetsReceived)
         assertEquals(100, b.trainer.targetW)
         assertEquals(100, b.snap.appliedW)
-        assertEquals(100, b.snap.targetW)
     }
 
     @Test
@@ -891,12 +981,13 @@ class SessionEngineTest {
         b.time.runDue()
 
         assertEquals(RideState.HOLD, b.snap.state)
+        assertEquals(HoldReason.CONTROL_UNAVAILABLE, b.snap.holdReason)
         assertEquals(0, b.trainer.controlRequests)
         assertEquals(listOf(100), b.trainer.targetsReceived)
 
         // Resume asks for control, then sends the target.
         assertTrue(b.engine.resume())
-        b.time.advance(600)
+        b.time.advance(1_100)
         assertEquals(1, b.trainer.controlRequests)
         assertEquals(listOf(100, 100), b.trainer.targetsReceived)
         assertEquals(100, b.snap.appliedW)
@@ -1004,13 +1095,15 @@ class SessionEngineTest {
         engine.start(RideSetup(RideMode.PLAN, listOf(steady(60, 200))), log)
 
         assertEquals(RideState.HOLD, engine.snapshot().state)
-        assertEquals(HoldReason.TRAINER_DISCONNECTED, engine.snapshot().holdReason)
+        assertEquals(HoldReason.CONTROL_UNAVAILABLE, engine.snapshot().holdReason)
         assertEquals(listOf(200), link.targets)
         assertEquals(0, link.controlRequests)
 
-        // The resistance comes back with the rider's Resume, and not before.
+        // The resistance comes back with the rider's Resume, after control is granted.
+        link.duringControl = { answerControl(ControlResult.SUCCESS) }
         link.duringTarget = { answer(ControlResult.SUCCESS) }
         assertTrue(engine.resume())
+        assertEquals(1, link.controlRequests)
         assertEquals(listOf(200, 200), link.targets)
         assertEquals(200, engine.snapshot().appliedW)
     }
@@ -1072,22 +1165,23 @@ class SessionEngineTest {
     }
 
     @Test
-    fun `a link that throws when asked for control still gets the target again`() {
+    fun `a link that throws when asked for control leaves the ride on hold`() {
         val time = VirtualTime()
         val link = ScriptedLink()
         val engine = SessionEngine(time, time, link)
         val log = MemoryLog()
         link.failControl = true
-        link.duringTarget = {
-            answer(if (targets.size == 1) ControlResult.NOT_PERMITTED else ControlResult.SUCCESS)
-        }
+        link.duringTarget = { answer(ControlResult.NOT_PERMITTED) }
         engine.start(RideSetup(RideMode.PLAN, listOf(steady(60, 200))), log)
+        assertEquals(HoldReason.CONTROL_UNAVAILABLE, engine.snapshot().holdReason)
 
-        assertEquals(RideState.RUNNING, engine.snapshot().state)
+        assertTrue(engine.resume())
+        assertEquals(RideState.HOLD, engine.snapshot().state)
+        assertEquals(HoldReason.CONTROL_UNAVAILABLE, engine.snapshot().holdReason)
         assertEquals(1, link.controlRequests)
-        assertEquals(listOf(200, 200), link.targets)
-        assertEquals(200, engine.snapshot().appliedW)
+        assertEquals(listOf(200), link.targets)
         assertEquals(listOf("call=request_control error=IllegalStateException"), log.eventsOf(Events.LINK_ERROR).map { it.detail })
+        assertEquals(listOf("reason=not_sent"), log.eventsOf(Events.CONTROL_FAIL).map { it.detail })
     }
 
     @Test
@@ -1143,5 +1237,324 @@ class SessionEngineTest {
         assertEquals(RideState.HOLD, engine.snapshot().state)
         assertEquals(HoldReason.INTERRUPTED, engine.snapshot().holdReason)
         assertNull(engine.snapshot().powerW)
+    }
+
+    // ------------------------------------------------- control (R0.3 slice 1)
+
+    /** A trainer whose connections start without control: the app has to ask for it. */
+    private fun Bench.withoutControl(): Bench {
+        trainer.controlOnConnect = false
+        trainer.disconnect()
+        trainer.reconnect()
+        return this
+    }
+
+    @Test
+    fun `a trainer that cannot take a target power starts no ride`() {
+        val b = Bench()
+        b.trainer.supportsTargetPower = false
+        assertEquals(StartResult.CONTROL_UNAVAILABLE, b.startPlan(steady(60, 100)))
+        b.time.advance(5_000)
+
+        assertEquals(RideState.NONE, b.snap.state)
+        assertTrue(b.log.events.isEmpty())
+        assertTrue(b.log.rows.isEmpty())
+        assertTrue(b.trainer.targetsReceived.isEmpty())
+        assertEquals(0, b.trainer.controlRequests)
+    }
+
+    @Test
+    fun `a start without control waits for it, and the ride begins when it is granted`() {
+        val b = Bench().withoutControl()
+        b.trainer.ackDelayMs = 300
+        assertEquals(StartResult.STARTING, b.startPlan(steady(60, 100)))
+        assertTrue(b.snap.starting)
+        assertEquals(RideState.NONE, b.snap.state)
+        assertEquals(1, b.trainer.controlRequests)
+        assertTrue(b.trainer.targetsReceived.isEmpty())
+        assertTrue(b.log.events.isEmpty())
+
+        b.time.advance(300)
+        assertEquals(listOf(StartResult.STARTED), b.startsSettled)
+        assertFalse(b.snap.starting)
+        assertEquals(RideState.RUNNING, b.snap.state)
+        // The ride's clocks start when control is granted.
+        assertEquals(0, b.snap.sessionMs)
+        assertEquals(listOf(100), b.trainer.targetsReceived)
+        assertEquals(Events.SESSION_START, b.log.events.first().type)
+
+        b.time.advance(300)
+        assertEquals(100, b.snap.appliedW)
+    }
+
+    @Test
+    fun `a refused start begins no ride, writes nothing and is not asked again`() {
+        val b = Bench().withoutControl()
+        b.trainer.answerNextControlWith(ControlResult.REJECTED)
+        assertEquals(StartResult.STARTING, b.startPlan(steady(60, 100)))
+        b.time.advance(30_000)
+
+        assertEquals(listOf(StartResult.CONTROL_UNAVAILABLE), b.startsSettled)
+        assertEquals(RideState.NONE, b.snap.state)
+        assertFalse(b.snap.starting)
+        assertTrue(b.log.events.isEmpty())
+        assertTrue(b.log.rows.isEmpty())
+        assertEquals(0, b.log.closes)
+        assertTrue(b.trainer.targetsReceived.isEmpty())
+        assertEquals(1, b.trainer.controlRequests)
+        assertTrue(b.ended.isEmpty())
+    }
+
+    @Test
+    fun `a start whose request for control gets no answer drops the connection and begins no ride`() {
+        val b = Bench().withoutControl()
+        b.trainer.dropNextControlAnswer()
+        assertEquals(StartResult.STARTING, b.startPlan(steady(60, 100)))
+        b.time.advance(3_000)
+
+        assertEquals(listOf(StartResult.TRAINER_NOT_READY), b.startsSettled)
+        assertEquals(RideState.NONE, b.snap.state)
+        // No ride, so the link does not reconnect.
+        assertEquals(listOf(false), b.trainer.invalidations)
+        assertEquals(LinkState.IDLE, b.trainer.state)
+        assertTrue(b.log.events.isEmpty())
+    }
+
+    @Test
+    fun `a start that waits ends when the trainer disconnects`() {
+        val b = Bench().withoutControl()
+        b.trainer.ackDelayMs = 500
+        b.startPlan(steady(60, 100))
+        b.time.advance(100)
+        b.trainer.disconnect()
+        b.trainer.reconnect()
+        b.time.advance(5_000)
+
+        assertEquals(listOf(StartResult.TRAINER_NOT_READY), b.startsSettled)
+        assertEquals(RideState.NONE, b.snap.state)
+        assertTrue(b.trainer.targetsReceived.isEmpty())
+    }
+
+    @Test
+    fun `a start that waits can be cancelled, and its answer begins nothing`() {
+        val b = Bench().withoutControl()
+        b.trainer.ackDelayMs = 500
+        b.startPlan(steady(60, 100))
+        assertEquals(StartResult.ALREADY_RIDING, b.engine.start(RideSetup(RideMode.PLAN, listOf(steady(60, 150))), MemoryLog()))
+        assertTrue(b.engine.cancelStart())
+        assertFalse(b.engine.cancelStart())
+        b.time.advance(5_000)
+
+        assertTrue(b.startsSettled.isEmpty())
+        assertEquals(RideState.NONE, b.snap.state)
+        assertTrue(b.trainer.targetsReceived.isEmpty())
+        assertTrue(b.log.events.isEmpty())
+        // The answer came, so the connection stays.
+        assertTrue(b.trainer.invalidations.isEmpty())
+    }
+
+    @Test
+    fun `a new ride's request for control waits for the answer to the last ride's target`() {
+        val b = Bench()
+        b.trainer.ackDelayMs = 500
+        b.startPlan(steady(60, 100))
+        b.time.advance(100)
+        b.trainer.releaseDropsControl = true
+        b.engine.end()
+        b.time.advance(100)
+        // The release cost the app its control; the target is still unanswered.
+        assertEquals(StartResult.STARTING, b.engine.start(RideSetup(RideMode.PLAN, listOf(steady(60, 150))), MemoryLog()))
+        assertEquals(0, b.trainer.controlRequests)
+        b.time.advance(300)
+        assertEquals(1, b.trainer.controlRequests)
+        b.time.advance(500)
+        assertEquals(listOf(StartResult.STARTED), b.startsSettled)
+        assertEquals(listOf(100, 150), b.trainer.targetsReceived)
+    }
+
+    @Test
+    fun `Resume after a release that cost the app its control asks for it first`() {
+        val b = Bench()
+        b.trainer.releaseDropsControl = true
+        b.startPlan(steady(60, 100))
+        b.time.advance(2_000)
+        b.engine.pause()
+        assertFalse(b.trainer.hasControl)
+
+        assertTrue(b.engine.resume())
+        // Until control is granted the ride stays as it was, and nothing more is sent.
+        assertEquals(RideState.PAUSED, b.snap.state)
+        assertFalse(b.engine.resume())
+        assertEquals(1, b.trainer.controlRequests)
+        assertEquals(listOf(100), b.trainer.targetsReceived)
+
+        b.time.advance(100)
+        assertEquals(RideState.RUNNING, b.snap.state)
+        assertEquals(listOf(100, 100), b.trainer.targetsReceived)
+        b.time.advance(100)
+        assertEquals(100, b.snap.appliedW)
+        assertEquals(1, b.log.eventsOf(Events.CONTROL_ACK).size)
+    }
+
+    @Test
+    fun `control refused on Resume holds the ride, and nothing is asked again until the next Resume`() {
+        val b = Bench()
+        b.trainer.releaseDropsControl = true
+        b.startPlan(steady(60, 100))
+        b.time.advance(2_000)
+        b.engine.pause()
+        b.trainer.answerNextControlWith(ControlResult.NOT_PERMITTED)
+        assertTrue(b.engine.resume())
+        b.time.advance(30_000)
+
+        assertEquals(RideState.HOLD, b.snap.state)
+        assertEquals(HoldReason.CONTROL_UNAVAILABLE, b.snap.holdReason)
+        assertEquals(2_000, b.snap.workoutMs)
+        assertEquals(1, b.trainer.controlRequests)
+        assertEquals(listOf(100), b.trainer.targetsReceived)
+        assertEquals(listOf("result=NOT_PERMITTED"), b.log.eventsOf(Events.CONTROL_FAIL).map { it.detail })
+        // The recording goes on.
+        assertEquals(33, b.log.rows.size)
+
+        assertTrue(b.engine.resume())
+        b.time.advance(300)
+        assertEquals(2, b.trainer.controlRequests)
+        assertEquals(RideState.RUNNING, b.snap.state)
+        assertEquals(100, b.snap.appliedW)
+    }
+
+    @Test
+    fun `a request for control on Resume without an answer drops the connection, and the ride stays paused`() {
+        val b = Bench()
+        b.trainer.releaseDropsControl = true
+        b.startPlan(steady(60, 100))
+        b.time.advance(2_000)
+        b.engine.pause()
+        b.trainer.dropNextControlAnswer()
+        assertTrue(b.engine.resume())
+        b.time.advance(3_000)
+
+        assertEquals(RideState.PAUSED, b.snap.state)
+        assertEquals(listOf(true), b.trainer.invalidations)
+        assertEquals(listOf("reason=timeout abandoned=false"), b.log.eventsOf(Events.CONTROL_FAIL).map { it.detail })
+        assertFalse(b.engine.resume())
+
+        b.trainer.reconnect()
+        assertTrue(b.engine.resume())
+        b.time.advance(300)
+        assertEquals(RideState.RUNNING, b.snap.state)
+        assertEquals(100, b.snap.appliedW)
+    }
+
+    @Test
+    fun `Resume puts the ride on hold when the trainer cannot take a target power`() {
+        val b = Bench()
+        b.startPlan(steady(60, 100))
+        b.time.advance(2_000)
+        b.engine.pause()
+        b.trainer.supportsTargetPower = false
+
+        assertFalse(b.engine.resume())
+        assertEquals(RideState.HOLD, b.snap.state)
+        assertEquals(HoldReason.CONTROL_UNAVAILABLE, b.snap.holdReason)
+        assertEquals(1, b.log.eventsOf(Events.RESUME_REFUSED).size)
+        assertEquals(0, b.trainer.controlRequests)
+        assertEquals(listOf(100), b.trainer.targetsReceived)
+    }
+
+    @Test
+    fun `End while a Resume waits for control lets go of it`() {
+        val b = Bench()
+        b.trainer.releaseDropsControl = true
+        b.trainer.ackDelayMs = 500
+        b.startPlan(steady(60, 100))
+        b.time.advance(2_000)
+        b.engine.pause()
+        assertTrue(b.engine.resume())
+        assertTrue(b.engine.end())
+        b.time.advance(5_000)
+
+        assertEquals(EndReason.USER_END, b.ended.single().reason)
+        assertEquals(RideState.NONE, b.snap.state)
+        assertEquals(listOf(100), b.trainer.targetsReceived)
+        assertTrue(b.trainer.invalidations.isEmpty())
+    }
+
+    @Test
+    fun `requested, confirmed and measured watts stay apart`() {
+        val b = Bench()
+        b.trainer.ackDelayMs = 1_500
+        b.startPlan(steady(60, 200))
+        b.time.advance(1_000)
+
+        // Asked for, not confirmed yet; the power is what the trainer measured.
+        assertEquals(200, b.snap.targetW)
+        assertNull(b.snap.appliedW)
+        val measured = assertNotNull(b.snap.powerW)
+        assertTrue(measured < 200)
+        assertEquals(200, b.log.rows.last().targetW)
+        assertNull(b.log.rows.last().appliedW)
+
+        b.time.advance(600)
+        assertEquals(200, b.snap.appliedW)
+        b.time.advance(400)
+        assertEquals(200, b.log.rows.last().appliedW)
+    }
+
+    // ------------------------------------------------- Codex round 1 on PR 46
+
+    @Test
+    fun `a Resume that waits for control is given up when the app leaves the front`() {
+        val b = Bench()
+        b.trainer.releaseDropsControl = true
+        b.trainer.ackDelayMs = 500
+        b.startPlan(steady(60, 100))
+        b.time.advance(2_000)
+        b.engine.pause()
+        assertTrue(b.engine.resume())
+        assertTrue(b.engine.holdForInterruption())
+        b.time.advance(5_000)
+
+        // The grant arrived, but nothing continues the ride out of the rider's sight.
+        assertEquals(RideState.PAUSED, b.snap.state)
+        assertEquals(listOf(100), b.trainer.targetsReceived)
+        assertEquals(1, b.log.eventsOf(Events.RESUME_CANCELLED).size)
+        assertTrue(b.trainer.invalidations.isEmpty())
+
+        assertTrue(b.engine.resume())
+        b.time.advance(1_100)
+        assertEquals(RideState.RUNNING, b.snap.state)
+        assertEquals(100, b.snap.appliedW)
+    }
+
+    @Test
+    fun `a late not permitted for a given-up target holds a ride that a quick Resume ran on`() {
+        val time = VirtualTime()
+        val link = ScriptedLink()
+        val engine = SessionEngine(time, time, link)
+        val log = MemoryLog()
+        engine.start(RideSetup(RideMode.PLAN, listOf(steady(60, 200))), log)
+        time.advance(100)
+        assertTrue(engine.pause())
+        // The link still thinks it has control: Resume runs on, and the target waits.
+        assertTrue(engine.resume())
+        assertEquals(RideState.RUNNING, engine.snapshot().state)
+
+        // Only now the trainer refuses the given-up target, and the link learns it has no control.
+        link.hasControl = false
+        link.answer(ControlResult.NOT_PERMITTED)
+
+        assertEquals(listOf(200), link.targets)
+        assertEquals(0, link.controlRequests)
+        assertEquals(RideState.HOLD, engine.snapshot().state)
+        assertEquals(HoldReason.CONTROL_UNAVAILABLE, engine.snapshot().holdReason)
+
+        link.hasControl = true
+        link.duringControl = { answerControl(ControlResult.SUCCESS) }
+        link.duringTarget = { answer(ControlResult.SUCCESS) }
+        assertTrue(engine.resume())
+        assertEquals(1, link.controlRequests)
+        assertEquals(listOf(200, 200), link.targets)
+        assertEquals(200, engine.snapshot().appliedW)
     }
 }

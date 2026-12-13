@@ -22,10 +22,21 @@ package org.wattframe.engine
  * the workout clock stands still and nothing is sent to the trainer. Only the rider's
  * Resume continues, and it applies again the target that is due at that moment.
  *
- * Targets go to the trainer one at a time: the next one waits until the last one is
- * answered or [TARGET_TIMEOUT_MS] have passed. Every target, a retry included, is sent from
- * one place ([advance]), after the gap rule was checked and only if it is still the target
- * that is due.
+ * Requests go to the trainer one at a time, a target or a request for control: the next one
+ * waits until the last one is answered. A request without an answer after
+ * [ANSWER_TIMEOUT_MS] is not sent again: the engine drops the connection it was sent on
+ * ([TrainerLink.invalidate]), so its answer can never be taken for a later one's. A running
+ * ride goes on hold, a paused one stays paused, and without a ride the link does not
+ * reconnect. Every target is sent from one place ([advance]), after the gap rule was checked
+ * and only if it is still the target that is due. "Applied" is only what the trainer
+ * confirmed, on the connection the target was sent on.
+ *
+ * Control: before the first target of a ride and on the rider's Resume, the trainer must be
+ * able to take a target power and the app must hold control. If it does not, the engine
+ * asks for it once: a Start waits for the answer ([StartResult.STARTING]) and a refused one
+ * begins no ride; a Resume continues only when control is granted, and a refusal puts the
+ * ride on hold ([HoldReason.CONTROL_UNAVAILABLE]). Nothing is asked again until the rider's
+ * next Resume.
  *
  * The engine finishes one thing before it starts the next. A callback of a link that
  * arrives while the engine is busy (a link may call back from inside a call to it) waits
@@ -57,6 +68,15 @@ class SessionEngine(
 
         fun onRideEnded(result: RideResult)
 
+        /**
+         * A start that answered [StartResult.STARTING] is settled: [StartResult.STARTED] (the
+         * ride began), [StartResult.TRAINER_NOT_READY] or [StartResult.CONTROL_UNAVAILABLE].
+         * Called once per such start, unless it was cancelled with [cancelStart], always on a
+         * later turn of the engine than the one that settled it, so never inside a call that
+         * is still running, such as the start itself. [log] is the one the start was given.
+         */
+        fun onStartSettled(result: StartResult, log: RideLog) {}
+
         /** A block change is coming: told once per change, on time only. */
         fun onBlockAlert(alert: BlockAlert) {}
     }
@@ -66,14 +86,35 @@ class SessionEngine(
     /** Told when the listener threw. The ride goes on whatever the listener does. */
     var onListenerFailure: ((Exception) -> Unit)? = null
 
-    /** A target the trainer was asked for and has not answered yet. */
-    private class Command(val watts: Int) {
+    /**
+     * A request the trainer has not answered yet: a target of [watts], or a request for
+     * control when [watts] is null, made for a start ([forStart]) or for a Resume.
+     */
+    private class Request(val watts: Int?, val forStart: Boolean = false) {
         /**
-         * Given up by a pause, a hold or the end of the ride. Its answer changes nothing, but
-         * no other target is sent until it arrived or timed out: a trainer's answer does not
-         * say which command it answers, so two unanswered ones could be mixed up.
+         * Given up by a pause, a hold, the end of the ride or a cancelled start. Its answer
+         * changes nothing, but no other request is sent until it arrived or timed out: a
+         * trainer's answer does not say which target it answers.
          */
         var abandoned = false
+    }
+
+    /** A start that waits for the trainer to grant control. */
+    private class PendingStart(val setup: RideSetup, val log: RideLog)
+
+    /** How a start that waited ended, for [Listener.onStartSettled]. */
+    private class Settled(val result: StartResult, val log: RideLog)
+
+    /** How far the engine trusts the trainer's connection after it dropped one. */
+    private enum class LinkTrust {
+        /** The connection is one the engine can write to. */
+        TRUSTED,
+
+        /** The engine dropped the connection and waits to hear that it is gone. */
+        AWAIT_DROP,
+
+        /** It is gone; the next READY is a fresh connection. */
+        AWAIT_READY,
     }
 
     private class Ride(val mode: RideMode, val log: RideLog, var t0Mono: Long) {
@@ -101,18 +142,19 @@ class SessionEngine(
         var logErrors = 0
 
         /**
-         * The last target sent whose outcome is known: confirmed, refused or given up. Null
-         * while a target is being tried, because the trainer may hold either by then.
+         * The last target sent whose outcome is known: confirmed, or refused, or not sent.
+         * Null while a target waits for its answer, because the trainer may hold either by then.
          */
         var settledW: Int? = null
 
-        /** The target being tried, how often it was sent, and why it is sent again. */
-        var tryingW: Int? = null
-        var attempts = 0
-        var retryReason: String? = null
+        /** The rider's Resume waits for the trainer to grant control. */
+        var resuming = false
 
-        /** The trainer wants to be asked for control before the next target. */
-        var askControl = false
+        /**
+         * The trainer said the app does not have control, or refused it. The next Resume asks
+         * for control, whatever the link says it holds.
+         */
+        var controlLost = false
 
         /** What the trainer last confirmed. */
         var appliedW: Int? = null
@@ -125,9 +167,11 @@ class SessionEngine(
     }
 
     private var ride: Ride? = null
-    private var inFlight: Command? = null
+    private var pendingStart: PendingStart? = null
+    private var inFlight: Request? = null
     private var pumpTimer: Cancellable? = null
-    private var targetTimer: Cancellable? = null
+    private var answerTimer: Cancellable? = null
+    private var linkTrust = LinkTrust.TRUSTED
 
     /**
      * Whether block change alerts go out. The rider's choice ("Block change alerts" on
@@ -156,6 +200,8 @@ class SessionEngine(
     private var delivering = false
     private var updateDue = false
     private val ended = ArrayDeque<RideResult>()
+    private val settled = ArrayDeque<Settled>()
+
     private val alerts = ArrayDeque<PendingAlert>()
 
     /**
@@ -185,6 +231,8 @@ class SessionEngine(
             }
 
             override fun onTargetResponse(result: ControlResult) = fromLink { onTargetAnswer(result) }
+
+            override fun onControlResponse(result: ControlResult) = fromLink { onControlAnswer(result) }
         }
         heartRate?.listener = object : HeartRateListener {
             override fun onLinkState(state: LinkState) = fromLink { onHeartRateState(state) }
@@ -202,11 +250,42 @@ class SessionEngine(
 
     // ------------------------------------------------------------ commands
 
+    /**
+     * Starts a ride, or asks the trainer for control first ([StartResult.STARTING]): then the
+     * ride begins when control is granted, and a start that is refused begins no ride and
+     * writes nothing to [log]. The listener hears how it ended ([Listener.onStartSettled]),
+     * on a later turn, so always after this call returned.
+     */
     fun start(setup: RideSetup, log: RideLog): StartResult = act {
-        if (ride != null) return@act StartResult.ALREADY_RIDING
+        if (ride != null || pendingStart != null) return@act StartResult.ALREADY_RIDING
         if (setup.problem() != null) return@act StartResult.INVALID_SETUP
-        if (trainer.state != LinkState.READY) return@act StartResult.TRAINER_NOT_READY
+        if (!trainerUsable()) return@act StartResult.TRAINER_NOT_READY
+        if (!trainer.supportsTargetPower) return@act StartResult.CONTROL_UNAVAILABLE
+        if (!trainer.hasControl) {
+            pendingStart = PendingStart(setup, log)
+            updateDue = true
+            sendControlIfDue()
+            return@act StartResult.STARTING
+        }
+        begin(setup, log)
+        StartResult.STARTED
+    }
 
+    /**
+     * Gives up a start that waits for control. Its request is not answered by a ride: if the
+     * answer never comes, the connection is still dropped after 3 seconds. The listener is
+     * not told. Returns false if no start waits.
+     */
+    fun cancelStart(): Boolean = act {
+        if (pendingStart == null) return@act false
+        pendingStart = null
+        inFlight?.takeIf { it.forStart }?.abandoned = true
+        updateDue = true
+        true
+    }
+
+    /** The ride begins: its records, its clocks, its first target. */
+    private fun begin(setup: RideSetup, log: RideLog) {
         val r = Ride(setup.mode, log, clock.monoMs())
         var at = 0L
         for (step in setup.steps) {
@@ -230,7 +309,6 @@ class SessionEngine(
         r.dataGraceFromMono = now
         r.clockStarted = true
         pump()
-        StartResult.STARTED
     }
 
     /** The rider's Pause: the resistance is released and the workout clock stops. */
@@ -238,8 +316,8 @@ class SessionEngine(
         val r = runningRide() ?: return@act false
         r.state = RideState.PAUSED
         dropAlerts(r)
-        abandonCommand()
-        forgetTarget(r)
+        abandonRequest()
+        r.settledW = null
         r.appliedW = null
         event(r, Events.PAUSE, "")
         release(r)
@@ -249,30 +327,64 @@ class SessionEngine(
 
     /**
      * The rider's Resume, after a pause or a hold. It does nothing, and returns false, until
-     * the trainer is connected: the resistance never comes back by itself.
+     * the trainer is connected on a connection the engine can trust: the resistance never
+     * comes back by itself. A trainer that cannot be given a target power puts the ride on
+     * hold instead. If the app does not hold control, it is asked for, and the ride continues
+     * when it is granted: until then it stays as it was.
      */
     fun resume(): Boolean = act {
         val r = ride ?: return@act false
         if (r.state != RideState.PAUSED && r.state != RideState.HOLD) return@act false
-        if (trainer.state != LinkState.READY) {
-            event(r, Events.RESUME_IGNORED, "trainer=${trainer.state}")
+        if (r.resuming) return@act false
+        if (!trainerUsable()) {
+            val trust = if (linkTrust == LinkTrust.TRUSTED) "" else " link=dropped"
+            event(r, Events.RESUME_IGNORED, "trainer=${trainer.state}$trust")
             return@act false
         }
-        val now = clock.monoMs()
+        if (!trainer.supportsTargetPower) {
+            event(r, Events.RESUME_REFUSED, "reason=no_target_power")
+            holdForControl(r)
+            pump()
+            return@act false
+        }
         event(r, Events.RESUME, "from=${r.state} reason=${r.holdReason ?: ""}")
+        if (!trainer.hasControl || r.controlLost) {
+            r.resuming = true
+            pump()
+            return@act true
+        }
+        proceed(r)
+        true
+    }
+
+    /** The ride runs again. Whatever the trainer held before no longer counts. */
+    private fun proceed(r: Ride) {
+        val now = clock.monoMs()
         r.state = RideState.RUNNING
         r.holdReason = null
         // The time spent waiting is not ridden, and the trainer gets a fresh 5 s to send data.
         r.lastPumpMono = now
         r.dataGraceFromMono = now
         // Whatever the trainer held before no longer counts: the target is applied again.
-        forgetTarget(r)
+        r.settledW = null
         pump()
-        true
     }
 
-    /** Puts a running ride on hold because the app can no longer be trusted to run. */
+    /**
+     * Puts a running ride on hold because the app can no longer be trusted to run. A Resume
+     * that waits for control is given up too: a grant that arrives later must not start the
+     * ride out of the rider's sight. Its request keeps its 3 seconds; only a new Resume
+     * continues the ride.
+     */
     fun holdForInterruption(): Boolean = act {
+        val waiting = ride
+        if (waiting != null && waiting.resuming) {
+            waiting.resuming = false
+            abandonRequest()
+            event(waiting, Events.RESUME_CANCELLED, "")
+            pump()
+            return@act true
+        }
         val r = runningRide() ?: return@act false
         hold(r, HoldReason.INTERRUPTED)
         pump()
@@ -326,6 +438,7 @@ class SessionEngine(
                 powerW = data?.powerW, cadenceRpm = data?.cadenceRpm, heartRateBpm = freshHeartRate(now),
                 trainer = trainer.state, heartRate = heartRate?.state,
                 rows = 0, missedSeconds = 0, logErrors = 0,
+                starting = pendingStart != null,
             )
         }
         val step = r.steps[r.stepIndex]
@@ -402,11 +515,14 @@ class SessionEngine(
         delivering = true
         try {
             while (true) {
-                val result = ended.removeFirstOrNull()
-                val pending = if (result == null) alerts.removeFirstOrNull() else null
+                val start = settled.removeFirstOrNull()
+                val result = if (start == null) ended.removeFirstOrNull() else null
+                val pending = if (start == null && result == null) alerts.removeFirstOrNull() else null
                 val alert = pending?.let(::dispatch)
                 try {
-                    if (result != null) {
+                    if (start != null) {
+                        listener?.onStartSettled(start.result, start.log)
+                    } else if (result != null) {
                         listener?.onRideEnded(result)
                     } else if (pending != null) {
                         if (alert != null) listener?.onBlockAlert(alert)
@@ -444,6 +560,7 @@ class SessionEngine(
      */
     private fun pump(silenceSince: Long = lastDataMono) {
         updateDue = true
+        sendControlIfDue()
         val r = ride ?: return
         val now = clock.monoMs()
         val delta = (now - r.lastPumpMono).coerceAtLeast(0L)
@@ -494,10 +611,10 @@ class SessionEngine(
             }
         }
         val target = targetNow(r)
-        // One command at a time: the next one goes out when the last one is answered. And
+        // One request at a time: the next one goes out when the last one is answered. And
         // none goes out while a change of the connection waits to be handled: it would go
         // to a connection the engine has not heard about yet.
-        if (inFlight == null && linkChangesWaiting == 0 && target != r.settledW) sendTarget(r, target)
+        if (canWrite() && target != r.settledW) sendTarget(r, target)
     }
 
     /**
@@ -620,110 +737,188 @@ class SessionEngine(
 
     // ------------------------------------------------------------- targets
 
+    /** Whether a request may go out now: none waits for an answer, and the connection is known. */
+    private fun canWrite(): Boolean = inFlight == null && linkChangesWaiting == 0 && trainerUsable()
+
+    /** The trainer is connected, and on a connection the engine did not drop. */
+    private fun trainerUsable(): Boolean = trainer.state == LinkState.READY && linkTrust == LinkTrust.TRUSTED
+
     /** The only place a target is sent from. [advance] calls it, and only while RUNNING. */
     private fun sendTarget(r: Ride, watts: Int) {
-        if (r.tryingW != watts) {
-            r.tryingW = watts
-            r.attempts = 0
-            r.retryReason = null
-        }
-        r.attempts++
         // From here on the trainer may hold this target or the one before: neither is known.
         r.settledW = null
-        if (r.attempts == 1) {
-            event(r, Events.TARGET_WRITE, "watts=$watts")
-        } else {
-            event(r, Events.TARGET_RETRY, "watts=$watts reason=${r.retryReason ?: ""}")
-        }
-        if (r.askControl) {
-            r.askControl = false
-            linkCall(r, "request_control") { trainer.requestControl() }
-        }
+        event(r, Events.TARGET_WRITE, "watts=$watts")
         var sent = false
         linkCall(r, "set_target") { sent = trainer.setTargetPower(watts) }
         if (!sent) {
             // Not sent, or the link failed while sending it: it is not tried again.
             event(r, Events.TARGET_FAIL, "watts=$watts reason=not_sent")
-            settle(r, watts)
+            r.settledW = watts
             return
         }
-        inFlight = Command(watts)
-        targetTimer?.cancel()
-        targetTimer = scheduler.schedule(TARGET_TIMEOUT_MS) {
-            targetTimer = null
-            act { onTargetTimeout() }
+        awaitAnswer(Request(watts))
+    }
+
+    /**
+     * Asks the trainer for control, for a start that waits or a Resume that waits, once the
+     * last request is answered. The only place control is asked for.
+     */
+    private fun sendControlIfDue() {
+        val r = ride
+        val forStart = when {
+            pendingStart != null -> true
+            r != null && r.resuming -> false
+            else -> return
+        }
+        if (!canWrite()) return
+        if (r != null) event(r, Events.CONTROL_REQUEST, "")
+        var sent = false
+        linkCall(r, "request_control") { sent = trainer.requestControl() }
+        if (!sent) {
+            controlRefused(forStart, "reason=not_sent")
+            return
+        }
+        awaitAnswer(Request(null, forStart))
+    }
+
+    private fun awaitAnswer(request: Request) {
+        inFlight = request
+        answerTimer?.cancel()
+        answerTimer = scheduler.schedule(ANSWER_TIMEOUT_MS) {
+            answerTimer = null
+            act { onAnswerTimeout() }
         }
     }
 
-    /** The outcome of [watts] is known. It is not sent again until the target changes. */
-    private fun settle(r: Ride, watts: Int) {
-        r.settledW = watts
-        r.tryingW = null
-        r.attempts = 0
-        r.retryReason = null
-    }
-
-    /** Nothing is known about what the trainer holds: the target that is due is sent again. */
-    private fun forgetTarget(r: Ride) {
-        r.settledW = null
-        r.tryingW = null
-        r.attempts = 0
-        r.retryReason = null
-    }
-
-    private fun abandonCommand() {
+    private fun abandonRequest() {
         inFlight?.abandoned = true
     }
 
-    private fun dropCommand() {
+    private fun dropRequest() {
         inFlight = null
-        targetTimer?.cancel()
-        targetTimer = null
+        answerTimer?.cancel()
+        answerTimer = null
     }
 
-    private fun onTargetTimeout() {
-        val command = inFlight ?: return
+    /**
+     * No answer in time. It is not asked again: the connection it was sent on is dropped,
+     * so its answer cannot arrive later and be taken for the answer to another request.
+     */
+    private fun onAnswerTimeout() {
+        val request = inFlight ?: return
+        // The gap rule first: a timer that fires late because the engine did not run is a
+        // gap, and the ride is held for that. Nothing is sent meanwhile: the request waits.
+        pump()
         inFlight = null
         val r = ride
-        if (r != null && !command.abandoned) {
-            if (r.attempts < MAX_ATTEMPTS) {
-                r.retryReason = "timeout"
+        if (r != null) {
+            val watts = request.watts
+            if (watts != null) {
+                event(r, Events.TARGET_TIMEOUT, "watts=$watts abandoned=${request.abandoned}")
             } else {
-                event(r, Events.TARGET_FAIL, "watts=${command.watts} reason=timeout")
-                settle(r, command.watts)
+                event(r, Events.CONTROL_FAIL, "reason=timeout abandoned=${request.abandoned}")
             }
         }
-        // Whether it is sent again is decided where every target is: after the gap rule,
-        // and only if it is still the target that is due.
+        dropConnection(r)
         pump()
     }
 
     private fun onTargetAnswer(result: ControlResult) {
-        val command = inFlight
+        val request = inFlight
         val r = ride
-        if (command == null) {
-            // An answer to a command that timed out. It changes nothing.
+        val watts = request?.watts
+        if (watts == null) {
+            // No target waits: one that timed out (its connection is gone), or the link
+            // answered the wrong request. It changes nothing.
             if (r != null) event(r, Events.TARGET_RESPONSE_UNEXPECTED, "result=$result")
             return
         }
-        dropCommand()
-        if (r == null || command.abandoned) {
-            // An answer to a command given up by a pause, a hold or the end of a ride.
-            if (r != null) event(r, Events.TARGET_RESPONSE_UNEXPECTED, "result=$result watts=${command.watts}")
+        dropRequest()
+        if (r == null || request.abandoned) {
+            // An answer to a target given up by a pause, a hold or the end of a ride.
+            if (r != null) {
+                event(r, Events.TARGET_RESPONSE_UNEXPECTED, "result=$result watts=$watts")
+                if (result == ControlResult.NOT_PERMITTED) {
+                    r.controlLost = true
+                    // A quick Resume may have run on before the trainer said so: no target goes
+                    // out to a trainer that just refused one, until the rider's next Resume.
+                    if (r.state == RideState.RUNNING) holdForControl(r)
+                }
+            }
         } else if (result == ControlResult.SUCCESS) {
-            r.appliedW = command.watts
-            event(r, Events.TARGET_ACK, "watts=${command.watts} attempts=${r.attempts}")
-            settle(r, command.watts)
-        } else if (result == ControlResult.NOT_PERMITTED && r.attempts < MAX_ATTEMPTS) {
-            // Control is asked for where the target is sent again: after the gap rule.
-            r.retryReason = "not_permitted"
-            r.askControl = true
+            r.appliedW = watts
+            event(r, Events.TARGET_ACK, "watts=$watts")
+            r.settledW = watts
+        } else if (result == ControlResult.NOT_PERMITTED) {
+            // The app lost control. It is not asked for again by itself: only the rider's
+            // Resume does, after a fresh check.
+            event(r, Events.TARGET_FAIL, "watts=$watts result=$result")
+            r.controlLost = true
+            holdForControl(r)
         } else {
             // Refused. The same target is not sent again; the next different one is.
-            event(r, Events.TARGET_FAIL, "watts=${command.watts} result=$result")
-            settle(r, command.watts)
+            event(r, Events.TARGET_FAIL, "watts=$watts result=$result")
+            r.settledW = watts
         }
         pump()
+    }
+
+    private fun onControlAnswer(result: ControlResult) {
+        val request = inFlight
+        val r = ride
+        if (request == null || request.watts != null) {
+            if (r != null) event(r, Events.CONTROL_RESPONSE_UNEXPECTED, "result=$result")
+            return
+        }
+        dropRequest()
+        if (request.abandoned) {
+            if (r != null) event(r, Events.CONTROL_RESPONSE_UNEXPECTED, "result=$result")
+        } else if (result != ControlResult.SUCCESS) {
+            controlRefused(request.forStart, "result=$result")
+        } else if (request.forStart) {
+            val start = pendingStart
+            if (start != null) {
+                pendingStart = null
+                begin(start.setup, start.log)
+                reportSettled(StartResult.STARTED, start.log)
+            }
+        } else if (r != null && r.resuming) {
+            r.resuming = false
+            r.controlLost = false
+            event(r, Events.CONTROL_ACK, "")
+            proceed(r)
+        }
+        pump()
+    }
+
+    /** Control was refused, or could not be asked for. Nothing is asked again by itself. */
+    private fun controlRefused(forStart: Boolean, detail: String) {
+        if (forStart) {
+            settleStart(StartResult.CONTROL_UNAVAILABLE)
+            return
+        }
+        val r = ride ?: return
+        r.resuming = false
+        r.controlLost = true
+        event(r, Events.CONTROL_FAIL, detail)
+        holdForControl(r)
+    }
+
+    /** A start that waits for control ends without a ride. */
+    private fun settleStart(result: StartResult) {
+        val start = pendingStart ?: return
+        pendingStart = null
+        reportSettled(result, start.log)
+        updateDue = true
+    }
+
+    /**
+     * Tells the listener how a start ended, on the engine's next turn: however the link
+     * answered (from inside a request, from a packet an update delivered, by dropping), the
+     * caller of [start] has its STARTING first, and each report names its own start's log.
+     */
+    private fun reportSettled(result: StartResult, log: RideLog) {
+        scheduler.schedule(0) { act { settled.addLast(Settled(result, log)) } }
     }
 
     // ---------------------------------------------------------------- links
@@ -732,9 +927,14 @@ class SessionEngine(
         val r = ride
         if (state != LinkState.READY) {
             lastData = null
-            // An answer on its way is lost with the connection, and so is what was agreed.
-            dropCommand()
-            r?.askControl = false
+            // An answer on its way is lost with the connection, and so is a start or a Resume
+            // that waited for control on it.
+            dropRequest()
+            if (linkTrust == LinkTrust.AWAIT_DROP) linkTrust = LinkTrust.AWAIT_READY
+            settleStart(StartResult.TRAINER_NOT_READY)
+            r?.resuming = false
+        } else if (linkTrust == LinkTrust.AWAIT_READY) {
+            linkTrust = LinkTrust.TRUSTED
         }
         if (r != null) {
             event(r, Events.LINK, "state=$state")
@@ -786,8 +986,45 @@ class SessionEngine(
         r.state = RideState.HOLD
         r.holdReason = reason
         dropAlerts(r)
-        abandonCommand()
+        abandonRequest()
         event(r, Events.HOLD, "reason=$reason step=${r.stepIndex} target_w=${targetNow(r)} trainer=${trainer.state}")
+    }
+
+    /**
+     * The app may not set the trainer's resistance. A running ride, a paused one whose Resume
+     * was refused, or one on hold for another reason: all go on hold until the rider's Resume.
+     */
+    private fun holdForControl(r: Ride) {
+        if (r.state == RideState.RUNNING) {
+            dropAlerts(r)
+            abandonRequest()
+        }
+        r.state = RideState.HOLD
+        r.holdReason = HoldReason.CONTROL_UNAVAILABLE
+        r.appliedW = null
+        event(
+            r, Events.HOLD,
+            "reason=${HoldReason.CONTROL_UNAVAILABLE} step=${r.stepIndex} target_w=${targetNow(r)} trainer=${trainer.state}",
+        )
+    }
+
+    /**
+     * Drops the trainer's connection after a request got no answer in time. A ride keeps its
+     * link reconnecting; without one the link stays down until the rider connects it. Until a
+     * fresh connection is READY, nothing is written and Resume does nothing.
+     */
+    private fun dropConnection(r: Ride?) {
+        val reconnect = r != null
+        linkTrust = LinkTrust.AWAIT_DROP
+        lastData = null
+        settleStart(StartResult.TRAINER_NOT_READY)
+        if (r != null) {
+            event(r, Events.LINK_INVALIDATE, "reconnect=$reconnect")
+            r.resuming = false
+            r.appliedW = null
+            hold(r, HoldReason.TRAINER_DISCONNECTED)
+        }
+        linkCall(r, "invalidate") { trainer.invalidate(reconnect) }
     }
 
     private fun release(r: Ride) {
@@ -800,11 +1037,11 @@ class SessionEngine(
      * A call into the trainer link. A link that throws is written to the recording and
      * changes nothing else: the ride goes on, or ends, as it would have.
      */
-    private inline fun linkCall(r: Ride, what: String, call: () -> Unit) {
+    private inline fun linkCall(r: Ride?, what: String, call: () -> Unit) {
         try {
             call()
         } catch (e: Exception) {
-            event(r, Events.LINK_ERROR, "call=$what error=${e.javaClass.simpleName}")
+            if (r != null) event(r, Events.LINK_ERROR, "call=$what error=${e.javaClass.simpleName}")
         }
     }
 
@@ -822,7 +1059,7 @@ class SessionEngine(
         ride = null
         pumpTimer?.cancel()
         pumpTimer = null
-        abandonCommand()
+        abandonRequest()
         release(r)
         // Written while the recording is still open.
         dropAlerts(r)
@@ -873,11 +1110,11 @@ class SessionEngine(
         /** Trainer and heart rate values older than this are recorded as missing. */
         const val DATA_FRESH_MS = 3_000L
 
-        /** How long the trainer has to answer a target. */
-        const val TARGET_TIMEOUT_MS = 3_000L
-
-        /** A target is sent at most this many times. */
-        const val MAX_ATTEMPTS = 2
+        /**
+         * How long the trainer has to answer a target or a request for control. After that the
+         * connection is dropped. The slowest answer in the feasibility ride took 148 ms.
+         */
+        const val ANSWER_TIMEOUT_MS = 3_000L
 
         /** How long before a block change its alert goes out. */
         const val ALERT_LEAD_MS = 5_000L

@@ -3,10 +3,12 @@ package org.wattframe.engine.bridge
 import org.wattframe.engine.BlockAlert
 import org.wattframe.engine.Clock
 import org.wattframe.engine.EndReason
+import org.wattframe.engine.RideLog
 import org.wattframe.engine.RideResult
 import org.wattframe.engine.RideState
 import org.wattframe.engine.SessionEngine
 import org.wattframe.engine.StartResult
+import org.wattframe.engine.recording.FileRideLog
 import org.wattframe.engine.recording.SessionStore
 
 /** The ride could not be recorded, so it was not started. [cause] says why. */
@@ -46,6 +48,14 @@ class Controller(
         fun rideEnded(result: Map<String, Any?>)
 
         /**
+         * A start that answered `starting` is settled: `{ result, state }`, where result is
+         * `started`, `trainer_not_ready` or `control_unavailable`. Only a real trainer makes a
+         * start wait (the simulated one grants control when it connects); the plugin hands it
+         * on from R0.3 slice 7.
+         */
+        fun startSettled(result: Map<String, Any?>) {}
+
+        /**
          * A block change is coming ([Results.blockAlert]): once per change, on time only. Not
          * kept for a later output: an alert that comes late is no alert.
          */
@@ -62,8 +72,11 @@ class Controller(
             reportEnds()
         }
 
-    /** The ride being recorded, or null. */
+    /** The ride being recorded, or null. Also set while a start waits for control. */
     private var rideId: String? = null
+
+    /** The folder of a start that waits for control: removed if the start is refused. */
+    private var pendingLog: FileRideLog? = null
 
     /** Ends of rides that no output has taken yet, oldest first. */
     private val unreported = ArrayDeque<Map<String, Any?>>()
@@ -95,9 +108,33 @@ class Controller(
                 reportEnds()
             }
 
+            override fun onStartSettled(result: StartResult, log: RideLog) {
+                // Only that start's folder: another start may wait by now.
+                if (result == StartResult.STARTED) {
+                    if (pendingLog === log) pendingLog = null
+                } else if (log is FileRideLog) {
+                    forget(log)
+                    discardQuietly(log)
+                }
+                output?.startSettled(started(result))
+            }
+
             override fun onBlockAlert(alert: BlockAlert) {
                 output?.blockAlert(Results.blockAlert(alert, rideId))
             }
+        }
+    }
+
+    /**
+     * Removes the folder of a ride that never began. If that fails, the folder stays and is
+     * offered as an interrupted ride at the next launch, which the rider can discard: the
+     * refusal is still reported.
+     */
+    private fun discardQuietly(log: FileRideLog) {
+        try {
+            log.discard()
+        } catch (e: Exception) {
+            // See above.
         }
     }
 
@@ -269,17 +306,20 @@ class Controller(
     fun state(): Map<String, Any?> = Results.snapshot(engine.snapshot(), rideId) + ("lastEnded" to lastEnded)
 
     /**
-     * Starts a ride: `{ result, state }`, where result is `started`, `already_riding`,
-     * `invalid_setup`, `trainer_not_ready` or `not_in_front`. A ride that does not start
-     * leaves no folder. The request's `blockAlerts` becomes the engine's choice as the ride
-     * starts (see [setBlockAlerts]).
+     * Starts a ride: `{ result, state }`, where result is `started`, `starting`,
+     * `already_riding`, `invalid_setup`, `trainer_not_ready`, `control_unavailable` or
+     * `not_in_front`. A ride that does not start leaves no folder. `starting`: the trainer is
+     * asked for control first, and the output hears how it ended ([Output.startSettled]);
+     * the ride's folder exists meanwhile and goes if the start is refused. The request's
+     * `blockAlerts` becomes the engine's choice as the ride starts (see [setBlockAlerts]).
      *
      * @throws BadRequest if the request cannot be used. Nothing was done.
      * @throws RecordingFailed if the ride's folder could not be written. Nothing was started.
      */
     fun start(request: Map<String, Any?>): Map<String, Any?> {
         val req = Requests.start(request)
-        if (engine.snapshot().state != RideState.NONE) return started(StartResult.ALREADY_RIDING)
+        val now = engine.snapshot()
+        if (now.state != RideState.NONE || now.starting) return started(StartResult.ALREADY_RIDING)
         if (!inFront) return started(NOT_IN_FRONT)
         val log = try {
             store.create(req.setup.mode, clock.wallMs(), source, req.ftpW, req.info)
@@ -288,21 +328,28 @@ class Controller(
         }
         // Known before the engine starts, so the first update already names the ride.
         rideId = log.id
+        // Before the engine is asked: a start that waits for control may be refused before
+        // the engine even answers.
+        pendingLog = log
         try {
             beforeStart(req.ftpW)
             engine.setBlockAlerts(req.blockAlerts)
             val result = engine.start(req.setup, log)
-            if (result != StartResult.STARTED) {
-                rideId = null
-                log.discard()
+            // A listener may have started another ride meanwhile: only this call's folder and
+            // ride are touched below. A start that waits is settled later, never inside the call.
+            if (result == StartResult.STARTED) {
+                if (pendingLog === log) pendingLog = null
+            } else if (result != StartResult.STARTING) {
+                forget(log)
+                discardQuietly(log)
             }
             return started(result)
         } catch (e: Exception) {
             // Not a ride the interface knows of: its end is not reported.
-            rideId = null
+            forget(log)
             // An engine that took the ride before it failed lets go of it, then its folder goes.
             try {
-                if (engine.snapshot().state != RideState.NONE) engine.discard()
+                if (!engine.cancelStart() && engine.snapshot().state != RideState.NONE) engine.discard()
             } catch (cleanup: Exception) {
                 e.addSuppressed(cleanup)
             }
@@ -315,6 +362,12 @@ class Controller(
         }
     }
 
+    /** Lets go of [log] as the ride being started, if it still is that. */
+    private fun forget(log: FileRideLog) {
+        if (pendingLog === log) pendingLog = null
+        if (rideId == log.id) rideId = null
+    }
+
     fun pause(): Map<String, Any?> = done(engine.pause())
 
     /** Refused out of the front: the rider cannot be riding an app they cannot see. */
@@ -323,8 +376,21 @@ class Controller(
     /** "End and save". */
     fun end(): Map<String, Any?> = done(engine.end())
 
-    /** "Discard ride": the ride ends and its folder is removed. */
-    fun discard(): Map<String, Any?> = done(engine.discard())
+    /** "Discard ride": the ride ends and its folder is removed. Also a start that waits for control. */
+    fun discard(): Map<String, Any?> = done(cancelStart() || engine.discard())
+
+    /** Gives up a start that waits for control, and its folder. */
+    private fun cancelStart(): Boolean {
+        if (!engine.snapshot().starting) return false
+        // Let go of it before the engine tells anyone: an output that starts the next ride
+        // from that update gets a folder of its own, which nothing here touches.
+        val log = pendingLog
+        pendingLog = null
+        rideId = null
+        engine.cancelStart()
+        if (log != null) discardQuietly(log)
+        return true
+    }
 
     /**
      * `{ on }`: the rider turned block change alerts on or off. Ride or no ride, it holds
@@ -344,7 +410,8 @@ class Controller(
      */
     fun appLeftFront(): Map<String, Any?> {
         inFront = false
-        return done(engine.holdForInterruption())
+        // A start that waits for control is given up: the ride would begin out of the front.
+        return done(cancelStart() || engine.holdForInterruption())
     }
 
     /** The app is in front again. A ride on hold stays on hold until the rider's Resume. */

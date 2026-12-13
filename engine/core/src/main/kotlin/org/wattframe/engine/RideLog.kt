@@ -21,6 +21,12 @@ enum class HoldReason {
 
     /** The engine itself did not run for a while, or the app asked for a hold. */
     INTERRUPTED,
+
+    /**
+     * The trainer is connected but the app may not set its resistance: it cannot be given a
+     * target power, or it refused the app control. Nothing is asked again until Resume.
+     */
+    CONTROL_UNAVAILABLE,
 }
 
 enum class EndReason {
@@ -96,12 +102,19 @@ object Events {
     const val RAMP_END = "ramp_end"
     const val TARGET_WRITE = "target_write"
     const val TARGET_ACK = "target_ack"
-    const val TARGET_RETRY = "target_retry"
     const val TARGET_FAIL = "target_fail"
+    const val TARGET_TIMEOUT = "target_timeout"
     const val TARGET_RESPONSE_UNEXPECTED = "target_response_unexpected"
+    const val CONTROL_REQUEST = "control_request"
+    const val CONTROL_ACK = "control_ack"
+    const val CONTROL_FAIL = "control_fail"
+    const val CONTROL_RESPONSE_UNEXPECTED = "control_response_unexpected"
+    const val LINK_INVALIDATE = "link_invalidate"
     const val PAUSE = "pause"
     const val RESUME = "resume"
     const val RESUME_IGNORED = "resume_ignored"
+    const val RESUME_REFUSED = "resume_refused"
+    const val RESUME_CANCELLED = "resume_cancelled"
     const val HOLD = "hold"
     const val STALL = "stall"
     const val NO_DATA = "no_data"

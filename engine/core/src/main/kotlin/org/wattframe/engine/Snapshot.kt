@@ -22,7 +22,10 @@ data class Snapshot(
     val stepRemainingMs: Long?,
     /** What the workout asks for now. */
     val targetW: Int?,
-    /** What the trainer last confirmed. Null until it confirms, and after a lost connection. */
+    /**
+     * What the trainer last confirmed, on the connection the target was sent on. Null until
+     * it confirms, and after a lost connection, a Pause or lost control.
+     */
     val appliedW: Int?,
     val powerW: Int?,
     val cadenceRpm: Double?,
@@ -32,6 +35,11 @@ data class Snapshot(
     val rows: Long,
     val missedSeconds: Long,
     val logErrors: Int,
+    /**
+     * A Start waits for the trainer to grant control ([StartResult.STARTING]). There is no
+     * ride yet: it begins when control is granted, or never.
+     */
+    val starting: Boolean = false,
 )
 
 /** How a ride ended, handed to the listener once. */
@@ -62,7 +70,16 @@ data class BlockAlert(
 
 enum class StartResult {
     STARTED,
+
+    /**
+     * The trainer is asked for control first. The ride begins when it is granted; the
+     * listener hears how the start ended ([SessionEngine.Listener.onStartSettled]).
+     */
+    STARTING,
     ALREADY_RIDING,
     INVALID_SETUP,
     TRAINER_NOT_READY,
+
+    /** The trainer cannot be given a target power, or it refused the app control. */
+    CONTROL_UNAVAILABLE,
 }

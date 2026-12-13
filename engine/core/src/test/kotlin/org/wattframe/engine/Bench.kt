@@ -104,13 +104,19 @@ class MemoryLog : RideLog {
 class EagerLink : TrainerLink {
     override val state = LinkState.READY
     override var listener: TrainerListener? = null
+    override val supportsTargetPower = true
+    override val hasControl = true
     val targets = ArrayList<Int>()
     var releases = 0
     var controlRequests = 0
 
-    override fun requestControl() {
+    override fun requestControl(): Boolean {
         controlRequests++
+        listener?.onControlResponse(ControlResult.SUCCESS)
+        return true
     }
+
+    override fun invalidate(reconnect: Boolean) = Unit
 
     override fun setTargetPower(watts: Int): Boolean {
         targets.add(watts)
@@ -132,9 +138,15 @@ class EagerLink : TrainerLink {
 class ScriptedLink : TrainerLink {
     override var state = LinkState.READY
     override var listener: TrainerListener? = null
+    override var supportsTargetPower = true
+    override var hasControl = true
     val targets = ArrayList<Int>()
     var releases = 0
     var controlRequests = 0
+    val invalidations = ArrayList<Boolean>()
+
+    /** Runs inside every request for control, after it is counted. */
+    var duringControl: (ScriptedLink.() -> Unit)? = null
 
     /** Runs inside every target, after it is counted and before it returns or throws. */
     var duringTarget: (ScriptedLink.() -> Unit)? = null
@@ -142,9 +154,15 @@ class ScriptedLink : TrainerLink {
     var failControl = false
     var failRelease = false
 
-    override fun requestControl() {
+    override fun requestControl(): Boolean {
         controlRequests++
+        duringControl?.invoke(this)
         if (failControl) throw IllegalStateException("the link broke")
+        return true
+    }
+
+    override fun invalidate(reconnect: Boolean) {
+        invalidations.add(reconnect)
     }
 
     override fun setTargetPower(watts: Int): Boolean {
@@ -165,6 +183,10 @@ class ScriptedLink : TrainerLink {
 
     fun answer(result: ControlResult) {
         listener?.onTargetResponse(result)
+    }
+
+    fun answerControl(result: ControlResult) {
+        listener?.onControlResponse(result)
     }
 
     fun changeState(to: LinkState) {
@@ -191,6 +213,7 @@ class Bench(ftpW: Int = 200) {
     val engine = SessionEngine(time, time, trainer, heartRate)
     val log = MemoryLog()
     val ended = ArrayList<RideResult>()
+    val startsSettled = ArrayList<StartResult>()
     var updates = 0
 
     /** Each block change alert, with the moment the listener heard it. */
@@ -204,6 +227,10 @@ class Bench(ftpW: Int = 200) {
 
             override fun onRideEnded(result: RideResult) {
                 ended.add(result)
+            }
+
+            override fun onStartSettled(result: StartResult, log: RideLog) {
+                startsSettled.add(result)
             }
 
             override fun onBlockAlert(alert: BlockAlert) {

@@ -14,11 +14,11 @@ enum class LinkState {
 /** One packet from the trainer. A value the trainer did not send is null, never 0. */
 data class TrainerData(val powerW: Int?, val cadenceRpm: Double?)
 
-/** The trainer's answer to a target. */
+/** The trainer's answer to a target or to a request for control. */
 enum class ControlResult {
     SUCCESS,
 
-    /** The trainer wants to be asked for control first. */
+    /** The app does not have control: it must ask for it first. */
     NOT_PERMITTED,
 
     /** Any other refusal. */
@@ -32,36 +32,60 @@ enum class ControlResult {
  *
  * A link reports what goes wrong through its state and its answers; it should not throw.
  * If a call to it throws all the same, the engine writes that to the recording and goes on:
- * a target counts as not sent, and a ride that is ending still ends.
+ * a request counts as not sent, and a ride that is ending still ends.
+ *
+ * **One request at a time.** An answer does not say which target it answers. So the engine
+ * never has more than one request without an answer: a target or a request for control.
+ * The next one goes out only after the answer to the last one. A request without an answer
+ * after 3 seconds is not sent again: the engine calls [invalidate], and the connection it
+ * was sent on is gone, so its answer can never arrive and be taken for a later one's.
+ *
+ * **Control.** The trainer obeys only the app that has control. Before the first target of a
+ * ride, and again on the rider's Resume, the engine checks [supportsTargetPower] and
+ * [hasControl], and asks for control with [requestControl] if the connection does not hold
+ * it. A link never asks for control by itself.
  */
 interface TrainerLink {
     val state: LinkState
     var listener: TrainerListener?
 
-    fun requestControl()
+    /** Whether the trainer on this connection can be given a target power. Read while READY. */
+    val supportsTargetPower: Boolean
+
+    /**
+     * Whether the app holds control on this connection: granted, and not lost since. A new
+     * connection starts without it, unless the trainer needs no request for control.
+     */
+    val hasControl: Boolean
+
+    /**
+     * Asks the trainer for control. Returns false if the request could not be sent. The
+     * answer arrives later through [TrainerListener.onControlResponse], once or never.
+     */
+    fun requestControl(): Boolean
 
     /**
      * Asks the trainer to hold [watts]. Returns false if the request could not be sent.
      * The answer arrives later through [TrainerListener.onTargetResponse], once or never.
-     *
-     * An answer does not say which request it answers. So the engine sends one request at
-     * a time: the next one only after the answer to the last one, or after 3 seconds
-     * without one. A link must not answer a request that was sent on an earlier connection.
-     *
-     * Known limit: an answer that arrives more than 3 seconds after its request, when the
-     * next request is already out, is taken for the answer to that next request. If the two
-     * answers differ, the engine then reports a target as confirmed that the trainer
-     * refused, or the other way round, until the next target is sent. A link that can tell
-     * such an answer apart must drop it.
+     * A link must not answer a request that was sent on an earlier connection.
      */
     fun setTargetPower(watts: Int): Boolean
 
     /**
      * Gives the resistance back to the trainer: the app's target no longer applies. It may
-     * be called while a target is not answered yet; the trainer then gets the two in that
-     * order. A release has no answer of its own.
+     * be called while a request is not answered yet; the trainer then gets the two in that
+     * order. A release has no answer of its own. If it costs the app its control, [hasControl]
+     * says so afterwards.
      */
     fun release()
+
+    /**
+     * Drops the current connection at once, because a request on it got no answer in time.
+     * Nothing sent on it is answered afterwards, and the link reports a state that is not
+     * READY. With [reconnect] (a ride exists) the link connects again, and the fresh
+     * connection reports READY; without, it stays IDLE until the rider connects it again.
+     */
+    fun invalidate(reconnect: Boolean)
 }
 
 interface TrainerListener {
@@ -71,6 +95,9 @@ interface TrainerListener {
 
     /** The answer to the last [TrainerLink.setTargetPower], and to nothing else. */
     fun onTargetResponse(result: ControlResult)
+
+    /** The answer to the last [TrainerLink.requestControl], and to nothing else. */
+    fun onControlResponse(result: ControlResult)
 }
 
 /** The connection to a heart rate monitor. It is read-only: nothing is ever sent to it. */
