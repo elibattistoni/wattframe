@@ -222,4 +222,101 @@ class BlockAlertTest {
         assertFalse("alert" in heard)
         assertEquals(listOf("off"), b.log.eventsOf(Events.BLOCK_ALERTS).map { it.detail })
     }
+
+    // ------------------------------------------------------ review round 1
+
+    /** A recording whose row of [slowSlot] takes [ms] to write, as a slow disk can. */
+    private class SlowLog(
+        private val time: VirtualTime,
+        private val inner: MemoryLog,
+        private val slowSlot: Long,
+        private val ms: Long,
+    ) : RideLog by inner {
+        override fun row(row: Row) {
+            if (row.slot == slowSlot) time.freeze(ms)
+            inner.row(row)
+        }
+    }
+
+    private fun Bench.startSlow(slowSlot: Long, ms: Long, vararg steps: Step) =
+        engine.start(RideSetup(RideMode.PLAN, steps.toList()), SlowLog(time, log, slowSlot, ms))
+
+    @Test
+    fun `alerts turned on just after a mark that passed while they were off do not send it`() {
+        val b = Bench()
+        b.engine.setBlockAlerts(false)
+        b.startPlan(steady(20, 100, "0"), steady(20, 150, "1"))
+        b.time.advance(14_999)
+        // The mark's timer has not run yet when the rider turns the alerts on.
+        b.time.freeze(100)
+        assertTrue(b.engine.setBlockAlerts(true))
+        b.time.advance(5_000)
+        assertTrue(b.alerts.isEmpty())
+        assertTrue(b.alertDetails().single().endsWith("sent=false reason=off"))
+    }
+
+    @Test
+    fun `a pause, a hold, an end or a discard just after the mark drops its alert`() {
+        val stops: List<Pair<String, (SessionEngine) -> Unit>> = listOf(
+            "pause" to { e -> e.pause() },
+            "hold" to { e -> e.holdForInterruption() },
+            "end" to { e -> e.end() },
+            "discard" to { e -> e.discard() },
+        )
+        for ((name, stop) in stops) {
+            val b = Bench()
+            b.startPlan(steady(20, 100, "0"), steady(20, 150, "1"))
+            b.time.advance(14_999)
+            // The command comes 100 ms after the mark, before its timer ran.
+            b.time.freeze(100)
+            stop(b.engine)
+            assertTrue(b.alerts.isEmpty(), name)
+            assertEquals("step=0 sent=false reason=stopped", b.alertDetails().single(), name)
+            if (b.snap.state != RideState.NONE) {
+                // Resume does not bring it back: its change is handled.
+                assertTrue(b.engine.resume(), name)
+                b.time.advance(10_000)
+                assertTrue(b.alerts.isEmpty(), name)
+            }
+        }
+    }
+
+    @Test
+    fun `an alert held up past 300 ms by a slow write is dropped, a shorter delay sends it late`() {
+        val late = Bench()
+        late.startSlow(15, 400, steady(20, 100, "0"), steady(20, 150, "1"))
+        late.time.advance(16_000)
+        assertTrue(late.alerts.isEmpty())
+        assertEquals("step=0 change_in_ms=4600 sent=false reason=late", late.alertDetails().single())
+
+        val onTime = Bench()
+        onTime.startSlow(15, 200, steady(20, 100, "0"), steady(20, 150, "1"))
+        onTime.time.advance(16_000)
+        assertEquals(listOf(BlockAlert(0, "1", 4_800)), onTime.alerts.map { it.second })
+        assertEquals("step=0 change_in_ms=4800 sent=true", onTime.alertDetails().single())
+    }
+
+    @Test
+    fun `a slow write does not push the next wake past the mark`() {
+        // A trainer that sends no packets: only the engine's own timer can reach the mark.
+        val time = VirtualTime()
+        val link = ScriptedLink()
+        val engine = SessionEngine(time, time, link)
+        val heard = ArrayList<Pair<Long, BlockAlert>>()
+        engine.listener = object : SessionEngine.Listener {
+            override fun onUpdate() {}
+
+            override fun onRideEnded(result: RideResult) {}
+
+            override fun onBlockAlert(alert: BlockAlert) {
+                heard.add(time.monoMs() to alert)
+            }
+        }
+        val t0 = time.monoMs()
+        // The mark is at 2.4 s; the row of second 2 takes until then to write.
+        val steps = listOf(Step(7_400, 100, 100, "0"), steady(20, 150, "1"))
+        engine.start(RideSetup(RideMode.PLAN, steps), SlowLog(time, MemoryLog(), 2, 400))
+        time.advance(3_000)
+        assertEquals(listOf(t0 + 2_400 to BlockAlert(0, "1", 5_000)), heard)
+    }
 }

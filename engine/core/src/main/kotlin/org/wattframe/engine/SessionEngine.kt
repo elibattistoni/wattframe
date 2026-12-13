@@ -156,7 +156,13 @@ class SessionEngine(
     private var delivering = false
     private var updateDue = false
     private val ended = ArrayDeque<RideResult>()
-    private val alerts = ArrayDeque<BlockAlert>()
+    private val alerts = ArrayDeque<PendingAlert>()
+
+    /**
+     * An alert whose mark was passed on time, waiting until the engine is done. [changeAtMono]
+     * is when its change falls due, so the delay of what came between (a slow write) counts.
+     */
+    private class PendingAlert(val ride: Ride, val alert: BlockAlert, val changeAtMono: Long)
 
     init {
         trainer.listener = object : TrainerListener {
@@ -231,6 +237,7 @@ class SessionEngine(
     fun pause(): Boolean = act {
         val r = runningRide() ?: return@act false
         r.state = RideState.PAUSED
+        dropAlerts(r)
         abandonCommand()
         forgetTarget(r)
         r.appliedW = null
@@ -293,6 +300,8 @@ class SessionEngine(
      */
     fun setBlockAlerts(on: Boolean): Boolean = act {
         if (blockAlerts == on) return@act false
+        // A mark that passed before this call is handled under the choice it passed under.
+        if (ride?.state == RideState.RUNNING) pump()
         blockAlerts = on
         ride?.let { event(it, Events.BLOCK_ALERTS, onOff(on)) }
         true
@@ -394,12 +403,13 @@ class SessionEngine(
         try {
             while (true) {
                 val result = ended.removeFirstOrNull()
-                val alert = if (result == null) alerts.removeFirstOrNull() else null
+                val pending = if (result == null) alerts.removeFirstOrNull() else null
+                val alert = pending?.let(::dispatch)
                 try {
                     if (result != null) {
                         listener?.onRideEnded(result)
-                    } else if (alert != null) {
-                        listener?.onBlockAlert(alert)
+                    } else if (pending != null) {
+                        if (alert != null) listener?.onBlockAlert(alert)
                     } else if (updateDue) {
                         updateDue = false
                         listener?.onUpdate()
@@ -507,10 +517,35 @@ class SessionEngine(
         when {
             ALERT_LEAD_MS - changeInMs > ALERT_LATE_MS -> event(r, Events.BLOCK_ALERT, "$detail sent=false reason=late")
             !blockAlerts -> event(r, Events.BLOCK_ALERT, "$detail sent=false reason=off")
-            else -> {
-                event(r, Events.BLOCK_ALERT, "$detail sent=true")
-                alerts.addLast(BlockAlert(index, r.steps[index + 1].tag, changeInMs))
-            }
+            // Sent when the engine is done ([dispatch]), if still on time and still running.
+            else -> alerts.addLast(
+                PendingAlert(r, BlockAlert(index, r.steps[index + 1].tag, changeInMs), r.lastPumpMono + changeInMs),
+            )
+        }
+    }
+
+    /**
+     * The alert to hand to the listener now, or null if it is no longer on time: the work
+     * since its mark was seen (a slow write) took it past [ALERT_LATE_MS]. Its ride is still
+     * running: a pause, a hold or an end drops it first ([dropAlerts]).
+     */
+    private fun dispatch(p: PendingAlert): BlockAlert? {
+        val changeInMs = p.changeAtMono - clock.monoMs()
+        val detail = "step=${p.alert.endingStep} change_in_ms=$changeInMs"
+        if (ALERT_LEAD_MS - changeInMs > ALERT_LATE_MS) {
+            event(p.ride, Events.BLOCK_ALERT, "$detail sent=false reason=late")
+            return null
+        }
+        event(p.ride, Events.BLOCK_ALERT, "$detail sent=true")
+        return p.alert.copy(changeInMs = changeInMs)
+    }
+
+    /** The ride stopped running before its alert went out: the alert goes, its change stays handled. */
+    private fun dropAlerts(r: Ride) {
+        alerts.removeAll { p ->
+            if (p.ride !== r) return@removeAll false
+            event(r, Events.BLOCK_ALERT, "step=${p.alert.endingStep} sent=false reason=stopped")
+            true
         }
     }
 
@@ -575,7 +610,9 @@ class SessionEngine(
             val toMark = toEnd - ALERT_LEAD_MS
             if (alertDue && toMark in 1 until delay) delay = toMark
         }
-        pumpTimer = scheduler.schedule(delay) {
+        // The work since [now] (a slow write) is part of the wait already.
+        val spent = (clock.monoMs() - now).coerceAtLeast(0L)
+        pumpTimer = scheduler.schedule((delay - spent).coerceAtLeast(0L)) {
             pumpTimer = null
             act { pump() }
         }
@@ -748,6 +785,7 @@ class SessionEngine(
         if (r.state != RideState.RUNNING) return
         r.state = RideState.HOLD
         r.holdReason = reason
+        dropAlerts(r)
         abandonCommand()
         event(r, Events.HOLD, "reason=$reason step=${r.stepIndex} target_w=${targetNow(r)} trainer=${trainer.state}")
     }
@@ -786,6 +824,8 @@ class SessionEngine(
         pumpTimer = null
         abandonCommand()
         release(r)
+        // Written while the recording is still open.
+        dropAlerts(r)
         val sessionMs = clock.monoMs() - r.t0Mono
         // The second the ride ends in is not a whole one, so it is not missing.
         countMissed(r, sessionMs / 1000)
