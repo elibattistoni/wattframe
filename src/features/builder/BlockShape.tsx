@@ -20,9 +20,9 @@ interface BlockShapeProps {
 
 /** The box behind grouped rounds reaches past them by this much at each side. */
 const GROUP_MARGIN = 2;
-/** "Intervals · 50 rounds" at 10 px is about 100 units wide; "50×" about 18. */
-const LABEL_WIDE = 104;
-const LABEL_SHORT = 20;
+/** "Intervals · 50 rounds" at 10.6 px fits in 112 units; "50×" in 22. */
+const LABEL_WIDE = 112;
+const LABEL_SHORT = 22;
 
 /** "Intervals · 3 rounds" where it fits, "3×" in a narrow box, nothing in a thinner one. */
 function groupLabel(repeats: number, width: number): string | null {

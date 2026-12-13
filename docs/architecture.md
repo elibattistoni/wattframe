@@ -875,13 +875,21 @@ lives above the views so it is still there after a change of tab.
   `WORKOUT_SECONDS_MAX`, `STEPS_MAX`): time in zones counts a ramp a second at a time, so a
   crafted file must not bring in days of ramps. The test files are in `fixtures/zwo/`,
   written for this project.
-- **The graph** (`WorkoutGraph.tsx`, geometry in `graph.ts`) uses the units of the design
-  board: time across (60 minutes, or the next half hour that holds the workout), power up
-  (the FTP at a fixed height; a target above 132 % stops at the top of the plot). The
-  drawing is a picture; the blocks and the slot are buttons laid over it. A block's button
-  is as tall as the plot and as wide as the block, so a 30 s block is a thin target.
+- **The graph** (`WorkoutGraph.tsx`, geometry in `graph.ts`) keeps the empty 60-minute
+  scale. With blocks it rounds the total up to the nearest 5 minutes through 30 minutes,
+  10 minutes through an hour, then 30 minutes. At most seven whole-minute marks include
+  both ends. Power keeps the same scale (above 132 % it stops at the top). The dashed
+  slot follows the last block and has its own room even at the end of the axis.
+- **Small targets.** Buttons over the drawing span the height of the plot. A 30-second
+  block in a 24-hour plan takes only 0.1 drawing unit. Widening its button would cover
+  its neighbours. When any button is narrower than 44 px, the hint beside Total becomes
+  a Blocks button. The sheet lists every block in order with the same actions as the
+  graph, so all remain reachable without changing durations or import limits.
 - **Focus.** When a change removes the control the focus would return to (the first slot,
   a deleted block, "Clear", "Undo"), the view moves the focus to what took its place.
+  After an edit the dialog returns focus to the control that opened it. If the Blocks
+  button disappears because the new duration makes every block wide enough to tap,
+  focus falls back to the edited graph block.
 - **Save workout** (`SaveWorkoutSheet.tsx`) shows once the Builder has a block and an FTP.
   The name starts as a suggestion from the main block (`suggestName` in
   `src/domain/workoutName.ts`): the longest block in the zone that gives the workout its
@@ -919,6 +927,8 @@ lives above the views so it is still there after a change of tab.
   place and takes the room it needs (`.footer`). When the view is too short for both, the
   view scrolls under that area, so nothing written is covered for good. On a 360 × 728
   view the FTP row is 16 px shorter, so "Block deleted · Undo" fits without scrolling.
+  Up to 620 px tall, the title, FTP row and gaps shrink further to keep the add slot
+  clear of Save, even after a low-power block fills the axis.
 
 ## Planned workouts list
 

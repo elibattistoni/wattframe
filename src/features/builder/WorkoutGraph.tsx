@@ -1,3 +1,5 @@
+import { useLayoutEffect, useRef, useState } from "react";
+import { SmallButton } from "../../ui/Button";
 import {
   blockSeconds,
   endPower,
@@ -36,6 +38,7 @@ interface WorkoutGraphProps {
   ftp: number | null;
   /** The slot: "Add first block" on an empty graph, "+" after the last block. */
   onAdd: () => void;
+  onList: () => void;
   onBlock: (index: number) => void;
   /**
    * True while the workout is being written and nothing may start from it. The buttons
@@ -85,12 +88,24 @@ export function describeBlock(block: Block, ftp: number | null): string {
  * The workout as a graph: time across, power up, a bar per block in its zone's colour.
  * The drawing is a picture; the blocks and the slot are buttons laid over it.
  */
-export function WorkoutGraph({ blocks, ftp, onAdd, onBlock, held }: WorkoutGraphProps) {
+export function WorkoutGraph({ blocks, ftp, onAdd, onList, onBlock, held }: WorkoutGraphProps) {
   const total = totalSeconds(blocks);
   const axis = axisMinutes(total);
   const ticks = axisTicks(axis);
   const boxes = blockBoxes(blocks, axis);
   const slot = slotBox(blocks, axis);
+  const graph = useRef<HTMLElement>(null);
+  const [width, setWidth] = useState<number>(GRAPH.width);
+  useLayoutEffect(() => {
+    const element = graph.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setWidth(entry.contentRect.width);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const needsList = boxes.some((box) => (box.width * width) / GRAPH.width < 44);
   const ranges = ftp === null ? null : zoneRanges(ftp);
   const zonesOf = (block: Block) => {
     const { start, end } = zonesOfEnds(block, ftp ?? NO_FTP);
@@ -103,8 +118,8 @@ export function WorkoutGraph({ blocks, ftp, onAdd, onBlock, held }: WorkoutGraph
 
   const bands = zoneBands();
 
-  return (
-    <section aria-label="Workout graph" className={styles.graph}>
+  const plot = (
+    <section ref={graph} aria-label="Workout graph" className={styles.graph}>
       <svg
         viewBox={`0 0 ${GRAPH.width} ${GRAPH.height}`}
         width="100%"
@@ -174,7 +189,7 @@ export function WorkoutGraph({ blocks, ftp, onAdd, onBlock, held }: WorkoutGraph
         <g className={styles.axisLabel} textAnchor="middle">
           {ticks.map(({ x, minutes }, index) => (
             <text key={x} x={x} y={GRAPH.base + 15} textAnchor={index === 0 ? "start" : undefined}>
-              {index < ticks.length - 1 ? minutes : axis === 60 ? "60+ min" : `${minutes} min`}
+              {index < ticks.length - 1 ? minutes : total === 0 ? "60+ min" : `${minutes} min`}
             </text>
           ))}
         </g>
@@ -231,5 +246,25 @@ export function WorkoutGraph({ blocks, ftp, onAdd, onBlock, held }: WorkoutGraph
         </button>
       )}
     </section>
+  );
+  return (
+    <>
+      {plot}
+      {blocks.length > 0 ? (
+        <div className={styles.totals}>
+          <span>
+            <strong>Total {formatDuration(total)}</strong> · {blocks.length}{" "}
+            {blocks.length === 1 ? "block" : "blocks"}
+          </span>
+          {needsList && ftp !== null ? (
+            <SmallButton held={held} onClick={onList}>
+              Blocks
+            </SmallButton>
+          ) : (
+            <span>Tap a block for options</span>
+          )}
+        </div>
+      ) : null}
+    </>
   );
 }
