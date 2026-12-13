@@ -589,15 +589,15 @@ function thumbParts(row: HTMLElement) {
   }));
 }
 
-test("a row draws the workout's shape: one part per stretch in one zone, as wide as it is long", () => {
+test("a row draws the workout's shape: one part per steady power, as wide as it is long", () => {
   openApp({
     workouts: [
       {
         id: A,
         name: "Shape",
         created: "2026-12-05T10:00:00.000Z",
-        // Two blocks in Z2 next to each other make one part.
-        blocks: [steady(100, 600), steady(230, 180), steady(135, 1800), steady(140, 1800)],
+        // Two adjacent blocks at the same power make one part.
+        blocks: [steady(100, 600), steady(230, 180), steady(135, 1800), steady(135, 1800)],
         tags: [],
       },
     ],
@@ -716,4 +716,63 @@ test("thumbnail ramps keep their direction, duration and colours even beside the
     "2",
     "2",
   ]);
+});
+
+test("Planned uses one scale for ramp ends and different powers in the same zone", () => {
+  openApp({
+    workouts: [
+      {
+        id: A,
+        name: "High",
+        created: "2026-12-05T10:00:00.000Z",
+        tags: [],
+        blocks: [
+          { type: "warm-up", from: 0.6, to: 1.2, seconds: 600 },
+          { type: "steady", power: 1.1, seconds: 600 },
+          { type: "steady", power: 1.2, seconds: 1200 },
+        ],
+      },
+    ],
+  });
+  const row = within(screen.getByRole("list", { name: "Planned workouts" })).getByRole("listitem");
+  const points = row
+    .querySelector("polygon")
+    ?.getAttribute("points")
+    ?.split(" ")
+    .map((pair) => pair.split(",").map(Number));
+  expect(points).toEqual([
+    [0, 29],
+    [0, expect.closeTo(17.4, 5)],
+    [13, expect.closeTo(5.8, 5)],
+    [13, 29],
+  ]);
+  const bars = [...row.querySelectorAll("rect[data-zone='5']")];
+  expect(bars).toHaveLength(2);
+  expect(Number(bars[0]?.getAttribute("height"))).toBeCloseTo((29 * 1.1) / 1.5);
+  expect(Number(bars[1]?.getAttribute("y"))).toBeCloseTo(5.8);
+});
+
+test("each row uses its own gradient and the workout FTP for rounded zone limits", () => {
+  const block: Block = { type: "warm-up", from: 0.45, to: 0.753, seconds: 600 };
+  const shared = { created: "2026-12-05T10:00:00.000Z", tags: [], blocks: [block] };
+  openApp({
+    workouts: [
+      { ...shared, id: A, name: "Follows" },
+      { ...shared, id: B, name: "Custom", ftp: 220 },
+    ],
+  });
+  // 75.3% gives 154 W at 205 W (Z2), but 166 W at 220 W (Z3).
+  const ids = new Set<string>();
+  for (const [name, zone] of [
+    ["Follows", "2"],
+    ["Custom", "3"],
+  ] as const) {
+    const row = screen.getByRole("button", { name: new RegExp("^" + name) });
+    const gradient = row.querySelector("linearGradient");
+    expect(gradient?.id).toBeTruthy();
+    expect(gradient?.lastElementChild?.getAttribute("data-zone")).toBe(zone);
+    expect(row.querySelector("polygon")?.getAttribute("fill")).toBe(`url(#${gradient?.id})`);
+    if (gradient) ids.add(gradient.id);
+  }
+  expect(ids.size).toBe(2);
 });

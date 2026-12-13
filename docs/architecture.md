@@ -937,11 +937,12 @@ holds them above the views, written first and shown after, like the profile and 
   planned workouts, so the Completed list can use it for rides. Two optional props make it
   a button: `onOpen` (the row opens something) and `focusId` (a `data-focus` mark, so the
   focus can come back to the row).
-- **The shape** is a 56 × 30 picture. Width follows duration. Adjacent flat stretches in
-  the same zone merge, with heights from 8 px (Z1) to 29 px (Z6). Planned ramps stay
-  separate and use the graph's `RampShape` with both endpoint colours. Their height
-  follows power up to 150 % of FTP so even a change inside one zone slopes. Completed
-  rows still draw the recorded stretches. Time in zones is calculated separately.
+- **The shape** is a 56 × 30 picture. Width follows duration. Planned uses one height
+  scale from 0 to 150 % of FTP for ramps, steady blocks and interval parts, with at least
+  1 px visible. This keeps a higher ramp end above a lower steady block in the same zone.
+  Only adjacent flat parts at equal power merge. Ramps use the graph's `RampShape` with
+  both endpoint colours. Completed keeps its recorded zone stretches and the zone
+  heights from 8 px (Z1) to 29 px (Z6). Time in zones is calculated separately.
 - **Dates** (`src/domain/dates.ts`) use a fixed list of three-letter months ("5 Sep"), not
   the phone's date library, which writes "Sept" on some versions. The day and the year are
   both taken in the time zone the phone is in at that moment.
