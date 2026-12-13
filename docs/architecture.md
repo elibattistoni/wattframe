@@ -528,11 +528,15 @@ The state: `version` (higher at every change), `permission` (`granted`, `not_ask
 error, e.g. `too_frequent`, `out_of_resources`, or `no_scanner`).
 
 - **Only the rider asks for the permission.** `startSearch` is the only call that opens
-  Android's "Nearby devices" dialog, and only when it was never asked. After a refusal, or a
-  dialog closed without an answer, the state says `needs_permission` and the Add device sheet
-  sends the rider to Android's settings, as the design draws it; Add never shows the dialog
-  again. Capacitor tells "never asked" from "refused": it remembers a refusal, which Android
-  alone does not say. `src/platform/devices.permission.test.ts` fails if any file but the
+  Android's "Nearby devices" dialog, and only when it was never asked. After a refusal
+  (also a tap outside the dialog, which Android reports as one), the state says
+  `needs_permission` and the Add device sheet sends the rider to Android's settings, as the
+  design draws it; Add does not show the dialog again. Capacitor tells "never asked" from
+  "refused": it remembers a refusal, which Android alone does not say. Two cases ask again,
+  because the rider never refused: a dialog that returned no answer at all (e.g. the activity
+  was destroyed while it was open; that search holds as `needs_permission`, the next one
+  asks), and a permission granted and later taken back in settings (Capacitor forgets a
+  refusal once the permission is granted, and Android allows asking again). `src/platform/devices.permission.test.ts` fails if any file but the
   allowed views calls `startSearch`, so opening the app or editing a workout can never ask.
 - **The permission is checked before Bluetooth**, because Android's "turn on Bluetooth"
   dialog needs `BLUETOOTH_CONNECT`.
@@ -545,7 +549,15 @@ error, e.g. `too_frequent`, `out_of_resources`, or `no_scanner`).
   with `finished`, keeping what it found; the sheet can start it again. The radio rests while
   the app is away from the front (`handleOnStop`) and the 30 s start again on return. Android
   ignores a sixth scan start within 30 s without reporting it, so a start that would be the
-  sixth waits until the window allows it.
+  sixth waits until the window allows it. Android counts per app, so the recent starts
+  (`ScanQuota`) are shared by every search of the process, also after the activity is made
+  again.
+- **A failure ends the request**, with `failed` and an empty list, unless the permission or
+  Bluetooth went meanwhile (e.g. Bluetooth turned off while the scan started): then the search
+  holds for them, as if they had gone first. Reading the state (`getState`) acts on what it
+  reads, as a return to the front does, but never asks and never restarts an ended search.
+- **One "turn on Bluetooth" dialog at a time.** Capacitor keeps one call per activity result:
+  a second `turnOnBluetooth` while the dialog is open waits for the same answer.
 - **Each device once.** Devices are kept by address, in the order found; repeated
   advertisements change nothing and send no `change`. A name or a service heard later (in a
   scan response) completes the entry. Names lose control characters and are cut to 64
@@ -1673,7 +1685,10 @@ GitHub Pages on pushes to `main`. Details in `site/README.md`.
 - **Bluetooth** needs Android's "Nearby devices" permission (`BLUETOOTH_SCAN` with
   `neverForLocation`, `BLUETOOTH_CONNECT`), asked only when the rider starts a search. No
   location permission is asked and nothing about where the phone is, is worked out or kept.
-  The devices found stay in memory and are not written anywhere.
+  The devices found stay in memory and are not written anywhere. Debug builds log every
+  plugin answer to the web view's console (Capacitor's default `loggingBehavior`), including
+  the names and addresses of the devices found: trim them before sharing a debug log. Release
+  builds log none.
 
 - The app loads nothing from the network. `index.html` sets a Content-Security-Policy that
   allows only the app's own files.
