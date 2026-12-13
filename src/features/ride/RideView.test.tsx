@@ -203,6 +203,7 @@ test("a zone tile is chosen and the ride starts in it, with the FTP and the ride
     target: { watts: 200, label: "Z4" },
     ftp: 205,
     info: JSON.stringify({ version: 1, name: "Free ride" }),
+    blockAlerts: true,
   });
   // The view reads the state at once instead of waiting for an update.
   expect(fake.reads).toBe(1);
@@ -211,6 +212,14 @@ test("a zone tile is chosen and the ride starts in it, with the FTP and the ride
   expect(screen.getByRole("heading", { name: "Free ride" })).toBe(document.activeElement);
   expect(screen.getByText("168")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Start free ride" })).toBeNull();
+});
+
+test("the start tells the engine that block change alerts are off, when they are", async () => {
+  renderRide({ settings: { ...defaultRideSettings, mode: "free", blockAlerts: false } });
+  answer("started");
+  fireEvent.click(startButton());
+  await flush();
+  expect(fake.startRide).toHaveBeenCalledWith(expect.objectContaining({ blockAlerts: false }));
 });
 
 test("the warm-up starts as a ramp", async () => {

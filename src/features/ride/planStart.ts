@@ -14,11 +14,17 @@ export interface RideWorkout extends Pick<Workout, "name" | "blocks" | "ftp"> {
 
 /**
  * What the engine is asked for when a planned workout starts: its steps in watts, at the
- * workout's own FTP or the Profile's (`workoutFtp`), and what is kept with the ride.
+ * workout's own FTP or the Profile's (`workoutFtp`), what is kept with the ride, and whether
+ * block change alerts are on (the engine times them).
  */
-export function planRequest(workout: RideWorkout, profileFtp: number): StartRequest {
+export function planRequest(
+  workout: RideWorkout,
+  profileFtp: number,
+  blockAlerts: boolean,
+): StartRequest {
   const ftp = workoutFtp(workout.ftp, profileFtp);
-  return { mode: "plan", steps: expand(workout.blocks, ftp), ftp, info: planRideInfo(workout) };
+  const steps = expand(workout.blocks, ftp);
+  return { mode: "plan", steps, ftp, info: planRideInfo(workout), blockAlerts };
 }
 
 /**
