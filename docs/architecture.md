@@ -1609,6 +1609,17 @@ while one exists.
   - **When a warm-up or a cool-down ends** the engine holds its power on the same step
     (`stepRemainingMs` null): "Warm-up done · holding 154 W" shows under the stepper, in a
     live region that is always in the page (one added with its text is not read).
+  - **Free ride layout:** the readings, Pause and "Ride in" fill at least the space under
+    the top bar. Spare height goes above Pause so the controls stay near the thumb, clear
+    of Android's navigation bar. The history follows this first screen in the same scroll
+    area. This also keeps Resume and End and save low on hold, regardless of how many
+    segments have ended. During a warm-up or cool-down the live region reserves one line
+    so the completion message cannot move Pause. Steady zones use that space for
+    thumb reach. Choosing or leaving a ramp can therefore move Pause by the height
+    of the line and its gap (about 27 px). Short screens can still scroll. A new
+    free ride starts at the top even if the rider scrolled down to Start. When a free
+    ride goes on hold, the view returns to the top once to show the reason. The rider
+    can then scroll through history again while the ride stays on hold.
   - **"This ride so far"** (`RideSoFar.tsx`, `segmentsSoFar.ts`, board 2b): the segments
     that ended, newest first, with time and average power (a ramp: "92→154 W"). They come
     from `readRideSoFar` and the completed ride's own rule (`rideSegments`), so the list

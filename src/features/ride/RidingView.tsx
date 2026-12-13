@@ -98,7 +98,7 @@ export function RidingView({ state }: { state: EngineState }) {
 
   const holdCommand = useRideCommand(state);
 
-  return (
+  const ride = (
     <section className={styles.ride}>
       {state.mode === "plan" ? (
         <PlannedRide
@@ -247,7 +247,6 @@ export function RidingView({ state }: { state: EngineState }) {
       </div>
 
       {state.mode === "free" && !hold && ftp !== null ? <RideIn state={state} ftp={ftp} /> : null}
-      {state.mode === "free" && ftp !== null ? <RideSoFar state={state} ftp={ftp} /> : null}
 
       {asking && running ? (
         <PauseOrEndSheet state={state} onClose={() => setAsking(false)} />
@@ -260,6 +259,15 @@ export function RidingView({ state }: { state: EngineState }) {
         />
       ) : null}
     </section>
+  );
+
+  if (state.mode !== "free" || ftp === null) return ride;
+  // RideView gives the first child a full screen, with history below it even on hold.
+  return (
+    <>
+      {ride}
+      <RideSoFar state={state} ftp={ftp} />
+    </>
   );
 }
 
@@ -348,10 +356,9 @@ function RideIn({ state, ftp }: { state: EngineState; ftp: number }) {
   const rampRunning = state.stepRemainingMs !== null;
   const current =
     target.watts === null ? null : currentChoice(state.stepLabel, rampRunning, target.watts, ftp);
-  const rampDone =
-    !rampRunning &&
-    state.targetW !== null &&
-    (state.stepLabel === RAMP_LABELS["warm-up"] || state.stepLabel === RAMP_LABELS["cool-down"]);
+  const isRamp =
+    state.stepLabel === RAMP_LABELS["warm-up"] || state.stepLabel === RAMP_LABELS["cool-down"];
+  const rampDone = isRamp && !rampRunning && state.targetW !== null;
 
   return (
     <section aria-labelledby={title} className={styles.rideIn}>
@@ -387,7 +394,7 @@ function RideIn({ state, ftp }: { state: EngineState; ftp: number }) {
           disabled={!target.canRaise}
         />
       </div>
-      <p role="status" className={styles.rampDone}>
+      <p role="status" className={styles.rampDone} data-ramp={isRamp || undefined}>
         {rampDone
           ? `${state.stepLabel === RAMP_LABELS["warm-up"] ? "Warm-up" : "Cool-down"} done · holding ${state.targetW} W`
           : null}

@@ -58,10 +58,19 @@ export function RideView({ onSaved, plan }: RideViewProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ending]);
 
+  const viewRef = useRef<HTMLDivElement>(null);
+  // Show the reason for a hold even from deep in the history. Once on hold the
+  // rider can scroll again without engine updates pulling the view back up.
+  const freeRideOnHold = state?.mode === "free" && state.state === "hold";
+  useLayoutEffect(() => {
+    if (!freeRideOnHold) return;
+    const main = viewRef.current?.closest("main");
+    if (main) main.scrollTop = 0;
+  }, [freeRideOnHold]);
+
   // When the ride starts, ends or is replaced by another, the control that had the focus is gone with the view it
   // was on. The focus moves to the title of the view that took its place, unless the rider
   // has moved it elsewhere meanwhile. After an end, once the tab of the mode ridden is shown.
-  const viewRef = useRef<HTMLDivElement>(null);
   const wasShown = useRef(rideId);
   const focusPending = useRef(false);
   useEffect(() => {
@@ -76,16 +85,23 @@ export function RideView({ onSaved, plan }: RideViewProps) {
     const view = viewRef.current;
     const focused = document.activeElement;
     if (!view || (focused && focused !== document.body && !view.contains(focused))) return;
+    // A short screen can be scrolled down to Start. A new free ride opens at its title.
+    const main = view.closest("main");
+    if (main && riding && state.mode === "free") main.scrollTop = 0;
     const title = [...view.querySelectorAll<HTMLElement>("h2")].find(
       (heading) => !heading.closest("[hidden]"),
     );
     title?.focus({ preventScroll: true });
-  }, [rideId, riding, settings.mode, ending]);
+  }, [rideId, riding, state?.mode, settings.mode, ending]);
 
   return (
     <>
       <ViewTitle>Ride</ViewTitle>
-      <div ref={viewRef} className={styles.view}>
+      <div
+        ref={viewRef}
+        className={styles.view}
+        data-free={(riding && state.mode === "free") || undefined}
+      >
         {riding ? (
           // Another ride is another view: its sheets and its stepper do not carry over.
           <RidingView key={state.rideId} state={state} />

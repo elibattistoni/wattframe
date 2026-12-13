@@ -1,7 +1,8 @@
 /* "This ride so far" (board 2b of "Ride v1"). */
 
 .soFar {
-  margin: var(--space-2) var(--gutter) 0;
+  margin: 0 var(--gutter);
+  padding-bottom: max(var(--space-6), calc(var(--space-4) + var(--inset-bottom)));
 }
 
 .title {
