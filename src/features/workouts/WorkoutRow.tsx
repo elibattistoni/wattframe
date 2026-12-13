@@ -1,3 +1,5 @@
+import { POWER_MAX, type RampType } from "../../domain/workout";
+import { RampShape } from "../builder/BlockShape";
 import type { Category } from "../../domain/category";
 import { ZONES, type ZoneId } from "../../domain/zones";
 import { CheckIcon } from "../../ui/icons";
@@ -7,6 +9,7 @@ import styles from "./WorkoutRow.module.css";
 export interface ThumbPart {
   zone: ZoneId;
   seconds: number;
+  ramp?: { type: RampType; from: number; to: number; endZone: ZoneId };
 }
 
 /** The thumbnail: 56 × 30, with a 1 px base line at the bottom. */
@@ -15,17 +18,15 @@ const THUMB = { width: 56, height: 30, base: 29 } as const;
 const PART_HEIGHT: Record<ZoneId, number> = { 1: 8, 2: 13, 3: 17, 4: 21, 5: 25, 6: 29 };
 
 /**
- * Where each part of a shape is drawn: neighbours in one zone are joined, each part is as
+ * Where each part of a shape is drawn: flat neighbours in one zone are joined, each part is as
  * wide as its share of the time, and a 1 px gap follows each but the last (never more than
  * half a thin part). However many parts there are, they stay inside the thumbnail.
  */
-export function thumbBars(
-  shape: readonly ThumbPart[],
-): { zone: ZoneId; x: number; width: number }[] {
+export function thumbBars(shape: readonly ThumbPart[]) {
   const joined: ThumbPart[] = [];
   for (const part of shape) {
     const last = joined[joined.length - 1];
-    if (last?.zone === part.zone) last.seconds += part.seconds;
+    if (!part.ramp && last?.zone === part.zone && !last.ramp) last.seconds += part.seconds;
     else joined.push({ ...part });
   }
   const total = joined.reduce((sum, part) => sum + part.seconds, 0);
@@ -36,8 +37,13 @@ export function thumbBars(
     start += part.seconds;
     const end = (start / total) * THUMB.width;
     const gap = index === joined.length - 1 ? 0 : Math.min(1, (end - x) / 2);
-    return { zone: part.zone, x, width: end - x - gap };
+    return { ...part, x, width: end - x - gap };
   });
+}
+
+// Use power for both ends so a change within one zone still slopes. Keep 0 W visible.
+function rampY(power: number) {
+  return THUMB.base - Math.max(1, (power / POWER_MAX) * THUMB.base);
 }
 
 interface WorkoutRowProps {
@@ -45,7 +51,7 @@ interface WorkoutRowProps {
   category: Category;
   /** "58 min". */
   duration: string;
-  /** The shape of the workout: one part per stretch in a zone, of a block or of a ride. */
+  /** The shape of the workout: a ramp or a stretch in a zone. */
   shape: readonly ThumbPart[];
   /** The dates on the right, newest first: "Created 5 Dec". */
   dates: readonly string[];
@@ -93,18 +99,33 @@ export function WorkoutRow({
         height={THUMB.height}
         aria-hidden="true"
       >
-        {thumbBars(shape).map((bar, index) => (
-          <rect
-            // The parts of a shape have no identity of their own and never move.
-            key={index}
-            className={styles.part}
-            data-zone={bar.zone}
-            x={bar.x}
-            y={THUMB.base - PART_HEIGHT[bar.zone]}
-            width={bar.width}
-            height={PART_HEIGHT[bar.zone]}
-          />
-        ))}
+        {thumbBars(shape).map((bar, index) =>
+          bar.ramp ? (
+            <RampShape
+              key={index}
+              type={bar.ramp.type}
+              box={{
+                x: bar.x,
+                width: bar.width,
+                yStart: rampY(bar.ramp.from),
+                yEnd: rampY(bar.ramp.to),
+              }}
+              zones={{ start: bar.zone, end: bar.ramp.endZone }}
+              base={THUMB.base}
+            />
+          ) : (
+            <rect
+              // The parts of a shape have no identity of their own and never move.
+              key={index}
+              className={styles.part}
+              data-zone={bar.zone}
+              x={bar.x}
+              y={THUMB.base - PART_HEIGHT[bar.zone]}
+              width={bar.width}
+              height={PART_HEIGHT[bar.zone]}
+            />
+          ),
+        )}
         <rect className={styles.base} x={0} y={THUMB.base} width={THUMB.width} height={1} />
       </svg>
       <span className={styles.main}>

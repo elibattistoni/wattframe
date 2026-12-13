@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { isIntervals, isRamp, type Block } from "../../domain/workout";
+import { isIntervals, isRamp, type Block, type RampType } from "../../domain/workout";
 import type { ZoneId } from "../../domain/zones";
 import { GRAPH, type BlockBox } from "./graph";
 import styles from "./WorkoutGraph.module.css";
@@ -37,8 +37,6 @@ function groupLabel(repeats: number, width: number): string | null {
  * every recovery, each in its zone's colour.
  */
 export function BlockShape({ block, box, zones, base, grouped = false }: BlockShapeProps) {
-  // An id that is safe in `url(#…)`: React's ids hold characters a URL reference does not.
-  const gradient = `ramp${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   if (isIntervals(block)) {
     const outer = { x: box.x - GROUP_MARGIN, width: box.width + 2 * GROUP_MARGIN };
     const label = grouped ? groupLabel(block.repeats, outer.width) : null;
@@ -92,9 +90,26 @@ export function BlockShape({ block, box, zones, base, grouped = false }: BlockSh
       />
     );
   }
+  return <RampShape type={block.type} box={box} zones={zones} base={base} />;
+}
+
+/** The same slope and zone colours at graph and thumbnail sizes. */
+export function RampShape({
+  type,
+  box,
+  zones,
+  base,
+}: {
+  type: RampType;
+  box: Pick<BlockBox, "x" | "width" | "yStart" | "yEnd">;
+  zones: BlockShapeProps["zones"];
+  base: number;
+}) {
+  // An id that is safe in `url(#…)`: React's ids hold characters a URL reference does not.
+  const gradient = `ramp${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   const right = box.x + box.width;
   return (
-    <g data-ramp={block.type}>
+    <g data-ramp={type}>
       <defs>
         <linearGradient id={gradient} x1="0" x2="1">
           <stop className={styles.stop} data-zone={zones.start} offset="0" />

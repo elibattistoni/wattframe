@@ -12,7 +12,7 @@ import { formatDay, formatMinutes, formatRideDay } from "../../domain/dates";
 import { workoutFtp } from "../../domain/ftp";
 import { viewOf, type ListView, type SortOrder } from "../../domain/listOrder";
 import { byLatestActivity, doneDay } from "../../domain/plannedDone";
-import { totalSeconds, zoneStretches } from "../../domain/workout";
+import { isRamp, totalSeconds, zonesOfEnds, zoneStretches, type Block } from "../../domain/workout";
 import { ZONES } from "../../domain/zones";
 import { PrimaryButton, SecondaryButton } from "../../ui/Button";
 import { EmptyState } from "../../ui/EmptyState";
@@ -22,7 +22,7 @@ import { EditFtpSheet } from "../profile/EditFtpSheet";
 import { FirstLaunch } from "./FirstLaunch";
 import { ListControls } from "./ListControls";
 import { SortSheet } from "./SortSheet";
-import { WorkoutRow } from "./WorkoutRow";
+import { WorkoutRow, type ThumbPart } from "./WorkoutRow";
 import styles from "./WorkoutsView.module.css";
 import { ViewTitle } from "../../ui/ViewTitle";
 
@@ -154,8 +154,7 @@ export function WorkoutsView({
               name={workout.name}
               category={workout.category}
               duration={formatMinutes(totalSeconds(workout.blocks))}
-              // A ramp is drawn as the zones it passes through, as steps.
-              shape={workout.blocks.flatMap((block) => zoneStretches(block, workout.atFtp))}
+              shape={plannedShape(workout.blocks, workout.atFtp)}
               dates={[`Created ${formatDay(workout.created)}`]}
               done={doneOf(workout.id)}
               isNew={workout.id === savedWorkout}
@@ -373,4 +372,14 @@ function CompletedPanel({
       />
     </>
   );
+}
+
+/** Keep each ramp intact, even when it crosses several zones. */
+function plannedShape(blocks: readonly Block[], ftp: number): ThumbPart[] {
+  return blocks.flatMap<ThumbPart>((block) => {
+    if (!isRamp(block)) return zoneStretches(block, ftp);
+    const { start, end } = zonesOfEnds(block, ftp);
+    const { type, from, to, seconds } = block;
+    return { zone: start.id, seconds, ramp: { type, from, to, endZone: end.id } };
+  });
 }

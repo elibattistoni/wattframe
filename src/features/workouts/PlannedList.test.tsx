@@ -684,3 +684,36 @@ test("without an FTP the welcome comes first, also when workouts are saved", () 
   expect(screen.queryByRole("list", { name: "Planned workouts" })).toBeNull();
   expect(plannedTab().textContent).toBe("Planned 1");
 });
+
+test("thumbnail ramps keep their direction, duration and colours even beside the same zone", () => {
+  openApp({
+    workouts: [
+      {
+        id: A,
+        name: "Ramps",
+        created: "2026-12-05T10:00:00.000Z",
+        tags: [],
+        blocks: [
+          { type: "warm-up", from: 0.45, to: 0.75, seconds: 600 },
+          steady(135, 1200),
+          { type: "cool-down", from: 0.75, to: 0.6, seconds: 600 },
+        ],
+      },
+    ],
+  });
+  const row = within(screen.getByRole("list", { name: "Planned workouts" })).getByRole("listitem");
+  expect(thumbParts(row)).toEqual([{ zone: "2", x: 14, width: 27 }]);
+  const slopes = [...row.querySelectorAll("polygon")].map((ramp) => {
+    const points = (ramp.getAttribute("points") ?? "")
+      .split(" ")
+      .map((pair) => pair.split(",").map(Number));
+    return Math.sign(Number(points[1]?.[1]) - Number(points[2]?.[1]));
+  });
+  expect(slopes).toEqual([1, -1]);
+  expect([...row.querySelectorAll("stop")].map((stop) => stop.getAttribute("data-zone"))).toEqual([
+    "1",
+    "2",
+    "2",
+    "2",
+  ]);
+});
