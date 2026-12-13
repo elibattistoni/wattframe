@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { App } from "../../App";
 import type { Block } from "../../domain/workout";
 import { saveDraft, type Draft } from "../../storage/draftFile";
@@ -264,4 +264,17 @@ test("Clear takes the workout's own FTP away with its blocks, on the phone too",
   expect(draftOf(store)).toEqual({ version: 1, blocks: [] });
   expect(screen.getByRole("list", { name: "Power zones at 205 W FTP" })).toBeTruthy();
   expect(document.activeElement?.getAttribute("data-focus")).toBe("slot");
+});
+
+test("switching to Profile FTP before the frame skips the detached custom field", async () => {
+  await openApp({ draft: { blocks, ftp: 220 } });
+  goTo("Builder");
+  fireEvent.click(button("Edit workout FTP"));
+  const input = customField();
+  const select = vi.spyOn(input, "select");
+  fireEvent.focus(input);
+  fireEvent.click(radio(/^Profile FTP/));
+  expect(input.isConnected).toBe(false);
+  await new Promise((resolve) => requestAnimationFrame(resolve));
+  expect(select).not.toHaveBeenCalled();
 });

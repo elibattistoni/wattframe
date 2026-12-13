@@ -11,6 +11,7 @@ import {
 import { zoneRanges } from "../../domain/zones";
 import { PrimaryButton, SecondaryButton, StepButton } from "../../ui/Button";
 import { Sheet } from "../../ui/Sheet";
+import { useSelectOnFocus } from "../../ui/useSelectOnFocus";
 import { ZoneChanges } from "../profile/ZoneChanges";
 import styles from "./WorkoutFtpSheet.module.css";
 
@@ -35,6 +36,7 @@ interface WorkoutFtpSheetProps {
  */
 export function WorkoutFtpSheet({ profileFtp, own, onApply, onClose }: WorkoutFtpSheetProps) {
   const name = useId();
+  const selection = useSelectOnFocus();
   const messageId = useId();
   const [custom, setCustom] = useState(own !== undefined);
   // A custom FTP starts from the one the workout is at now.
@@ -130,6 +132,7 @@ export function WorkoutFtpSheet({ profileFtp, own, onApply, onClose }: WorkoutFt
                       aria-invalid={outOfRange}
                       aria-describedby={outOfRange ? messageId : undefined}
                       inputMode="numeric"
+                      {...selection}
                       autoComplete="off"
                       enterKeyHint="done"
                       // As wide as its digits, so the unit sits right after the number.
