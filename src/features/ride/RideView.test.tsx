@@ -1161,7 +1161,10 @@ test("without a tap the sheet closes after 5 s and nothing changes", () => {
   try {
     renderRide({ state: riding() });
     fireEvent.click(tile(/Threshold/));
-    act(() => vi.advanceTimersByTime(2_100));
+    const bar = within(zoneSheet()).getByTestId("zone-countdown");
+    expect(bar.style.transform).toBe("scaleX(1)");
+    act(() => vi.advanceTimersByTime(2_000));
+    expect(bar.style.transform).toBe("scaleX(0.6)");
     expect(zoneSheet().textContent).toContain("Closes in 3 s · you keep riding Z3 Tempo");
     act(() => vi.advanceTimersByTime(3_000));
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -1186,7 +1189,9 @@ test("a zone change that failed says so in the sheet, which stays; a refused one
   fireEvent.click(tile(/Threshold/));
   fake.changeTarget.mockRejectedValueOnce(new Error("engine"));
   fireEvent.click(switchButton());
+  expect(within(zoneSheet()).getByTestId("zone-countdown").style.transform).toBe("scaleX(0)");
   await flush();
+  expect(within(zoneSheet()).getByTestId("zone-countdown").style.transform).toBe("scaleX(1)");
   expect(within(zoneSheet()).getByRole("alert").textContent).toBe(
     "The zone could not be changed. Try again.",
   );
