@@ -85,7 +85,11 @@ export function RideView({ onSaved, plan }: RideViewProps) {
   return (
     <>
       <ViewTitle>Ride</ViewTitle>
-      <div ref={viewRef} className={styles.view}>
+      <div
+        ref={viewRef}
+        className={styles.view}
+        data-free={(riding && state.mode === "free" && state.state !== "hold") || undefined}
+      >
         {riding ? (
           // Another ride is another view: its sheets and its stepper do not carry over.
           <RidingView key={state.rideId} state={state} />

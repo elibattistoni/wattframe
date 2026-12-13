@@ -8,6 +8,10 @@
   padding-bottom: max(var(--space-6), calc(var(--space-4) + var(--inset-bottom)));
 }
 
+.metrics + .actions {
+  margin-top: auto;
+}
+
 .head {
   padding: 10px var(--gutter) 0;
   display: grid;

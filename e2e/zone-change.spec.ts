@@ -49,6 +49,48 @@ async function switchTo(page: Page, name: RegExp, label: string) {
   await expect(zoneSheet(page)).toBeHidden();
 }
 
+for (const size of [
+  { width: 360, height: 728 },
+  { width: 412, height: 915 },
+]) {
+  test(`at ${size.width} × ${size.height} the controls stay low as readings and history change`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(size);
+    await rideIn(page, "Tempo");
+    const inset = size.height > 800 ? 48 : 0;
+    await page.evaluate(async (bottom) => {
+      document.documentElement.style.setProperty("--safe-area-inset-bottom", `${bottom}px`);
+      await document.fonts.ready;
+    }, inset);
+    const pause = page.getByRole("button", { name: "Pause" });
+    const checkControls = async () => {
+      await expect(pause).toBeInViewport({ ratio: 1 });
+      await expect(tiles(page)).toBeInViewport({ ratio: 1 });
+      const row = await tiles(page).evaluate((element) => element.getBoundingClientRect());
+      const gap = size.height - inset - row.y - row.height;
+      expect(gap).toBeGreaterThanOrEqual(16);
+      expect(gap).toBeLessThanOrEqual(44);
+      return pause.evaluate((element) => element.getBoundingClientRect().y);
+    };
+    const before = await checkControls();
+    await page.getByRole("button", { name: "Shown while riding" }).tap();
+    const sheet = page.getByRole("dialog");
+    await sheet.getByRole("switch", { name: "Average power in zone" }).tap();
+    await sheet.getByRole("button", { name: "Close" }).tap();
+    await expect(page.getByText("Average power in zone")).toBeVisible();
+    const all = await checkControls();
+    expect(Math.abs(all - before)).toBeLessThan(8);
+    await expect(page.getByText("Elapsed time").locator("..")).not.toContainText("0:00");
+    await switchTo(page, /Threshold/, "Z4 Threshold");
+    await expect(soFar(page)).toBeVisible();
+    expect(await checkControls()).toBeCloseTo(all, 0);
+    await expect(soFar(page)).not.toBeInViewport();
+    await soFar(page).scrollIntoViewIfNeeded();
+    await expect(soFar(page).getByRole("listitem")).toBeInViewport({ ratio: 1 });
+  });
+}
+
 test("a zone tile asks first, the target moves to the zone, and the segments ended are listed newest first", async ({
   page,
 }) => {

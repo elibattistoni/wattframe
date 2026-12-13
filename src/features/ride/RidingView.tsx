@@ -98,7 +98,7 @@ export function RidingView({ state }: { state: EngineState }) {
 
   const holdCommand = useRideCommand(state);
 
-  return (
+  const ride = (
     <section className={styles.ride}>
       {state.mode === "plan" ? (
         <PlannedRide
@@ -247,7 +247,6 @@ export function RidingView({ state }: { state: EngineState }) {
       </div>
 
       {state.mode === "free" && !hold && ftp !== null ? <RideIn state={state} ftp={ftp} /> : null}
-      {state.mode === "free" && ftp !== null ? <RideSoFar state={state} ftp={ftp} /> : null}
 
       {asking && running ? (
         <PauseOrEndSheet state={state} onClose={() => setAsking(false)} />
@@ -260,6 +259,14 @@ export function RidingView({ state }: { state: EngineState }) {
         />
       ) : null}
     </section>
+  );
+
+  if (state.mode !== "free" || ftp === null) return ride;
+  return (
+    <>
+      {ride}
+      <RideSoFar state={state} ftp={ftp} />
+    </>
   );
 }
 
