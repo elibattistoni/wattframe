@@ -187,3 +187,17 @@ test("a planned Sweet Spot 3×12 reads Threshold · 66 min and lists and draws e
     },
   ]);
 });
+
+test("a short draft has room for a full label on its fitted 15-minute axis", () => {
+  openBuilder([
+    {
+      ...threeByTwelve,
+      work: { power: 1.1, seconds: 150 },
+      recovery: { power: 0.5, seconds: 150 },
+      repeats: 2,
+    },
+    { ...coolDown, seconds: 30 },
+  ]);
+  expect(screen.getByText("15 min")).toBeTruthy();
+  expect(drawnIntervals()[0]?.label).toBe("Intervals · 2 rounds");
+});

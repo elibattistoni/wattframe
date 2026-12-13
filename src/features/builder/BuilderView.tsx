@@ -169,6 +169,16 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
     focusNext.current = after.focus ?? null;
   }
 
+  // The Blocks button can disappear if the edited block now fits the graph.
+  function saveEdit(at: number, block: Block) {
+    return change(
+      blocks.map((item, index) => (index === at ? block : item)),
+      {
+        focus: `block-${at}`,
+      },
+    );
+  }
+
   /**
    * Opens a sheet from the view. Not while the workout is being written (an Undo, or a
    * save that began before the Builder was left and came back to): the sheet would be
@@ -590,9 +600,7 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
           place={`Block ${open.index + 1} of ${blocks.length} · intervals`}
           ftp={ftp}
           block={edited}
-          onSave={(block) =>
-            change(blocks.map((item, index) => (index === open.index ? block : item)))
-          }
+          onSave={(block) => saveEdit(open.index, block)}
           onClose={() => setOpen(null)}
         />
       ) : null}
@@ -606,9 +614,7 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
           from={edited.from}
           to={edited.to}
           seconds={edited.seconds}
-          onSave={(block) =>
-            change(blocks.map((item, index) => (index === open.index ? block : item)))
-          }
+          onSave={(block) => saveEdit(open.index, block)}
           onClose={() => setOpen(null)}
         />
       ) : null}
@@ -621,9 +627,7 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
           watts={wattsOf(edited.power, ftp)}
           power={edited.power}
           seconds={edited.seconds}
-          onSave={(block) =>
-            change(blocks.map((item, index) => (index === open.index ? block : item)))
-          }
+          onSave={(block) => saveEdit(open.index, block)}
           onClose={() => setOpen(null)}
         />
       ) : null}
@@ -634,7 +638,7 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
             {blocks.map((block, index) => (
               <OptionRow
                 key={index}
-                icon={<PencilIcon size={22} />}
+                icon={<span aria-hidden="true">{index + 1}</span>}
                 title={`Block ${index + 1}`}
                 detail={describeBlock(block, ftp)}
                 onClick={() => setOpen({ sheet: "actions", index })}

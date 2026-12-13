@@ -331,12 +331,7 @@ test("a one-minute warm-up is easy to tap on the five-minute axis", async ({ pag
   await expect(sheet(page)).toHaveAccessibleName("Block 1 of 1");
 });
 
-test("in 24 hours even the 30 seconds between two long blocks have a full row", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 320, height: 568 });
-  await openBuilder(page);
-  const durations = [10800, 30, 10770, ...Array<number>(6).fill(10800)];
+async function importSteadyBlocks(page: Page, durations: number[]) {
   const xml = durations
     .map((seconds) => `<SteadyState Duration="${seconds}" Power="0.6"/>`)
     .join("");
@@ -345,6 +340,15 @@ test("in 24 hours even the 30 seconds between two long blocks have a full row", 
     mimeType: "application/xml",
     buffer: Buffer.from(`<workout_file><name>Long</name><workout>${xml}</workout></workout_file>`),
   });
+}
+
+test("in 24 hours even the 30 seconds between two long blocks have a full row", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await openBuilder(page);
+  const durations = [10800, 30, 10770, ...Array<number>(6).fill(10800)];
+  await importSteadyBlocks(page, durations);
   await expect(page.getByText("1440 min", { exact: true })).toBeVisible();
   expect((await boxOf(slot(page))).width).toBeGreaterThanOrEqual(44);
   const list = page.getByRole("button", { name: "Blocks", exact: true });
@@ -380,4 +384,36 @@ test("the add slot clears Save on a short phone when the block fills the axis", 
   );
   await slot(page).tap();
   await expect(sheet(page)).toHaveAccessibleName("Add block");
+});
+
+test("an edit that removes Blocks leaves focus on the edited graph block", async ({ page }) => {
+  await openBuilder(page);
+  await importSteadyBlocks(page, [10800, 30, 10800]);
+  await page.getByRole("button", { name: "Blocks", exact: true }).tap();
+  await sheet(page)
+    .getByRole("button", { name: /^Block 2 .*0:30/ })
+    .tap();
+  await sheet(page)
+    .getByRole("button", { name: /^Edit block/ })
+    .tap();
+  await tapToType(sheet(page).getByRole("textbox", { name: "Duration" }));
+  await page.keyboard.type("180");
+  await page.keyboard.press("Enter");
+  await sheet(page).getByRole("button", { name: "Save changes" }).tap();
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Blocks", exact: true })).toHaveCount(0);
+  await expect(blocks(page).nth(1)).toBeFocused();
+});
+
+test("Blocks follows the 44 px threshold as the graph resizes", async ({ page }) => {
+  await openBuilder(page);
+  await importSteadyBlocks(page, [600, 3000]);
+  const list = page.getByRole("button", { name: "Blocks", exact: true });
+  await expect(list).toBeVisible();
+  expect((await boxOf(blocks(page).first())).width).toBeLessThan(44);
+  await page.setViewportSize({ width: 390, height: 728 });
+  await expect(list).toHaveCount(0);
+  expect((await boxOf(blocks(page).first())).width).toBeGreaterThanOrEqual(44);
+  await page.setViewportSize({ width: 360, height: 728 });
+  await expect(list).toBeVisible();
 });

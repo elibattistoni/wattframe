@@ -798,3 +798,8 @@ test("a tiny block between long blocks opens its own actions through the list", 
   expect(savedBlocks(store)).toEqual([steady(135, 10800), steady(200, 10800)]);
   expect(screen.queryByRole("button", { name: "Blocks" })).toBeNull();
 });
+
+test("a filled 55-minute draft labels the end of the axis at 60 minutes", () => {
+  openBuilder([steady(135, 3300)]);
+  expect(screen.getByText("60 min")).toBeTruthy();
+});

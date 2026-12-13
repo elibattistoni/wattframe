@@ -189,7 +189,7 @@ export function WorkoutGraph({ blocks, ftp, onAdd, onList, onBlock, held }: Work
         <g className={styles.axisLabel} textAnchor="middle">
           {ticks.map(({ x, minutes }, index) => (
             <text key={x} x={x} y={GRAPH.base + 15} textAnchor={index === 0 ? "start" : undefined}>
-              {index < ticks.length - 1 ? minutes : axis === 60 ? "60+ min" : `${minutes} min`}
+              {index < ticks.length - 1 ? minutes : total === 0 ? "60+ min" : `${minutes} min`}
             </text>
           ))}
         </g>
