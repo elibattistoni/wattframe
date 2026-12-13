@@ -4,6 +4,21 @@
   margin: var(--space-7) 6px 0;
 }
 
+@media (max-height: 620px) {
+  .graph {
+    margin-top: var(--space-2);
+  }
+}
+
+/* Keep the board's text size with the wider viewBox needed for the add slot. */
+.graph .axisLabel {
+  font-size: 9.6px;
+}
+
+.graph .ftpLabel {
+  font-size: 9px;
+}
+
 .drawing {
   display: block;
   font-family: var(--font-body);
@@ -138,4 +153,26 @@
   font-weight: 600;
   fill: var(--color-text-secondary);
   font-variant-numeric: tabular-nums;
+}
+
+.totals {
+  margin: var(--space-4) var(--gutter) 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font: var(--text-detail);
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.totals strong {
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+@media (max-height: 620px) {
+  .totals {
+    margin-top: 0;
+  }
 }

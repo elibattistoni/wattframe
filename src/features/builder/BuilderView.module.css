@@ -131,6 +131,31 @@
   gap: 6px;
 }
 
+/* On short screens keep the end of the plot above the sticky Save area. */
+@media (max-height: 620px) {
+  .titleRow {
+    min-height: var(--touch-min);
+    padding-top: 0;
+  }
+
+  .ftpRow {
+    min-height: var(--touch-min);
+    padding-block: 0;
+  }
+
+  .zones {
+    row-gap: var(--space-2);
+  }
+
+  .zone {
+    padding-block: 0;
+  }
+
+  .footer [role="status"]:empty {
+    margin-bottom: 0;
+  }
+}
+
 .range {
   font: var(--text-field);
   font-weight: 400;
@@ -139,14 +164,9 @@
   white-space: nowrap;
 }
 
-.totals {
-  margin: var(--space-4) var(--gutter) 0;
-  display: flex;
-  justify-content: space-between;
+.blockList {
+  display: grid;
   gap: var(--space-2);
-  font: var(--text-detail);
-  color: var(--color-text-muted);
-  font-variant-numeric: tabular-nums;
 }
 
 .rest {
@@ -167,11 +187,6 @@
 .save {
   padding: 0 var(--gutter) var(--space-3);
   display: grid;
-}
-
-.totals strong {
-  font-weight: 600;
-  color: var(--color-text);
 }
 
 /* "Import" at the end of the FTP row, after the FTP and its pencil. */

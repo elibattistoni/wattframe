@@ -33,8 +33,20 @@ test("the zone bands fill the plot from 0 W to its top, without gaps", () => {
   });
 });
 
-test("the time axis shows 60 minutes, or the next half hour that holds the workout", () => {
+test("the time axis fits short drafts, then grows by half hours beyond 60 minutes", () => {
   expect(axisMinutes(0)).toBe(60);
+  expect(axisMinutes(30)).toBe(5);
+  expect(axisMinutes(300)).toBe(5);
+  expect(axisMinutes(301)).toBe(10);
+  expect(axisMinutes(601)).toBe(15);
+  expect(axisMinutes(1801)).toBe(40);
+  expect(axisMinutes(86400)).toBe(1440);
+  for (const axis of [5, 10, 15, 20, 25, 30, 40, 50, 60, 90, 120, 1440]) {
+    const ticks = axisTicks(axis);
+    expect(ticks.length).toBeLessThanOrEqual(7);
+    expect(ticks.every(({ minutes }) => Number.isInteger(minutes))).toBe(true);
+    expect(ticks.at(-1)).toEqual({ x: GRAPH.right, minutes: axis });
+  }
   expect(axisMinutes(3600)).toBe(60);
   expect(axisMinutes(3630)).toBe(90);
   expect(axisMinutes(5400)).toBe(90);
@@ -74,18 +86,18 @@ test("the empty slot covers the plot up to the FTP line", () => {
 test("the slot after the last block is as tall as that block, and never too low to tap", () => {
   const high = slotBox([steady(0.75, 600)], 60);
   expect(high.x).toBe(84);
-  expect(high.width).toBe(40);
+  expect(high.width).toBe(55);
   expect(high.y).toBeCloseTo(80.3, 1);
   expect(high.y + high.height).toBe(176);
 
   const low = slotBox([steady(0.1, 600)], 60);
-  expect(low.height).toBe(46);
+  expect(low.height).toBe(55);
 });
 
 test("the slot stays inside the drawing when the workout fills the axis", () => {
   const slot = slotBox([steady(0.5, 3600)], 60);
   expect(slot.x).toBe(324);
-  expect(slot.x + slot.width).toBe(356);
+  expect(slot.x + slot.width).toBe(GRAPH.width - 2);
 });
 
 test("a warm-up is a slope from its start power to its end power, as on the board", () => {
@@ -127,7 +139,7 @@ test("intervals are a bar per work and recovery, as wide as their time, a unit a
   expect(parts[1]?.y).toBeCloseTo(yOfPower(0.5), 5);
   // The block reaches as high as its work, and the slot after it sits at its recovery.
   expect(blockBoxes([intervals], 60)[0]?.y).toBeCloseTo(yOfPower(1.1), 5);
-  expect(slotBox([intervals], 60).y).toBe(Math.min(yOfPower(0.5), GRAPH.base - 46));
+  expect(slotBox([intervals], 60).y).toBe(Math.min(yOfPower(0.5), GRAPH.base - 55));
 });
 
 test("bars thinner than 3 units touch, so many short rounds still fill their time", () => {

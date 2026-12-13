@@ -787,3 +787,14 @@ test("if a deleted block cannot be put back, the message says so and offers to t
   await waitFor(() => expect(blockNames()).toHaveLength(2));
   expect(screen.getByRole("status").textContent).toBe("");
 });
+
+test("a tiny block between long blocks opens its own actions through the list", async () => {
+  const { store } = openBuilder([steady(135, 10800), steady(105, 30), steady(200, 10800)]);
+  fireEvent.click(button("Blocks"));
+  fireEvent.click(inSheet(/^Block 2 .*0:30/));
+  expect(screen.getByRole("dialog", { name: "Block 2 of 3" })).toBeTruthy();
+  fireEvent.click(inSheet(/^Delete block/));
+  await noSheet();
+  expect(savedBlocks(store)).toEqual([steady(135, 10800), steady(200, 10800)]);
+  expect(screen.queryByRole("button", { name: "Blocks" })).toBeNull();
+});

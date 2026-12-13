@@ -133,7 +133,8 @@ test("a short intervals block is labelled with its rounds alone, and a tiny one 
     recovery: { ...threeByTwelve.recovery, seconds },
     repeats,
   });
-  openBuilder([short(150, 2), short(15, 1)]);
+  // Keep the 10-minute block narrow even on the fitted axis.
+  openBuilder([short(150, 2), short(15, 1), { ...coolDown, seconds: 2700 }]);
   expect(drawnIntervals().map(({ label }) => label)).toEqual(["2×", null]);
 });
 

@@ -205,8 +205,10 @@ test("the Builder fits a small phone: nothing runs off the side, the graph's but
     // Tall enough to tap, whatever the block's power.
     expect(box.height).toBeGreaterThanOrEqual(44);
   }
-  // A 10 minute block on a 60 minute axis is wide enough to tap.
+  // Both the block and the slot are wide enough to tap.
   expect((await boxOf(blocks(page).first())).width).toBeGreaterThanOrEqual(44);
+
+  expect((await boxOf(slot(page))).width).toBeGreaterThanOrEqual(44);
 
   // The zone list has two rows of three, inside the screen.
   const zones = page.getByRole("list", { name: "Power zones at 205 W FTP" }).getByRole("listitem");
@@ -311,4 +313,71 @@ test("the block's details fit the screen, with the view behind switched off", as
   // Nothing behind the sheet reacts.
   await page.mouse.click(180, 40);
   await expect(sheet(page)).toHaveCount(0);
+});
+
+test("a one-minute warm-up is easy to tap on the five-minute axis", async ({ page }) => {
+  await openBuilder(page);
+  await page.getByRole("button", { name: "Add first block" }).tap();
+  await sheet(page)
+    .getByRole("button", { name: /^Warm-up/ })
+    .tap();
+  await tapToType(sheet(page).getByRole("textbox", { name: "Duration" }));
+  await page.keyboard.type("1");
+  await page.keyboard.press("Enter");
+  await sheet(page).getByRole("button", { name: "Add warm-up" }).tap();
+  await expect(page.getByText("5 min", { exact: true })).toBeVisible();
+  expect((await boxOf(blocks(page).first())).width).toBeGreaterThanOrEqual(44);
+  await blocks(page).first().tap();
+  await expect(sheet(page)).toHaveAccessibleName("Block 1 of 1");
+});
+
+test("in 24 hours even the 30 seconds between two long blocks have a full row", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await openBuilder(page);
+  const durations = [10800, 30, 10770, ...Array<number>(6).fill(10800)];
+  const xml = durations
+    .map((seconds) => `<SteadyState Duration="${seconds}" Power="0.6"/>`)
+    .join("");
+  await page.getByTestId("import-file").setInputFiles({
+    name: "long.zwo",
+    mimeType: "application/xml",
+    buffer: Buffer.from(`<workout_file><name>Long</name><workout>${xml}</workout></workout_file>`),
+  });
+  await expect(page.getByText("1440 min", { exact: true })).toBeVisible();
+  expect((await boxOf(slot(page))).width).toBeGreaterThanOrEqual(44);
+  const list = page.getByRole("button", { name: "Blocks", exact: true });
+  const button = await boxOf(list);
+  expect(button.y + button.height).toBeLessThanOrEqual(
+    (await boxOf(page.getByRole("button", { name: "Save workout" }))).y,
+  );
+  await list.tap();
+  const tiny = sheet(page).getByRole("button", { name: /^Block 2 .*0:30/ });
+  expect((await boxOf(tiny)).height).toBeGreaterThanOrEqual(44);
+  await tiny.tap();
+  await expect(sheet(page)).toHaveAccessibleName("Block 2 of 9");
+  await sheet(page)
+    .getByRole("button", { name: /^Edit block/ })
+    .tap();
+  await expect(sheet(page).getByRole("textbox", { name: "Duration" })).toHaveValue("0:30");
+});
+
+test("the add slot clears Save on a short phone when the block fills the axis", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await openBuilder(page);
+  await page.getByRole("button", { name: "Add first block" }).tap();
+  await addBlock(page, /Recovery/);
+  const add = await boxOf(slot(page));
+  const graph = await boxOf(page.getByRole("region", { name: "Workout graph" }));
+  expect(add.width).toBeGreaterThanOrEqual(44);
+  expect(add.height).toBeGreaterThanOrEqual(44);
+  expect(add.x + add.width).toBeLessThanOrEqual(graph.x + graph.width);
+  expect(add.y + add.height).toBeLessThanOrEqual(
+    (await boxOf(page.getByRole("button", { name: "Save workout" }))).y,
+  );
+  await slot(page).tap();
+  await expect(sheet(page)).toHaveAccessibleName("Add block");
 });

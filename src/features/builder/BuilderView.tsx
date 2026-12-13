@@ -29,6 +29,8 @@ import { emptyDraft } from "../../storage/draftFile";
 import { PrimaryButton, SmallButton } from "../../ui/Button";
 import { ConfirmSheet } from "../../ui/ConfirmSheet";
 import { ImportIcon, PencilIcon } from "../../ui/icons";
+import { Sheet } from "../../ui/Sheet";
+import { OptionRow } from "../../ui/OptionRow";
 import { Message } from "../../ui/Message";
 import { ZoneBadge } from "../../ui/ZoneBadge";
 import { EditFtpSheet } from "../profile/EditFtpSheet";
@@ -43,7 +45,7 @@ import { RampSheet } from "./RampSheet";
 import { SaveChangesSheet } from "./SaveChangesSheet";
 import { SaveWorkoutSheet } from "./SaveWorkoutSheet";
 import { WorkoutFtpSheet } from "./WorkoutFtpSheet";
-import { WorkoutGraph } from "./WorkoutGraph";
+import { describeBlock, WorkoutGraph } from "./WorkoutGraph";
 
 /** The sheet that is open over the Builder, if any. `at` is where a new block goes. */
 type Open =
@@ -54,6 +56,7 @@ type Open =
   | { sheet: "newRamp"; at: number; type: RampType }
   | { sheet: "newIntervals"; at: number }
   | { sheet: "edit"; index: number }
+  | { sheet: "blocks" }
   | { sheet: "actions"; index: number }
   | { sheet: "clear" }
   | { sheet: "save" }
@@ -406,21 +409,12 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
         blocks={blocks}
         ftp={ftp}
         held={saving}
+        onList={() => show({ sheet: "blocks" })}
         onAdd={() => show(adding(blocks.length))}
         onBlock={(index) =>
           show(ftp === null ? { sheet: "ftp", thenAddAt: null } : { sheet: "actions", index })
         }
       />
-
-      {blocks.length > 0 ? (
-        <div className={styles.totals}>
-          <span>
-            <strong>Total {formatDuration(total)}</strong> · {blocks.length}{" "}
-            {blocks.length === 1 ? "block" : "blocks"}
-          </span>
-          <span>Tap a block for options</span>
-        </div>
-      ) : null}
 
       {/* The space that is left goes above the button, as on the design. */}
       <div className={styles.rest} />
@@ -632,6 +626,22 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
           }
           onClose={() => setOpen(null)}
         />
+      ) : null}
+
+      {open?.sheet === "blocks" ? (
+        <Sheet title="Blocks" closeButton onClose={() => setOpen(null)}>
+          <div className={styles.blockList}>
+            {blocks.map((block, index) => (
+              <OptionRow
+                key={index}
+                icon={<PencilIcon size={22} />}
+                title={`Block ${index + 1}`}
+                detail={describeBlock(block, ftp)}
+                onClick={() => setOpen({ sheet: "actions", index })}
+              />
+            ))}
+          </div>
+        </Sheet>
       ) : null}
 
       {open?.sheet === "actions" && edited ? (
