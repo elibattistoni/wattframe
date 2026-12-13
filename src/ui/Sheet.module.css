@@ -35,7 +35,7 @@
   flex-direction: column;
   gap: 14px;
   /* A border keeps the navigation bar outside the scrolling area, even at the top.
-     Keep 28 px in total or at least 16 px of padding above the bar. */
+     Use 28 px total or the bar height plus 16 px, whichever is larger. */
   border-bottom: var(--inset-bottom) solid var(--color-surface);
   padding: 10px calc(var(--gutter) + var(--inset-right))
     max(calc(28px - var(--inset-bottom)), var(--space-4)) calc(var(--gutter) + var(--inset-left));
