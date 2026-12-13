@@ -3,11 +3,13 @@
 The native part of WattFrame that runs a ride. The design and its reasons are in
 [docs/architecture.md](../docs/architecture.md).
 
-| Folder            | What it holds                                                        | State          |
-| ----------------- | -------------------------------------------------------------------- | -------------- |
-| `engine/core/`    | The session logic in plain Kotlin, and a simulated trainer           | Built (R0.2)   |
-| `engine/android/` | The Capacitor plugin around the core: the bridge to the interface    | Built (R0.2)   |
-|                   | Bluetooth, the foreground service and the notification, in that part | Planned (R0.3) |
+| Folder            | What it holds                                                      | State          |
+| ----------------- | ------------------------------------------------------------------ | -------------- |
+| `engine/core/`    | The session logic in plain Kotlin, and a simulated trainer         | Built (R0.2)   |
+|                   | The rules of the rider's device search (`devices/`)                | Built (R0.3)   |
+| `engine/android/` | The Capacitor plugin around the core: the bridge to the interface  | Built (R0.2)   |
+|                   | The device search plugin: permission, Bluetooth scanner            | Built (R0.3)   |
+|                   | Connecting to devices, the foreground service and the notification | Planned (R0.3) |
 
 ## Running the tests
 
@@ -54,6 +56,12 @@ then goes to `android/build/engine-core`, never to `engine/core/build`.
 simulated devices and the recorded rides in `filesDir/sessions`), `AndroidTime` (the clock and
 the timers on that thread) and `WattFrameEnginePlugin`, registered in `MainActivity`. Its
 methods and events are in [docs/architecture.md](../docs/architecture.md), "The engine plugin".
+
+`WattFrameDevicesPlugin` is the search for trainers and sensors: a thin layer over
+`devices/DeviceSearch` in the core, on the main thread, with `AndroidSearchPlatform` reading
+the Nearby devices permission, the Bluetooth adapter and its scanner. It is a plugin of its
+own, apart from the engine. See [docs/architecture.md](../docs/architecture.md), "Device
+search".
 It is built only with the app: `bash scripts/android.sh --no-install` builds it without a phone.
 
 ## Rules for code in `engine/core`
