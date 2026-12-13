@@ -22,7 +22,16 @@ import org.wattframe.engine.TrainerListener
  * pedalling. The same [seed] always gives the same ride.
  *
  * The faults a test needs are methods here: [disconnect], [reconnect], [silent],
- * [ackDelayMs], [answerNextWith] and [dropNextAnswer].
+ * [ackDelayMs], [answerNextWith], [dropNextAnswer], and for control [controlOnConnect],
+ * [answerNextControlWith], [dropNextControlAnswer], [releaseDropsControl] and
+ * [supportsTargetPower].
+ *
+ * Control: by default a connection starts with it, as a trainer that needs no request for
+ * control. A target the trainer gets without control is answered NOT_PERMITTED, and that
+ * answer costs the app its control.
+ *
+ * [invalidate] drops the connection like [disconnect] (or to IDLE without reconnect), and
+ * a test decides when the fresh connection comes, with [reconnect].
  */
 class SimulatedTrainer(
     private val clock: Clock,
@@ -39,6 +48,20 @@ class SimulatedTrainer(
 
     /** While true the trainer stays connected but sends no data. */
     var silent = false
+
+    /** Whether a new connection starts with control. False: the app has to ask for it. */
+    var controlOnConnect = true
+
+    /** Whether a release costs the app its control, as a trainer reset does. */
+    var releaseDropsControl = false
+
+    override var supportsTargetPower = true
+
+    override var hasControl = false
+        private set
+
+    /** Every [invalidate], with its reconnect, in order. */
+    val invalidations = ArrayList<Boolean>()
 
     /** Every target the trainer was asked for, in order. */
     val targetsReceived = ArrayList<Int>()
@@ -61,6 +84,8 @@ class SimulatedTrainer(
     private var ticker: Cancellable? = null
     private var nextAnswer: ControlResult? = null
     private var dropAnswer = false
+    private var nextControlAnswer: ControlResult? = null
+    private var dropControlAnswer = false
 
     /** Each answer on its way carries the connection it belongs to; a lost one is dropped. */
     private var connection = 0
@@ -69,6 +94,7 @@ class SimulatedTrainer(
         if (state == LinkState.READY) return
         val mine = ++connection
         state = LinkState.READY
+        hasControl = controlOnConnect
         lastTickMono = clock.monoMs()
         // Before the listener hears of it: the listener may disconnect again at once.
         scheduleTick(mine)
@@ -78,12 +104,25 @@ class SimulatedTrainer(
     /** The connection drops, as when the trainer is unplugged. */
     fun disconnect() {
         if (state != LinkState.READY) return
+        drop(LinkState.RECONNECTING)
+    }
+
+    override fun invalidate(reconnect: Boolean) {
+        invalidations.add(reconnect)
+        if (state == LinkState.IDLE) return
+        val to = if (reconnect) LinkState.RECONNECTING else LinkState.IDLE
+        if (state == to) return
+        drop(to)
+    }
+
+    private fun drop(to: LinkState) {
         connection++
         ticker?.cancel()
         ticker = null
         // A trainer that lost its controller is back at its own resistance.
         targetW = null
-        state = LinkState.RECONNECTING
+        hasControl = false
+        state = to
         listener?.onLinkState(state)
     }
 
@@ -99,15 +138,41 @@ class SimulatedTrainer(
         dropAnswer = true
     }
 
-    override fun requestControl() {
+    /** The next request for control gets this answer instead of SUCCESS. */
+    fun answerNextControlWith(result: ControlResult) {
+        nextControlAnswer = result
+    }
+
+    /** The next request for control gets no answer at all. */
+    fun dropNextControlAnswer() {
+        dropControlAnswer = true
+    }
+
+    override fun requestControl(): Boolean {
+        if (state != LinkState.READY) return false
         controlRequests++
+        val result = nextControlAnswer ?: ControlResult.SUCCESS
+        nextControlAnswer = null
+        if (dropControlAnswer) {
+            dropControlAnswer = false
+            return true
+        }
+        val sentOn = connection
+        scheduler.schedule(ackDelayMs) {
+            if (sentOn == connection) {
+                hasControl = result == ControlResult.SUCCESS
+                listener?.onControlResponse(result)
+            }
+        }
+        return true
     }
 
     override fun setTargetPower(watts: Int): Boolean {
         if (state != LinkState.READY) return false
         targetsReceived.add(watts)
-        val result = nextAnswer ?: ControlResult.SUCCESS
+        val result = nextAnswer ?: if (hasControl) ControlResult.SUCCESS else ControlResult.NOT_PERMITTED
         nextAnswer = null
+        if (result == ControlResult.NOT_PERMITTED) hasControl = false
         // The trainer acts on a command when it gets it, and answers a moment later. So a
         // release that follows a target wins, whenever the answer to the target arrives.
         if (result == ControlResult.SUCCESS) targetW = watts
@@ -126,6 +191,7 @@ class SimulatedTrainer(
         if (state != LinkState.READY) return
         releases++
         targetW = null
+        if (releaseDropsControl) hasControl = false
     }
 
     /** One packet timer per connection: it stops by itself once [owner] is not the connection. */

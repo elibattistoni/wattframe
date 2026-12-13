@@ -17,6 +17,7 @@ class SimulatedDevicesTest {
     private class Recorder : TrainerListener {
         val packets = ArrayList<TrainerData>()
         val answers = ArrayList<ControlResult>()
+        val controlAnswers = ArrayList<ControlResult>()
         val states = ArrayList<LinkState>()
 
         override fun onLinkState(state: LinkState) {
@@ -29,6 +30,10 @@ class SimulatedDevicesTest {
 
         override fun onTargetResponse(result: ControlResult) {
             answers.add(result)
+        }
+
+        override fun onControlResponse(result: ControlResult) {
+            controlAnswers.add(result)
         }
     }
 
@@ -160,6 +165,8 @@ class SimulatedDevicesTest {
             }
 
             override fun onTargetResponse(result: ControlResult) = Unit
+
+            override fun onControlResponse(result: ControlResult) = Unit
         }
         trainer.connect()
         time.advance(5_000)
@@ -180,6 +187,8 @@ class SimulatedDevicesTest {
             }
 
             override fun onTargetResponse(result: ControlResult) = Unit
+
+            override fun onControlResponse(result: ControlResult) = Unit
         }
         trainer.connect()
         try {
@@ -206,6 +215,8 @@ class SimulatedDevicesTest {
             }
 
             override fun onTargetResponse(result: ControlResult) = Unit
+
+            override fun onControlResponse(result: ControlResult) = Unit
         }
         trainer.connect()
         time.advance(5_000)
@@ -233,5 +244,51 @@ class SimulatedDevicesTest {
         heartRate.connect()
         time.advance(5_000)
         assertEquals(5, beats)
+    }
+
+    @Test
+    fun `a trainer asked for control answers it, and a target without control is not permitted`() {
+        val time = VirtualTime()
+        val recorder = Recorder()
+        val trainer = SimulatedTrainer(time, time)
+        trainer.listener = recorder
+        trainer.controlOnConnect = false
+        trainer.connect()
+        assertFalse(trainer.hasControl)
+
+        trainer.setTargetPower(150)
+        time.advance(200)
+        assertEquals(listOf(ControlResult.NOT_PERMITTED), recorder.answers)
+        assertEquals(null, trainer.targetW)
+
+        assertTrue(trainer.requestControl())
+        time.advance(200)
+        assertEquals(listOf(ControlResult.SUCCESS), recorder.controlAnswers)
+        assertTrue(trainer.hasControl)
+        trainer.setTargetPower(150)
+        time.advance(200)
+        assertEquals(ControlResult.SUCCESS, recorder.answers.last())
+        assertEquals(150, trainer.targetW)
+    }
+
+    @Test
+    fun `an invalidated connection answers nothing, and reconnects only when asked to`() {
+        val time = VirtualTime()
+        val (trainer, recorder) = trainer(time)
+        trainer.ackDelayMs = 500
+        trainer.setTargetPower(150)
+        trainer.invalidate(reconnect = true)
+        assertEquals(LinkState.RECONNECTING, trainer.state)
+        assertFalse(trainer.hasControl)
+        trainer.reconnect()
+        time.advance(1_000)
+        assertTrue(recorder.answers.isEmpty())
+
+        trainer.invalidate(reconnect = false)
+        assertEquals(LinkState.IDLE, trainer.state)
+        assertFalse(trainer.requestControl())
+        assertFalse(trainer.setTargetPower(150))
+        assertEquals(listOf(true, false), trainer.invalidations)
+        assertEquals(listOf(LinkState.READY, LinkState.RECONNECTING, LinkState.READY, LinkState.IDLE), recorder.states)
     }
 }
