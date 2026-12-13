@@ -189,11 +189,13 @@ Rules the engine keeps. Each one has a test named after it:
   a target power, Start answers `CONTROL_UNAVAILABLE` and Resume puts the ride on hold.
   Without control the engine asks for it (`requestControl`, answered through
   `onControlResponse` and bound by the same 3 s):
-  - **Start** answers `STARTING` and asks on the engine's next turn. There is no ride yet
-    and nothing is written to its recording: the ride begins when control is granted, with
-    its clocks starting at that moment. A refusal (`CONTROL_UNAVAILABLE`), a lost connection or a timeout
-    (`TRAINER_NOT_READY`) begins no ride. The listener hears how it ended
-    (`onStartSettled`). `cancelStart` gives up a start that waits.
+  - **Start** answers `STARTING` and asks at once. There is no ride yet and nothing is
+    written to its recording: the ride begins when control is granted, with its clocks
+    starting at that moment. A refusal (`CONTROL_UNAVAILABLE`), a lost connection or a
+    timeout (`TRAINER_NOT_READY`) begins no ride. The listener hears how it ended
+    (`onStartSettled`, with the start's own log), always on a later turn of the engine, so
+    never inside a call that is still running, such as the start itself. `cancelStart`
+    gives up a start that waits.
   - **Resume** answers true and the ride stays as it was until control is granted; then it
     runs. A refusal puts the ride on hold (`control_unavailable`). The app leaving the front
     (`holdForInterruption`) gives up a Resume that waits: a later grant changes nothing, and
@@ -436,9 +438,9 @@ says there is no ride.
 - **A start that waits for control** (R0.3 slice 1) answers `starting`: the ride's folder
   exists meanwhile, `listRides` and `listInterrupted` skip it, and it is removed if the start
   is refused. `Controller.Output.startSettled` then says how it ended (`started`,
-  `trainer_not_ready` or `control_unavailable`), always after `startRide` answered: the
-  engine sends a start's request for control on its next turn, never inside the call, so a
-  link that answers at once still settles the start later. Discard and the app leaving the
+  `trainer_not_ready` or `control_unavailable`), always after `startRide` answered, since
+  the engine reports it on a later turn. The report names the start's own folder, which is
+  the only one its cleanup touches, even when another start already waits. Discard and the app leaving the
   front give such a start up. A folder that cannot be removed, after a start refused at
   once or later, stays and is offered as an interrupted ride; the refusal is reported all
   the same. `startRide` can also answer `control_unavailable` at once. Only a real
