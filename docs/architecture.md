@@ -157,20 +157,48 @@ Rules the engine keeps. Each one has a test named after it:
   last power when it ends.
 - **Pause** releases the resistance and stops the workout clock; the recording goes on.
   **Resume** applies again the target that is due at that moment.
-- **Hold** has three causes: the trainer disconnected, the trainer was silent for more than
-  5 s, or the engine did not run for more than 3 s (also when the app asks for it). A trainer
-  that comes back does not continue the ride, and Resume does nothing until it is back.
+- **Hold** has four causes: the trainer disconnected (also when the engine dropped the
+  connection, see below), the trainer was silent for more than 5 s, the engine did not run
+  for more than 3 s (also when the app asks for it), or the app may not set the trainer's
+  resistance (`control_unavailable`). A trainer that comes back does not continue the ride,
+  and Resume does nothing until it is back.
 - **A late wake never replays targets.** The engine sends only the target that is due now. A
   wake that is more than 3 s late counts as a gap, and that time is not ridden.
-- **One command at a time.** A trainer's answer does not say which command it answers, so
-  the next target is sent only after the last one was answered, or after 3 s without an
-  answer. That also holds for a command given up by a pause, a hold or the end of a ride:
-  an answer that arrives within those 3 s changes nothing and is not taken for the answer
-  to a newer command. **Known limit:** an answer that arrives later than 3 s, when the next
-  command is already out, is taken for that command's answer. If the two answers differ,
-  "applied" is wrong until the next target is sent. Closing it needs a trainer link that
-  can tell such an answer apart, or that resets the connection after a timeout; to decide
-  on a real trainer in R0.3.
+- **One request at a time** (R0.3 slice 1). A trainer's answer does not say which target it
+  answers, so the engine never has more than one request without an answer: a target or a
+  request for control. The next one goes out only after the answer to the last one. That
+  also holds for a request given up by a pause, a hold, the end of a ride or a cancelled
+  start: its answer changes nothing and is not taken for the answer to a newer request.
+- **No answer in 3 s drops the connection.** A request is never sent again on a timeout.
+  The engine calls `TrainerLink.invalidate`: the connection the request went out on is
+  gone, so its answer can never arrive and confirm a later target. A running ride goes on
+  hold (`trainer_disconnected`), a paused ride stays paused, and a ride that ended stays
+  ended. With a ride (running, paused or held) the link connects again by itself; without
+  one it stays down until the rider connects it. Until a fresh connection reports READY,
+  nothing is written to the trainer and Resume does nothing. A timer that fires late
+  because the engine did not run is judged by the gap rule first, so such a ride is held as
+  `interrupted`. Reason: an answer that arrives after the next target went out would be
+  taken for that target's answer, and "applied" would then claim a target the trainer
+  refused, or the other way round. The slowest answer in the feasibility ride took 148 ms.
+- **Control** (R0.3 slice 1). Before the first target of a ride and on the rider's Resume,
+  the engine checks that the trainer can take a target power (`supportsTargetPower`) and
+  that the app holds control on this connection (`hasControl`). If the trainer cannot take
+  a target power, Start answers `CONTROL_UNAVAILABLE` and Resume puts the ride on hold.
+  Without control the engine asks for it (`requestControl`, answered through
+  `onControlResponse` and bound by the same 3 s):
+  - **Start** answers `STARTING`. There is no ride yet and nothing is written to its
+    recording: the ride begins when control is granted, with its clocks starting at that
+    moment. A refusal (`CONTROL_UNAVAILABLE`), a lost connection or a timeout
+    (`TRAINER_NOT_READY`) begins no ride. The listener hears how it ended
+    (`onStartSettled`). `cancelStart` gives up a start that waits.
+  - **Resume** answers true and the ride stays as it was until control is granted; then it
+    runs. A refusal puts the ride on hold (`control_unavailable`).
+  - **"Not permitted"** as the answer to a target puts a running ride on hold
+    (`control_unavailable`) and the next Resume asks for control, whatever the link says it
+    holds.
+  - **The engine asks only on Start and Resume, once.** It never asks again by itself, and a
+    link never asks by itself: control is taken back only by the rider's action. Recording
+    goes on throughout.
 - **The engine finishes one thing before it starts the next.** A callback of a link that
   arrives while the engine is busy (a link may call back from inside a target or a release)
   waits until the engine is done. A ride is over before the trainer is released, so nothing
@@ -184,13 +212,14 @@ Rules the engine keeps. Each one has a test named after it:
   the target counts as not sent and is not repeated, rows are still written, and a ride
   that is ending still ends, with its recording closed and its result delivered once.
 - **Every target is sent from one place**, after the gap rule was checked and only if it is
-  still the target that is due. A target without an answer after 3 s is sent once more, and
-  a trainer that answers "not permitted" is asked for control and gets the target again,
-  once: both go through that same place, so neither a retry nor a request for control is
-  sent after a gap or for a target the workout has moved past. A refused target is not
-  repeated; the next different one is sent. While a target is being tried, the engine does
-  not assume the trainer still holds the one before: if the workout goes back to it, it is
-  sent again. "Applied" is only what the trainer confirmed.
+  still the target that is due, so nothing goes out after a gap or for a target the
+  workout has moved past. A refused target is not repeated; the next different one is sent.
+  While a target waits for its answer, the engine does not assume the trainer still holds
+  the one before: if the workout goes back to it, it is sent again.
+- **Requested, confirmed and measured watts stay apart.** The target (`targetW`) is what the
+  workout asks for; "applied" (`appliedW`) is only what the trainer confirmed with an answer
+  to that target, on the connection it was sent on, and it is cleared by a lost connection,
+  a Pause or lost control; the power (`powerW`) is what the trainer measured.
 - **Silence is judged before the packet that ends it.** A packet that arrives after more
   than 5 s of silence does not undo the gap; what it measured is shown all the same.
 - **No invented values.** Power, cadence and heart rate older than 3 s are missing. Seconds
@@ -395,7 +424,18 @@ says there is no ride.
   clock is `elapsedRealtime`; the timers are `Handler` timers.
 - **The devices are simulated** in R0.2: the trainer and the heart rate monitor of
   `engine/core/sim`, connected when the app starts. The heart rate follows the FTP of the
-  ride. Every ride's header names its source `simulated`.
+  ride. Every ride's header names its source `simulated`. The simulated trainer holds
+  control as soon as it connects and always answers in time, so with it a start never
+  waits for control and the connection is never dropped.
+- **A start that waits for control** (R0.3 slice 1) answers `starting`: the ride's folder
+  exists meanwhile, `listRides` and `listInterrupted` skip it, and it is removed if the start
+  is refused. `Controller.Output.startSettled` then says how it ended (`started`,
+  `trainer_not_ready` or `control_unavailable`). Discard and the app leaving the front give
+  such a start up. `startRide` can also answer `control_unavailable` at once. Only a real
+  trainer causes any of this: the plugin and `engine.ts` take these answers on in R0.3
+  slice 7, where the real links are wired. The state's `holdReason` can already be
+  `control_unavailable` (in `engine.ts`); its view on the Ride screen comes with the R0.3
+  device states.
 - **The app leaving the front puts a running ride on hold** (`handleOnStop`, which also runs
   when the screen is turned off). Without a foreground service nothing keeps the engine
   running in the background, so only the rider's Resume continues, and only once the app is
