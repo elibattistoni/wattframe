@@ -1476,6 +1476,11 @@ used or focused, in every web view; the focus returns to where it was on closing
 open over one another. The dialog covers the screen and dims it, and the sheet is the panel
 at its bottom, so a tap on the dialog itself is a tap outside the sheet.
 
+The panel's bottom border reserves the height of Android's navigation bar. Padding alone
+scrolls with the content, so on tall sheets it protected the last row only after scrolling
+to the end. The border keeps every row above the buttons throughout the scroll. The space
+after the last row is still at least 28 px in total, including at least 16 px above the bar.
+
 System back, a tap outside and a swipe down on the top of the sheet all call the sheet's
 `onClose`, which is always the safe way out: nothing is saved or confirmed. While a sheet is
 saving (`busy`), none of them does anything and its form is locked; it closes by itself when
