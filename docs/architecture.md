@@ -179,16 +179,19 @@ Rules the engine keeps. Each one has a test named after it:
   because the engine did not run is judged by the gap rule first, so such a ride is held as
   `interrupted`. Reason: an answer that arrives after the next target went out would be
   taken for that target's answer, and "applied" would then claim a target the trainer
-  refused, or the other way round. The slowest answer in the feasibility ride took 148 ms.
+  refused, or the other way round. An answer the engine handles before its timer, even if
+  it arrives a little after 3 s, still counts: no other request is out, and a link never
+  answers a request from an earlier connection, so it can only be that request's own
+  answer. The slowest answer in the feasibility ride took 148 ms.
 - **Control** (R0.3 slice 1). Before the first target of a ride and on the rider's Resume,
   the engine checks that the trainer can take a target power (`supportsTargetPower`) and
   that the app holds control on this connection (`hasControl`). If the trainer cannot take
   a target power, Start answers `CONTROL_UNAVAILABLE` and Resume puts the ride on hold.
   Without control the engine asks for it (`requestControl`, answered through
   `onControlResponse` and bound by the same 3 s):
-  - **Start** answers `STARTING`. There is no ride yet and nothing is written to its
-    recording: the ride begins when control is granted, with its clocks starting at that
-    moment. A refusal (`CONTROL_UNAVAILABLE`), a lost connection or a timeout
+  - **Start** answers `STARTING` and asks on the engine's next turn. There is no ride yet
+    and nothing is written to its recording: the ride begins when control is granted, with
+    its clocks starting at that moment. A refusal (`CONTROL_UNAVAILABLE`), a lost connection or a timeout
     (`TRAINER_NOT_READY`) begins no ride. The listener hears how it ended
     (`onStartSettled`). `cancelStart` gives up a start that waits.
   - **Resume** answers true and the ride stays as it was until control is granted; then it
@@ -433,10 +436,12 @@ says there is no ride.
 - **A start that waits for control** (R0.3 slice 1) answers `starting`: the ride's folder
   exists meanwhile, `listRides` and `listInterrupted` skip it, and it is removed if the start
   is refused. `Controller.Output.startSettled` then says how it ended (`started`,
-  `trainer_not_ready` or `control_unavailable`). A start that settles inside the call (a
-  link that answers from inside the request) is answered by `startRide` itself, with no
-  event. Discard and the app leaving the front give such a start up. A folder that cannot be
-  removed stays and is offered as an interrupted ride; the refusal is reported all the same. `startRide` can also answer `control_unavailable` at once. Only a real
+  `trainer_not_ready` or `control_unavailable`), always after `startRide` answered: the
+  engine sends a start's request for control on its next turn, never inside the call, so a
+  link that answers at once still settles the start later. Discard and the app leaving the
+  front give such a start up. A folder that cannot be removed, after a start refused at
+  once or later, stays and is offered as an interrupted ride; the refusal is reported all
+  the same. `startRide` can also answer `control_unavailable` at once. Only a real
   trainer causes any of this: the plugin and `engine.ts` take these answers on in R0.3
   slice 7, where the real links are wired. The state's `holdReason` can already be
   `control_unavailable` (in `engine.ts`); its view on the Ride screen comes with the R0.3
