@@ -60,6 +60,21 @@ test("a search lists each device once, in the order found, and finishes after 30
   expect(done.devices).toHaveLength(3);
 });
 
+test("a search started again while running starts over and finishes 30 s after the second start", async () => {
+  const { plugin } = standIn();
+  await plugin.startSearch();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect((await plugin.getState()).devices).toHaveLength(2);
+
+  expect((await plugin.startSearch()).devices).toEqual([]);
+  await vi.advanceTimersByTimeAsync(2000);
+  expect((await plugin.getState()).devices).toHaveLength(3);
+  await vi.advanceTimersByTimeAsync(SEARCH_MS - 2001);
+  expect((await plugin.getState()).status).toBe("searching");
+  await vi.advanceTimersByTimeAsync(1);
+  expect((await plugin.getState()).status).toBe("finished");
+});
+
 test("closing the search clears the list and nothing arrives after it", async () => {
   const { plugin } = standIn();
   await plugin.startSearch();

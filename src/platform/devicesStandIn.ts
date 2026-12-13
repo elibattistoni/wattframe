@@ -107,6 +107,8 @@ export class DevicesStandIn extends WebPlugin implements WattFrameDevicesPlugin 
     this.rest();
     this.found = [];
     this.failure = null;
+    // A new request, also over a search still running: its timers start again.
+    this.status = "idle";
     this.wanted = true;
     if (this.permission === "not_asked") {
       // The dialog is answered at once: a browser has none.
