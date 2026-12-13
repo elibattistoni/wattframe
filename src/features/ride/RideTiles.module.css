@@ -105,7 +105,8 @@
   white-space: nowrap;
 }
 
-/* Allow two lines for the ramp description without changing the swipe distance. */
+/* The narrower gap and 1.2 line height fit the name and two description lines
+   in 64 px without changing the swipe distance. Recheck both ramps if the type grows. */
 .tile[data-ramp] {
   gap: var(--space-1);
 }
