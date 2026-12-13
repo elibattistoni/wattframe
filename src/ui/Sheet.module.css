@@ -9,7 +9,9 @@
   margin: 0;
   padding: 0;
   border: 0;
-  overflow: hidden;
+  /* showModal() focuses the panel while it is below the screen. With hidden, that
+     scrolls the dialog and fights the slide. Only the panel itself should scroll. */
+  overflow: clip;
   background: var(--color-scrim);
   color: var(--color-text);
   animation: fade 160ms ease-out;

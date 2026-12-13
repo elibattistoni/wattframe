@@ -1482,6 +1482,11 @@ the save is done. The dialog's own `cancel` event (a request to close that did n
 system back) takes the same way out, and if the browser closes the dialog by itself, the
 `close` event tells the app, so the two never disagree.
 
+The full-screen dialog uses `overflow: clip`. With `hidden`, opening the dialog can scroll
+it to the focused panel while the panel is still below the screen. That scroll then unwinds
+as the panel slides up, cancelling the slide and making its top edge jitter. Only the panel
+scrolls, so long forms still work with the keyboard open.
+
 A sheet opens with the focus on itself, so the keyboard stays closed; a sheet with a single
 text field (Edit name) passes the field as `initialFocus`, because the rider came to type.
 On closing, the browser returns the focus to what opened the sheet. If saving removes that

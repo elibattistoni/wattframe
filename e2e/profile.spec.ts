@@ -56,6 +56,28 @@ test("sets the FTP, shows the zones, and keeps both after the app is restarted",
   await expect(newZones).toBeVisible();
 });
 
+test("focusing the sheet leaves it at the start of its slide", async ({ page }) => {
+  await openProfile(page);
+  // Hold the first frame so even a slow test runner sees the position at focus time.
+  const pause = await page.addStyleTag({
+    content: "dialog > section { animation-play-state: paused !important; }",
+  });
+  await page.getByRole("button", { name: "Set FTP" }).tap();
+  const dialog = page.getByRole("dialog");
+  const panel = dialog.locator("section");
+  await expect(panel).toBeFocused();
+  expect(await dialog.evaluate((host) => host.scrollTop)).toBe(0);
+  expect(await panel.evaluate((sheet) => sheet.getBoundingClientRect().top)).toBe(
+    page.viewportSize()?.height,
+  );
+
+  await pause.evaluate((style) => {
+    style.parentNode?.removeChild(style);
+  });
+  await atRest(dialog);
+  await expect(panel).toBeInViewport();
+});
+
 test("back, a tap outside and a swipe down close the sheet without saving", async ({ page }) => {
   await openProfile(page);
   await page.getByRole("button", { name: "Set FTP" }).tap();
