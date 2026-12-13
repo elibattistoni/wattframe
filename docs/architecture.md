@@ -1584,7 +1584,7 @@ while one exists.
     in the page once. The row clips its overflow (`overflow: clip`): a hidden overflow can
     still be scrolled, and the browser would scroll it to a focused tile.
   - **"Change zone?"** (`ZoneChangeSheet.tsx`, board 2c): from → to ("Z3 170 W → Z4 200 W"),
-    one large Switch button with a bar for the 5 s, Cancel. Without a tap it closes after
+    one large Switch button, a 5 s bar just below it, Cancel. Without a tap it closes after
     5 s and changes nothing; Cancel, back, a tap outside and a swipe do the same. While the
     change is on its way nothing closes it and the countdown stands still; a refused change
     closes it (the view shows why), a failed one says so and restarts the 5 s. A ride that
