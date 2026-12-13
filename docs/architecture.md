@@ -192,10 +192,13 @@ Rules the engine keeps. Each one has a test named after it:
     (`TRAINER_NOT_READY`) begins no ride. The listener hears how it ended
     (`onStartSettled`). `cancelStart` gives up a start that waits.
   - **Resume** answers true and the ride stays as it was until control is granted; then it
-    runs. A refusal puts the ride on hold (`control_unavailable`).
+    runs. A refusal puts the ride on hold (`control_unavailable`). The app leaving the front
+    (`holdForInterruption`) gives up a Resume that waits: a later grant changes nothing, and
+    only a new Resume continues the ride.
   - **"Not permitted"** as the answer to a target puts a running ride on hold
     (`control_unavailable`) and the next Resume asks for control, whatever the link says it
-    holds.
+    holds. That also holds for the answer to a target given up by a Pause, when a quick
+    Resume already ran on.
   - **The engine asks only on Start and Resume, once.** It never asks again by itself, and a
     link never asks by itself: control is taken back only by the rider's action. Recording
     goes on throughout.
@@ -430,8 +433,10 @@ says there is no ride.
 - **A start that waits for control** (R0.3 slice 1) answers `starting`: the ride's folder
   exists meanwhile, `listRides` and `listInterrupted` skip it, and it is removed if the start
   is refused. `Controller.Output.startSettled` then says how it ended (`started`,
-  `trainer_not_ready` or `control_unavailable`). Discard and the app leaving the front give
-  such a start up. `startRide` can also answer `control_unavailable` at once. Only a real
+  `trainer_not_ready` or `control_unavailable`). A start that settles inside the call (a
+  link that answers from inside the request) is answered by `startRide` itself, with no
+  event. Discard and the app leaving the front give such a start up. A folder that cannot be
+  removed stays and is offered as an interrupted ride; the refusal is reported all the same. `startRide` can also answer `control_unavailable` at once. Only a real
   trainer causes any of this: the plugin and `engine.ts` take these answers on in R0.3
   slice 7, where the real links are wired. The state's `holdReason` can already be
   `control_unavailable` (in `engine.ts`); its view on the Ride screen comes with the R0.3
