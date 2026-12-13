@@ -105,6 +105,16 @@
   white-space: nowrap;
 }
 
+/* Allow two lines for the ramp description without changing the swipe distance. */
+.tile[data-ramp] {
+  gap: var(--space-1);
+}
+
+.tile[data-ramp] .detail {
+  white-space: normal;
+  line-height: 1.2;
+}
+
 .dots {
   margin-top: 2px;
   display: flex;

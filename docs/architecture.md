@@ -1373,6 +1373,8 @@ while one exists.
     from the keyboard (Tab after a swipe, or back from a sheet opened with Enter) brings its
     tile to the centre and keeps it there; a press only takes the Tab stop, so the row never
     moves under the pointer before a tap or a swipe is decided.
+    The ramp descriptions wrap to two lines inside the same 120 px tile so a swipe still
+    moves one tile per 128 px, including the gap.
     The loop moves the tiles that leave one side to the other, out of sight, so every tile is
     in the page once. The row clips its overflow (`overflow: clip`): a hidden overflow can
     still be scrolled, and the browser would scroll it to a focused tile.

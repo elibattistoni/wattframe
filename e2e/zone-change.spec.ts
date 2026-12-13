@@ -93,6 +93,30 @@ test("without a tap the sheet closes after 5 s, and the ride goes on in its zone
   await expect(tile(page, /Tempo/)).toHaveAttribute("aria-checked", "true");
 });
 
+test("both ramp descriptions fit inside their tiles at the loop boundary", async ({ page }) => {
+  await rideIn(page, "Warm-up");
+  await page.evaluate(() => document.fonts.ready);
+  for (const label of ["Power ramps up", "Power ramps down"]) {
+    const ramp = tiles(page).getByText(label, { exact: true });
+    const fits = await ramp.evaluate((detail) => {
+      const button = detail.closest("button");
+      const row = detail.closest('[role="radiogroup"]');
+      if (!button || !row) return false;
+      const tile = button.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(detail);
+      const text = range.getBoundingClientRect();
+      return (
+        text.left >= tile.left &&
+        text.right <= tile.right &&
+        text.bottom <= tile.bottom &&
+        tile.bottom <= row.getBoundingClientRect().bottom
+      );
+    });
+    expect(fits, label).toBe(true);
+  }
+});
+
 test("a swipe looks through the tiles and opens nothing; the row loops", async ({ page }) => {
   await rideIn(page, "Tempo");
   const row = tiles(page);
