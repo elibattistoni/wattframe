@@ -763,8 +763,8 @@ blocks again all compare both, so a change of FTP alone is a change that can be 
 
 **Typing an FTP.** Edit FTP and Workout FTP use the same selection as the Builder's
 block fields (`useSelectOnFocus`). Focus selects the digits on the next frame, after the
-browser places its caret. Input or blur cancels the selection. The zones still update as
-the rider types.
+browser places its caret. Typing or leaving the field before that frame cancels the
+pending selection. The zones still update as the rider types.
 
 **First launch.** While no FTP is saved, the Planned tab shows a welcome with one step, "Set
 your FTP", in place of the workout list (`src/features/workouts/FirstLaunch.tsx`). The step

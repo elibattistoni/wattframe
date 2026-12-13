@@ -14,6 +14,7 @@ export function useSelectOnFocus() {
     if (field.readOnly) return;
     frame.current = requestAnimationFrame(() => {
       frame.current = 0;
+      // A sheet may close or start saving before the frame runs.
       if (field.isConnected && !field.readOnly) field.select();
     });
   }

@@ -11,8 +11,8 @@ import {
 import { zoneRanges } from "../../domain/zones";
 import { PrimaryButton, SecondaryButton, StepButton } from "../../ui/Button";
 import { Sheet } from "../../ui/Sheet";
-import { ZoneChanges } from "../profile/ZoneChanges";
 import { useSelectOnFocus } from "../../ui/useSelectOnFocus";
+import { ZoneChanges } from "../profile/ZoneChanges";
 import styles from "./WorkoutFtpSheet.module.css";
 
 interface WorkoutFtpSheetProps {

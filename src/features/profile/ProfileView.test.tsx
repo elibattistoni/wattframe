@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { App } from "../../App";
 import { listenToSystemBack } from "../../platform/systemBack";
 import { memoryFileStore } from "../../storage/fileStore";
@@ -243,7 +243,11 @@ test("while a save is running the sheet cannot be dismissed or changed, and it c
   type("210");
 
   const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save 210 W" });
+  const select = vi.spyOn(field(), "select");
+  fireEvent.focus(field());
   fireEvent.click(save);
+  await new Promise((resolve) => requestAnimationFrame(resolve));
+  expect(select).not.toHaveBeenCalled();
   fireEvent.click(save);
   fireEvent.submit(field());
 
@@ -627,4 +631,20 @@ test("Block change alerts are on at first; the switch turns the sound and the ed
   await waitFor(() =>
     expect(JSON.parse(store.files.get("ride.json") ?? "{}").blockAlerts).toBe(true),
   );
+});
+
+test("Edit FTP never selects over a keystroke or after leaving the field", async () => {
+  openProfile(205);
+  fireEvent.click(screen.getByRole("button", { name: "Edit FTP" }));
+  const input = field();
+  const select = vi.spyOn(input, "select");
+  fireEvent.focus(input);
+  fireEvent.input(input, { target: { value: "2" } });
+  await new Promise((resolve) => requestAnimationFrame(resolve));
+  expect(select).not.toHaveBeenCalled();
+
+  fireEvent.focus(input);
+  fireEvent.blur(input);
+  await new Promise((resolve) => requestAnimationFrame(resolve));
+  expect(select).not.toHaveBeenCalled();
 });
