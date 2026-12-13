@@ -198,4 +198,16 @@ class RequestsTest {
         val accents = "è".repeat(Requests.MAX_LABEL_BYTES / 2 + 1)
         assertFailsWith<BadRequest> { Requests.freeTarget(mapOf("watts" to 100, "label" to accents)) }
     }
+
+    @Test
+    fun `block alerts are on unless the start turns them off, and only true or false is taken`() {
+        val steps = listOf(step(0, 60, 100, 0))
+        assertEquals(true, Requests.start(mapOf("mode" to "plan", "steps" to steps)).blockAlerts)
+        assertEquals(true, Requests.start(mapOf("mode" to "plan", "steps" to steps, "blockAlerts" to null)).blockAlerts)
+        assertEquals(false, Requests.start(mapOf("mode" to "plan", "steps" to steps, "blockAlerts" to false)).blockAlerts)
+        assertFailsWith<BadRequest> { Requests.start(mapOf("mode" to "plan", "steps" to steps, "blockAlerts" to "false")) }
+        assertFailsWith<BadRequest> { Requests.start(mapOf("mode" to "plan", "steps" to steps, "blockAlerts" to 0)) }
+        assertEquals(false, Requests.blockAlerts(mapOf("on" to false)))
+        assertFailsWith<BadRequest> { Requests.blockAlerts(mapOf("on" to null)) }
+    }
 }

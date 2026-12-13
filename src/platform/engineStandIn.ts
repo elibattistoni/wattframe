@@ -278,6 +278,13 @@ function given(value: unknown): boolean {
   return value !== undefined && value !== null;
 }
 
+/** True or false, and nothing else. */
+function flag(value: unknown, name: string): boolean {
+  if (typeof value !== "boolean")
+    throw new BadRequest(`${name} is not true or false: ${String(value)}`);
+  return value;
+}
+
 function asObject(value: unknown, name: string): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new BadRequest(`${name} is not an object`);
@@ -372,6 +379,9 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
    */
   private issued = new Set<string>();
 
+  /** The rider's choice of block change alerts, as the engine keeps it. */
+  private blockAlerts = true;
+
   constructor() {
     super();
     if (typeof document !== "undefined") {
@@ -391,6 +401,7 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
       const req = asObject(request, "request");
       const ftp = given(req.ftp) ? whole(req.ftp, "ftp", 1, MAX_TARGET_W) : null;
       text(req.info, "info", MAX_INFO_BYTES);
+      const blockAlerts = given(req.blockAlerts) ? flag(req.blockAlerts, "blockAlerts") : true;
       let steps: StandInStep[];
       let mode: RideMode;
       if (req.mode === "plan") {
@@ -414,6 +425,7 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
         starts.push(at);
         at += step.durationMs;
       }
+      this.blockAlerts = blockAlerts;
       const now = monoNow();
       const startedWallMs = Date.now();
       const id = this.freeId(rideId(startedWallMs));
@@ -489,6 +501,24 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
         ride.record.steps.push(recordedStep(ride.stepIndex, Math.round(ride.workoutMs), step));
         return true;
       });
+    } catch (e) {
+      return Promise.reject(e);
+    }
+  }
+
+  /**
+   * Takes the choice and checks it as the engine does. The stand-in sends no alerts: it
+   * moves one second at a time, too coarse for an alert's moment.
+   */
+  setBlockAlerts(request: { on: boolean }): Promise<CommandAnswer> {
+    try {
+      const req = asObject(request, "request");
+      if (!given(req.on)) throw new BadRequest("on is missing");
+      const on = flag(req.on, "on");
+      const done = on !== this.blockAlerts;
+      this.blockAlerts = on;
+      this.current();
+      return Promise.resolve({ done, state: this.state() });
     } catch (e) {
       return Promise.reject(e);
     }

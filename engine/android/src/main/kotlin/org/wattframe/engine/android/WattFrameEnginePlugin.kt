@@ -19,7 +19,8 @@ import org.wattframe.engine.bridge.RecordingFailed
  * recorded rides, `setRideInfo`, `deleteRide`, `finishInterrupted` and `discardInterrupted` with
  * `{ done }`. Events: `update` (the state, at least once a second during a ride) and
  * `rideEnded` (kept until the interface listens, so an end is not lost while the web view is
- * away). Answers and events go out on Capacitor's own plugin thread, where it keeps its
+ * away), and `blockAlert` (a block change is coming; not kept, and nothing in the interface
+ * listens to it yet: the alert over other apps uses it, R0.3 slice 13). Answers and events go out on Capacitor's own plugin thread, where it keeps its
  * listeners: Capacitor does not lock them.
  *
  * Only the plugin attached to the engine acts: when the activity is made again, calls and
@@ -52,6 +53,11 @@ class WattFrameEnginePlugin : Plugin() {
             override fun rideEnded(result: Map<String, Any?>) {
                 publish(RIDE_ENDED, Json.toObject(result), retain = true)
             }
+
+            override fun blockAlert(alert: Map<String, Any?>) {
+                // Not kept: an alert heard late is no alert.
+                publish(BLOCK_ALERT, Json.toObject(alert), retain = false)
+            }
         }
         host.run { controller ->
             controller.output = output
@@ -79,6 +85,9 @@ class WattFrameEnginePlugin : Plugin() {
 
     @PluginMethod
     fun changeTarget(call: PluginCall) = respond(call, "changeTarget")
+
+    @PluginMethod
+    fun setBlockAlerts(call: PluginCall) = respond(call, "setBlockAlerts")
 
     @PluginMethod
     fun listRides(call: PluginCall) = respond(call, "listRides")
@@ -168,5 +177,6 @@ class WattFrameEnginePlugin : Plugin() {
         const val GET_STATE = "getState"
         const val UPDATE = "update"
         const val RIDE_ENDED = "rideEnded"
+        const val BLOCK_ALERT = "blockAlert"
     }
 }

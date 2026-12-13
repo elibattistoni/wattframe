@@ -31,6 +31,7 @@ class ControllerTest {
     private val controller = Controller(engine, store, time, "simulated") { ftp -> heartRate.ftpW = ftp ?: 200 }
     private val updates = ArrayList<Map<String, Any?>>()
     private val ended = ArrayList<Map<String, Any?>>()
+    private val alerts = ArrayList<Map<String, Any?>>()
 
     init {
         controller.output = object : Controller.Output {
@@ -40,6 +41,10 @@ class ControllerTest {
 
             override fun rideEnded(result: Map<String, Any?>) {
                 ended.add(result)
+            }
+
+            override fun blockAlert(alert: Map<String, Any?>) {
+                alerts.add(alert)
             }
         }
         trainer.connect()
@@ -1094,5 +1099,80 @@ class ControllerTest {
         assertNull(stateOf(answer)["rideId"])
         // The folder stayed: it is offered as an interrupted ride.
         assertEquals(1, store.ids().size)
+    }
+
+    // ------------------------------------------------- block change alerts
+
+    @Test
+    fun `a block change alert goes to the output, naming the ride, the step and the next block`() {
+        val id = stateOf(controller.start(plan))["rideId"]
+        time.advance(4_999)
+        assertEquals(emptyList(), alerts)
+        time.advance(1)
+        assertEquals(
+            listOf(mapOf("rideId" to id, "stepIndex" to 0, "nextStepLabel" to "1", "changeInMs" to 5_000L)),
+            alerts,
+        )
+        // The last step has none.
+        time.advance(11_000)
+        assertEquals(1, alerts.size)
+        assertEquals(1, ended.size)
+    }
+
+    @Test
+    fun `a ride started with block alerts off has none, until they are turned on before a mark`() {
+        val threeSteps = plan + (
+            "steps" to listOf(
+                mapOf("start" to 0, "duration" to 10, "watts" to 150, "block" to 0),
+                mapOf("start" to 10, "duration" to 10, "watts" to 200, "block" to 1),
+                mapOf("start" to 20, "duration" to 5, "watts" to 150, "block" to 2),
+            )
+        )
+        controller.handle("startRide", threeSteps + ("blockAlerts" to false))
+        time.advance(6_000)
+        assertEquals(emptyList(), alerts)
+        // Turned on after the first mark: that alert never comes, the next one does.
+        assertEquals(true, controller.handle("setBlockAlerts", mapOf("on" to true)).body["done"])
+        assertEquals(false, controller.handle("setBlockAlerts", mapOf("on" to true)).body["done"])
+        time.advance(9_000)
+        assertEquals(listOf(1), alerts.map { it["stepIndex"] })
+    }
+
+    @Test
+    fun `setBlockAlerts works with no ride, and the next ride's start sets the choice again`() {
+        val answer = controller.handle("setBlockAlerts", mapOf("on" to false))
+        assertEquals(true, answer.body["done"])
+        assertFalse(answer.rideExists)
+        // The start's own choice wins: on, since the request leaves it out.
+        controller.start(plan)
+        time.advance(6_000)
+        assertEquals(1, alerts.size)
+    }
+
+    @Test
+    fun `an alert while no screen is attached is not kept for the next one`() {
+        controller.start(plan)
+        controller.output = null
+        time.advance(6_000)
+        val later = ArrayList<Map<String, Any?>>()
+        controller.output = object : Controller.Output {
+            override fun update(state: Map<String, Any?>) {}
+
+            override fun rideEnded(result: Map<String, Any?>) {}
+
+            override fun blockAlert(alert: Map<String, Any?>) {
+                later.add(alert)
+            }
+        }
+        time.advance(10_000)
+        assertEquals(emptyList(), later)
+        assertEquals(emptyList(), alerts)
+    }
+
+    @Test
+    fun `setBlockAlerts needs on, as true or false`() {
+        assertFailsWith<BadRequest> { controller.handle("setBlockAlerts", emptyMap()) }
+        assertFailsWith<BadRequest> { controller.handle("setBlockAlerts", mapOf("on" to "yes")) }
+        assertFailsWith<BadRequest> { controller.handle("setBlockAlerts", mapOf("on" to 1)) }
     }
 }

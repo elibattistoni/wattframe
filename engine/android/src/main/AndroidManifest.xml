@@ -1,3 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- No permission and no service: R0.2 rides a simulated trainer with the app in front. -->
-<manifest />
+<!--
+  Bluetooth: Android's "Nearby devices" permission, asked only when the rider starts a search
+  ("Add device"). WattFrame never works out where the phone is, so the scan declares
+  neverForLocation and no location permission is asked. Android then leaves some beacons out
+  of the results; trainers and sensors are not beacons.
+  No service yet: rides run with the app in front until the foreground service (R0.3 slice 11).
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+
+    <!-- Not required: without Bluetooth the app still builds workouts and rides the simulated trainer. -->
+    <uses-feature
+        android:name="android.hardware.bluetooth_le"
+        android:required="false" />
+</manifest>

@@ -1,8 +1,24 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 const sheet = (page: Page) => page.getByRole("dialog");
 const nav = (page: Page, name: string) =>
   page.getByRole("navigation", { name: "Main" }).getByRole("button", { name }).tap();
+
+async function replaceFtp(field: Locator, watts: string) {
+  await field.tap();
+  await expect
+    .poll(() =>
+      field.evaluate(
+        (input: HTMLInputElement) =>
+          input.selectionStart === 0 &&
+          input.selectionEnd === input.value.length &&
+          input.value !== "",
+      ),
+    )
+    .toBe(true);
+  await field.pressSequentially(watts);
+  await expect(field).toHaveValue(watts);
+}
 
 /** A rider with an FTP of 205 W, in the Builder with one Threshold block (200 W). */
 async function builderWithBlock(page: Page) {
@@ -31,7 +47,7 @@ test("a custom FTP gives the workout other watts, and a Profile change leaves it
     .getByRole("radio", { name: /^Custom, only for this workout/ })
     .check();
   const field = sheet(page).getByRole("textbox", { name: "Custom FTP in watts" });
-  await field.fill("220");
+  await replaceFtp(field, "220");
   const zones = sheet(page).getByRole("list", { name: "Zones in this workout at 220 W" });
   await expect(zones.getByRole("listitem").first()).toContainText("0–113");
   await expect(zones.getByRole("listitem").first()).toContainText("0–121 W");
@@ -57,7 +73,7 @@ test("a custom FTP gives the workout other watts, and a Profile change leaves it
   await page.getByRole("button", { name: "Workouts" }).tap();
   await nav(page, "Profile");
   await page.getByRole("button", { name: "Edit FTP" }).tap();
-  await sheet(page).getByRole("textbox", { name: "FTP in watts" }).fill("250");
+  await replaceFtp(sheet(page).getByRole("textbox", { name: "FTP in watts" }), "250");
   await sheet(page).getByRole("button", { name: "Save 250 W" }).tap();
   await expect(sheet(page)).toHaveCount(0);
   await nav(page, "Workouts");

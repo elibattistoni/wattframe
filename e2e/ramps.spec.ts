@@ -121,7 +121,15 @@ test("a workout with a warm-up and a cool-down is saved and shown with both ramp
   await expect(sheet(page).getByRole("textbox")).toHaveValue("10′ Threshold");
   await sheet(page).getByRole("button", { name: "Save", exact: true }).tap();
 
-  await page.getByRole("button", { name: /^10′ Threshold/ }).tap();
+  const row = page.getByRole("button", { name: /^10′ Threshold/ });
+  await expect(row.locator("g[data-ramp] polygon")).toHaveCount(2);
+  const colours = await row
+    .locator("stop")
+    .evaluateAll((stops) => stops.map((stop) => getComputedStyle(stop).stopColor));
+  expect(colours).toHaveLength(4);
+  expect(colours[0]).not.toBe(colours[1]);
+  expect(colours.slice(2)).toEqual([colours[1], colours[0]]);
+  await row.tap();
   await expect(page.getByText("Threshold · 30 min · FTP 205 W")).toBeVisible();
   await expect(page.getByText("10:00 · 92→154 W")).toBeVisible();
   await expect(page.getByText("10:00 · 133→82 W")).toBeVisible();

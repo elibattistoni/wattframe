@@ -16,6 +16,8 @@ class StartRequest(
     val ftpW: Int?,
     /** What the interface keeps with the ride (see `SessionStore.create`). Stored, never read. */
     val info: String?,
+    /** Whether block change alerts go out ("Block change alerts" on Profile). */
+    val blockAlerts: Boolean,
 )
 
 /**
@@ -47,20 +49,30 @@ object Requests {
     const val MAX_LABEL_BYTES = 100
 
     /**
-     * `{ mode: "plan", steps, ftp?, info? }` or `{ mode: "free", target, ftp?, info? }`.
-     * A free ride starts with the one target the rider chose (see [freeTarget]).
+     * `{ mode: "plan", steps, ftp?, info?, blockAlerts? }` or
+     * `{ mode: "free", target, ftp?, info?, blockAlerts? }`. A free ride starts with the one
+     * target the rider chose (see [freeTarget]). Without `blockAlerts` the alerts are on, as
+     * the rider's choice is until it is turned off.
      */
     fun start(request: Map<String, Any?>): StartRequest {
         val ftpW = request["ftp"]?.let { whole(it, "ftp", 1L..Step.MAX_TARGET_W.toLong()).toInt() }
         val info = request["info"]?.let(::info)
+        val blockAlerts = request["blockAlerts"]?.let { flag(it, "blockAlerts") } ?: true
         val setup = when (val mode = request["mode"]) {
             "plan" -> RideSetup(RideMode.PLAN, planSteps(request["steps"]))
             "free" -> RideSetup(RideMode.FREE, listOf(freeTarget(asMap(request["target"], "target"))))
             else -> throw BadRequest("unknown mode: $mode")
         }
         setup.problem()?.let { throw BadRequest(it) }
-        return StartRequest(setup, ftpW, info)
+        return StartRequest(setup, ftpW, info, blockAlerts)
     }
+
+    /** `{ on }`: block change alerts on or off. */
+    fun blockAlerts(request: Map<String, Any?>): Boolean =
+        flag(request["on"] ?: throw BadRequest("on is missing"), "on")
+
+    private fun flag(value: Any, name: String): Boolean =
+        value as? Boolean ?: throw BadRequest("$name is not true or false: $value")
 
     /**
      * A target the rider chose in free mode: `{ watts, toWatts?, seconds?, label? }`.

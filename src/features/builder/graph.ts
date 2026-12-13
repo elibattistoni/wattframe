@@ -10,16 +10,16 @@ import {
 import { ZONES, type ZoneId } from "../../domain/zones";
 
 /**
- * The geometry of the workout graph, in the units of the design board: a drawing 358 wide
+ * The geometry of the workout graph, in the units of the design board: a drawing 381 wide
  * and 198 tall, with the plot between x 34 and 322 and between y 8 and 176 (0 W).
  */
-export const GRAPH = { width: 358, height: 198, left: 34, right: 322, top: 8, base: 176 } as const;
+export const GRAPH = { width: 381, height: 198, left: 34, right: 322, top: 8, base: 176 } as const;
 
 /** How tall the FTP is: the board draws the FTP line at y 48.4. */
 const FTP_HEIGHT = 127.6;
-/** The empty slot is at least this tall, so it stays easy to tap (44 px on a 360 px screen). */
-const SLOT_MIN_HEIGHT = 46;
-const SLOT_WIDTH = 40;
+/** The empty slot is at least this tall, so it stays easy to tap (55 units give 44 px on a 320 px screen). */
+const SLOT_MIN_HEIGHT = 55;
+const SLOT_WIDTH = 55;
 /** A block is never thinner or lower than this, so a short block or 0 W can still be seen. */
 const BLOCK_MIN = 2;
 
@@ -60,19 +60,22 @@ export function zoneBands(): { zone: ZoneId; y: number; height: number }[] {
   });
 }
 
-/** The minutes the time axis shows: 60, or the next half hour that holds the workout. */
+/** Short drafts grow in five-minute steps. From an hour on, keep the half-hour steps. */
 export function axisMinutes(seconds: number): number {
-  return seconds <= 3600 ? 60 : Math.ceil(seconds / 1800) * 30;
+  if (seconds === 0) return 60;
+  const step = seconds <= 30 * 60 ? 5 : seconds <= 60 * 60 ? 10 : 30;
+  return Math.ceil(seconds / (step * 60)) * step;
 }
 
 export function xOfSeconds(seconds: number, axis: number): number {
   return GRAPH.left + (seconds / (axis * 60)) * (GRAPH.right - GRAPH.left);
 }
 
-/** Seven marks from 0 to the end of the axis. */
+/** Include both ends with at most seven whole-minute labels. */
 export function axisTicks(axis: number): { x: number; minutes: number }[] {
-  return Array.from({ length: 7 }, (_, index) => {
-    const minutes = (axis / 6) * index;
+  const count = axis % 6 === 0 ? 6 : 5;
+  return Array.from({ length: count + 1 }, (_, index) => {
+    const minutes = (axis / count) * index;
     return { x: xOfSeconds(minutes * 60, axis), minutes };
   });
 }
@@ -153,5 +156,5 @@ export function slotBox(blocks: readonly Block[], axis: number): Box {
   }
   const x = xOfSeconds(totalSeconds(blocks), axis) + 2;
   const y = Math.min(yOfPower(endPower(last)), GRAPH.base - SLOT_MIN_HEIGHT);
-  return { x, y, width: Math.min(SLOT_WIDTH, GRAPH.width - 2 - x), height: GRAPH.base - y };
+  return { x, y, width: SLOT_WIDTH, height: GRAPH.base - y };
 }

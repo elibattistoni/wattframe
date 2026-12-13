@@ -29,6 +29,8 @@ import { emptyDraft } from "../../storage/draftFile";
 import { PrimaryButton, SmallButton } from "../../ui/Button";
 import { ConfirmSheet } from "../../ui/ConfirmSheet";
 import { ImportIcon, PencilIcon } from "../../ui/icons";
+import { Sheet } from "../../ui/Sheet";
+import { OptionRow } from "../../ui/OptionRow";
 import { Message } from "../../ui/Message";
 import { ZoneBadge } from "../../ui/ZoneBadge";
 import { EditFtpSheet } from "../profile/EditFtpSheet";
@@ -43,7 +45,7 @@ import { RampSheet } from "./RampSheet";
 import { SaveChangesSheet } from "./SaveChangesSheet";
 import { SaveWorkoutSheet } from "./SaveWorkoutSheet";
 import { WorkoutFtpSheet } from "./WorkoutFtpSheet";
-import { WorkoutGraph } from "./WorkoutGraph";
+import { describeBlock, WorkoutGraph } from "./WorkoutGraph";
 
 /** The sheet that is open over the Builder, if any. `at` is where a new block goes. */
 type Open =
@@ -54,6 +56,7 @@ type Open =
   | { sheet: "newRamp"; at: number; type: RampType }
   | { sheet: "newIntervals"; at: number }
   | { sheet: "edit"; index: number }
+  | { sheet: "blocks" }
   | { sheet: "actions"; index: number }
   | { sheet: "clear" }
   | { sheet: "save" }
@@ -79,6 +82,8 @@ async function readWorkoutFile(file: File) {
   }
   return parseZwo(text, file.name);
 }
+
+type FocusTarget = string | { fallback: string };
 
 interface BuilderViewProps {
   /** The workout was saved as a planned workout, under this id. */
@@ -114,7 +119,7 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
   const [cancelFailed, setCancelFailed] = useState(false);
   const viewRef = useRef<HTMLDivElement>(null);
   /** What gets the focus once the sheets are closed, when what had it is gone. */
-  const focusNext = useRef<string | null>(null);
+  const focusNext = useRef<FocusTarget | null>(null);
   /** True from the moment the FTP sheet saved until it closed. */
   const ftpSaved = useRef(false);
   /** The phone's file picker: a file field the Import button opens. */
@@ -149,10 +154,12 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
   // change on the screen, after the closing sheet has given the focus back.
   useLayoutEffect(() => {
     if (open !== null || focusNext.current === null) return;
-    const target = viewRef.current?.querySelector<HTMLElement>(
-      `[data-focus="${focusNext.current}"]`,
-    );
+    const next = focusNext.current;
     focusNext.current = null;
+    // Keep the dialog's normal return to Blocks or the original graph button.
+    if (typeof next !== "string" && document.activeElement !== document.body) return;
+    const name = typeof next === "string" ? next : next.fallback;
+    const target = viewRef.current?.querySelector<HTMLElement>(`[data-focus="${name}"]`);
     target?.focus({ preventScroll: true });
   });
 
@@ -161,9 +168,19 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
   useEffect(() => forgetUndo, [forgetUndo]);
 
   /** Writes the workout. Only a deletion can be undone afterwards. */
-  async function change(next: Block[], after: { focus?: string; deleted?: Deleted } = {}) {
+  async function change(next: Block[], after: { focus?: FocusTarget; deleted?: Deleted } = {}) {
     await saveBlocks(next, { deleted: after.deleted });
     focusNext.current = after.focus ?? null;
+  }
+
+  // The Blocks button can disappear if the edited block now fits the graph.
+  function saveEdit(at: number, block: Block) {
+    return change(
+      blocks.map((item, index) => (index === at ? block : item)),
+      {
+        focus: { fallback: `block-${at}` },
+      },
+    );
   }
 
   /**
@@ -406,21 +423,12 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
         blocks={blocks}
         ftp={ftp}
         held={saving}
+        onList={() => show({ sheet: "blocks" })}
         onAdd={() => show(adding(blocks.length))}
         onBlock={(index) =>
           show(ftp === null ? { sheet: "ftp", thenAddAt: null } : { sheet: "actions", index })
         }
       />
-
-      {blocks.length > 0 ? (
-        <div className={styles.totals}>
-          <span>
-            <strong>Total {formatDuration(total)}</strong> · {blocks.length}{" "}
-            {blocks.length === 1 ? "block" : "blocks"}
-          </span>
-          <span>Tap a block for options</span>
-        </div>
-      ) : null}
 
       {/* The space that is left goes above the button, as on the design. */}
       <div className={styles.rest} />
@@ -596,9 +604,7 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
           place={`Block ${open.index + 1} of ${blocks.length} · intervals`}
           ftp={ftp}
           block={edited}
-          onSave={(block) =>
-            change(blocks.map((item, index) => (index === open.index ? block : item)))
-          }
+          onSave={(block) => saveEdit(open.index, block)}
           onClose={() => setOpen(null)}
         />
       ) : null}
@@ -612,9 +618,7 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
           from={edited.from}
           to={edited.to}
           seconds={edited.seconds}
-          onSave={(block) =>
-            change(blocks.map((item, index) => (index === open.index ? block : item)))
-          }
+          onSave={(block) => saveEdit(open.index, block)}
           onClose={() => setOpen(null)}
         />
       ) : null}
@@ -627,11 +631,25 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
           watts={wattsOf(edited.power, ftp)}
           power={edited.power}
           seconds={edited.seconds}
-          onSave={(block) =>
-            change(blocks.map((item, index) => (index === open.index ? block : item)))
-          }
+          onSave={(block) => saveEdit(open.index, block)}
           onClose={() => setOpen(null)}
         />
+      ) : null}
+
+      {open?.sheet === "blocks" ? (
+        <Sheet title="Blocks" closeButton onClose={() => setOpen(null)}>
+          <div className={styles.blockList}>
+            {blocks.map((block, index) => (
+              <OptionRow
+                key={index}
+                icon={<span aria-hidden="true">{index + 1}</span>}
+                title={`Block ${index + 1}`}
+                detail={describeBlock(block, ftp)}
+                onClick={() => setOpen({ sheet: "actions", index })}
+              />
+            ))}
+          </div>
+        </Sheet>
       ) : null}
 
       {open?.sheet === "actions" && edited ? (

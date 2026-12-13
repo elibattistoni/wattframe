@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useDoneByWorkout } from "../../app/CompletedRidesContext";
 import { useEngine } from "../../app/EngineContext";
 import { useProfile } from "../../app/ProfileContext";
+import { useRideSettings } from "../../app/RideSettingsContext";
 import { useWorkouts } from "../../app/WorkoutsContext";
 import { categoryOfWorkout } from "../../domain/category";
 import { formatDay, formatMinutes } from "../../domain/dates";
@@ -75,6 +76,7 @@ export function PlannedPanel({
   const { profile, saveFtp } = useProfile();
   const { workouts } = useWorkouts();
   const { state, refresh, startRide, starting } = useEngine();
+  const { blockAlerts } = useRideSettings().settings;
   const { ftp } = profile;
   const chosen: RideWorkout | undefined =
     ftp === null ? undefined : (rideAgain ?? workouts.find((workout) => workout.id === workoutId));
@@ -96,7 +98,7 @@ export function PlannedPanel({
     setProblem(null);
     onStart?.();
     try {
-      const { result } = await startRide(planRequest(workout, ftp));
+      const { result } = await startRide(planRequest(workout, ftp, blockAlerts));
       // A ride that was already running is shown, not started again. Either way the view
       // follows the engine: it reads the state now rather than wait for an update.
       if (result === "started" || result === "already_riding") refresh();

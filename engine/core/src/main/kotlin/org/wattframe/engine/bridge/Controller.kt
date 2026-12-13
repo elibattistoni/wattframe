@@ -1,5 +1,6 @@
 package org.wattframe.engine.bridge
 
+import org.wattframe.engine.BlockAlert
 import org.wattframe.engine.Clock
 import org.wattframe.engine.EndReason
 import org.wattframe.engine.RideLog
@@ -53,6 +54,12 @@ class Controller(
          * on from R0.3 slice 7.
          */
         fun startSettled(result: Map<String, Any?>) {}
+
+        /**
+         * A block change is coming ([Results.blockAlert]): once per change, on time only. Not
+         * kept for a later output: an alert that comes late is no alert.
+         */
+        fun blockAlert(alert: Map<String, Any?>) {}
     }
 
     /**
@@ -111,6 +118,10 @@ class Controller(
                 }
                 output?.startSettled(started(result))
             }
+
+            override fun onBlockAlert(alert: BlockAlert) {
+                output?.blockAlert(Results.blockAlert(alert, rideId))
+            }
         }
     }
 
@@ -168,6 +179,7 @@ class Controller(
             "end" -> end()
             "discard" -> discard()
             "changeTarget" -> changeTarget(data)
+            "setBlockAlerts" -> setBlockAlerts(data)
             "listRides" -> return Reply(listRides(), rideExists(state()))
             "readRide" -> return Reply(readRide(data), rideExists(state()))
             "readRideSoFar" -> return Reply(readRideSoFar(), rideExists(state()))
@@ -298,7 +310,8 @@ class Controller(
      * `already_riding`, `invalid_setup`, `trainer_not_ready`, `control_unavailable` or
      * `not_in_front`. A ride that does not start leaves no folder. `starting`: the trainer is
      * asked for control first, and the output hears how it ended ([Output.startSettled]);
-     * the ride's folder exists meanwhile and goes if the start is refused.
+     * the ride's folder exists meanwhile and goes if the start is refused. The request's
+     * `blockAlerts` becomes the engine's choice as the ride starts (see [setBlockAlerts]).
      *
      * @throws BadRequest if the request cannot be used. Nothing was done.
      * @throws RecordingFailed if the ride's folder could not be written. Nothing was started.
@@ -320,6 +333,7 @@ class Controller(
         pendingLog = log
         try {
             beforeStart(req.ftpW)
+            engine.setBlockAlerts(req.blockAlerts)
             val result = engine.start(req.setup, log)
             // A listener may have started another ride meanwhile: only this call's folder and
             // ride are touched below. A start that waits is settled later, never inside the call.
@@ -377,6 +391,14 @@ class Controller(
         if (log != null) discardQuietly(log)
         return true
     }
+
+    /**
+     * `{ on }`: the rider turned block change alerts on or off. Ride or no ride, it holds
+     * from now on: the interface may be asleep when the next alert is due. `done` is false
+     * if they already were.
+     */
+    fun setBlockAlerts(request: Map<String, Any?>): Map<String, Any?> =
+        done(engine.setBlockAlerts(Requests.blockAlerts(request)))
 
     /** Free mode: the rider chose a new target (see [Requests.freeTarget]). */
     fun changeTarget(target: Map<String, Any?>): Map<String, Any?> = done(engine.changeTarget(Requests.freeTarget(target)))

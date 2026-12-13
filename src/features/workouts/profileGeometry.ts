@@ -6,7 +6,7 @@ import { boxOfBlock, GRAPH, type BlockBox } from "../builder/graph";
  * plot runs to x 352 (there is no slot to add a block) and the time axis is the workout's
  * own length, as on the board.
  */
-export const PROFILE = { ...GRAPH, right: 352 } as const;
+export const PROFILE = { ...GRAPH, width: 358, right: 352 } as const;
 
 /** Tick steps in minutes, the smallest that gives at most seven ticks wins. */
 const STEPS = [5, 10, 15, 20, 30, 60, 120] as const;

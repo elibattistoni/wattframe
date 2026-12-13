@@ -216,6 +216,9 @@ class Bench(ftpW: Int = 200) {
     val startsSettled = ArrayList<StartResult>()
     var updates = 0
 
+    /** Each block change alert, with the moment the listener heard it. */
+    val alerts = ArrayList<Pair<Long, BlockAlert>>()
+
     init {
         engine.listener = object : SessionEngine.Listener {
             override fun onUpdate() {
@@ -228,6 +231,10 @@ class Bench(ftpW: Int = 200) {
 
             override fun onStartSettled(result: StartResult, log: RideLog) {
                 startsSettled.add(result)
+            }
+
+            override fun onBlockAlert(alert: BlockAlert) {
+                alerts.add(time.monoMs() to alert)
             }
         }
         trainer.connect()

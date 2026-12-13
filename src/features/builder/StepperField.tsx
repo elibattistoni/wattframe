@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
+import { useSelectOnFocus } from "../../ui/useSelectOnFocus";
 import styles from "./StepperField.module.css";
 
 interface StepperFieldProps {
@@ -36,13 +37,7 @@ export function StepperField({
 }: StepperFieldProps) {
   /** The text being typed; null while the field only shows the value. */
   const [text, setText] = useState<string | null>(null);
-  /** The frame that is about to select the value after a tap; 0 when there is none. */
-  const selecting = useRef(0);
-
-  function stopSelecting() {
-    cancelAnimationFrame(selecting.current);
-    selecting.current = 0;
-  }
+  const selection = useSelectOnFocus();
 
   function take() {
     if (text === null) return;
@@ -74,22 +69,12 @@ export function StepperField({
         onFocus={(event) => {
           if (disabled) return;
           setText(typed);
-          // Typing replaces the value; the rider does not have to delete it first. The
-          // browser places its caret after this event, so the selection comes a frame later.
-          const field = event.currentTarget;
-          stopSelecting();
-          selecting.current = requestAnimationFrame(() => {
-            selecting.current = 0;
-            field.select();
-          });
+          selection.onFocus(event);
         }}
-        // Once anything is typed the selection must not come any more: it would select the
-        // first digits, and the next one would replace them. Every keystroke counts, also
-        // one that leaves the same text behind, so this is not left to onChange.
-        onInput={stopSelecting}
+        onInput={selection.onInput}
         onChange={(event) => setText(event.target.value)}
         onBlur={() => {
-          stopSelecting();
+          selection.onBlur();
           take();
         }}
         onKeyDown={(event) => {

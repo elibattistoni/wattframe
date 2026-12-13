@@ -133,7 +133,8 @@ test("a short intervals block is labelled with its rounds alone, and a tiny one 
     recovery: { ...threeByTwelve.recovery, seconds },
     repeats,
   });
-  openBuilder([short(150, 2), short(15, 1)]);
+  // Keep the 10-minute block narrow even on the fitted axis.
+  openBuilder([short(150, 2), short(15, 1), { ...coolDown, seconds: 2700 }]);
   expect(drawnIntervals().map(({ label }) => label)).toEqual(["2×", null]);
 });
 
@@ -185,4 +186,18 @@ test("a planned Sweet Spot 3×12 reads Threshold · 66 min and lists and draws e
       label: null,
     },
   ]);
+});
+
+test("a short draft has room for a full label on its fitted 15-minute axis", () => {
+  openBuilder([
+    {
+      ...threeByTwelve,
+      work: { power: 1.1, seconds: 150 },
+      recovery: { power: 0.5, seconds: 150 },
+      repeats: 2,
+    },
+    { ...coolDown, seconds: 30 },
+  ]);
+  expect(screen.getByText("15 min")).toBeTruthy();
+  expect(drawnIntervals()[0]?.label).toBe("Intervals · 2 rounds");
 });

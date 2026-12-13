@@ -3,6 +3,7 @@ import { clampFtp, FTP_MAX, FTP_MIN, ftpDigits, isValidFtp, parseFtp } from "../
 import { zoneRanges } from "../../domain/zones";
 import { PrimaryButton, SecondaryButton, StepButton } from "../../ui/Button";
 import { Sheet } from "../../ui/Sheet";
+import { useSelectOnFocus } from "../../ui/useSelectOnFocus";
 import styles from "./EditFtpSheet.module.css";
 import { ZoneChanges } from "./ZoneChanges";
 
@@ -20,6 +21,7 @@ interface EditFtpSheetProps {
  * next to the current ones. The first time there is no current FTP to compare with.
  */
 export function EditFtpSheet({ current, onSave, onClose }: EditFtpSheetProps) {
+  const selection = useSelectOnFocus();
   const messageId = useId();
   const [digits, setDigits] = useState(current === null ? "" : String(current));
   const [saving, setSaving] = useState(false);
@@ -76,6 +78,7 @@ export function EditFtpSheet({ current, onSave, onClose }: EditFtpSheetProps) {
               aria-invalid={outOfRange}
               aria-describedby={messageId}
               inputMode="numeric"
+              {...selection}
               autoComplete="off"
               enterKeyHint="done"
               // As wide as its digits, so the unit sits right after the number.

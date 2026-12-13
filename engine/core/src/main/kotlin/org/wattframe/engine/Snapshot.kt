@@ -55,6 +55,19 @@ data class RideResult(
     val logErrors: Int,
 )
 
+/**
+ * A block change is coming: [changeInMs] before step [endingStep] of a planned workout ends
+ * and step [endingStep] + 1 begins. Handed to the listener once per change, on time only
+ * (see [SessionEngine.ALERT_LEAD_MS] and [SessionEngine.ALERT_LATE_MS]).
+ */
+data class BlockAlert(
+    val endingStep: Int,
+    /** The tag of the step that is coming: the index of its block in a plan. */
+    val nextTag: String,
+    /** How long until the change, at the moment of the alert: at most 5 s. */
+    val changeInMs: Long,
+)
+
 enum class StartResult {
     STARTED,
 

@@ -125,4 +125,6 @@ object Events {
     const val LOG_ERROR = "log_error"
     const val LISTENER_ERROR = "listener_error"
     const val LINK_ERROR = "link_error"
+    const val BLOCK_ALERT = "block_alert"
+    const val BLOCK_ALERTS = "block_alerts"
 }
