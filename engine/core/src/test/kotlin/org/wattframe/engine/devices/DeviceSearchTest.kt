@@ -18,6 +18,9 @@ class DeviceSearchTest {
         var listener: ScanListener? = null
         var startFails: Int? = null
 
+        /** Runs inside [startScan], before it answers: what changes on the phone meanwhile. */
+        var duringStart: (() -> Unit)? = null
+
         override fun permission() = permission
 
         override fun radio() = radio
@@ -28,6 +31,7 @@ class DeviceSearchTest {
 
         override fun startScan(listener: ScanListener): Int? {
             scanStarts++
+            duringStart?.invoke()
             startFails?.let { return it }
             this.listener = listener
             return null
@@ -104,11 +108,23 @@ class DeviceSearchTest {
     }
 
     @Test
-    fun `a dismissed dialog counts as a refusal, without asking again`() {
+    fun `a dialog that returns no answer holds this search without asking again`() {
         search.start()
         // Android answered without a decision: the permission is still not asked.
         assertEquals(SearchStatus.NEEDS_PERMISSION, search.permissionAnswered().status)
+        search.appLeftFront()
+        search.appCameToFront()
+        search.state()
         assertEquals(1, platform.permissionRequests)
+    }
+
+    @Test
+    fun `a new search after a dialog that returned no answer asks again, since Android was never told no`() {
+        search.start()
+        search.permissionAnswered()
+        search.stop()
+        assertEquals(SearchStatus.ASKING, search.start().status)
+        assertEquals(2, platform.permissionRequests)
     }
 
     @Test
@@ -343,7 +359,7 @@ class DeviceSearchTest {
     @Test
     fun `a sixth start within 30 seconds waits until Android allows it`() {
         granted()
-        repeat(DeviceSearch.MAX_STARTS_PER_WINDOW) {
+        repeat(ScanQuota.MAX_STARTS_PER_WINDOW) {
             search.start()
             time.advance(1_000)
         }
@@ -360,6 +376,22 @@ class DeviceSearchTest {
     }
 
     @Test
+    fun `a search made again with a new activity still keeps under the limit`() {
+        granted()
+        val quota = ScanQuota()
+        val first = DeviceSearch(time, time, platform, quota = quota)
+        repeat(5) {
+            first.start()
+            first.stop()
+        }
+        val second = DeviceSearch(time, time, platform, quota = quota)
+        assertEquals(SearchStatus.SEARCHING, second.start().status)
+        assertEquals(5, platform.scanStarts)
+        time.advance(30_500)
+        assertEquals(6, platform.scanStarts)
+    }
+
+    @Test
     fun `a waiting start is dropped when the rider closes the search`() {
         granted()
         repeat(6) { search.start() }
@@ -369,13 +401,79 @@ class DeviceSearchTest {
     }
 
     @Test
-    fun `a scan Android refuses ends the search with the reason`() {
+    fun `a scan Android refuses ends the search with the reason and clears the list`() {
         granted().start()
+        platform.advertise(trainer, "KICKR CORE 4F2A", Services.FITNESS_MACHINE)
         platform.listener!!.failed(ScanFailure.OUT_OF_RESOURCES)
         val failed = search.state()
         assertEquals(SearchStatus.FAILED, failed.status)
         assertEquals("out_of_resources", failed.failure)
+        assertEquals(emptyList(), failed.devices)
         assertEquals(false, platform.scanning)
+    }
+
+    @Test
+    fun `Bluetooth turned off while the scan starts holds the search, and turning it on starts it`() {
+        platform.duringStart = { platform.radio = Radio.OFF }
+        platform.startFails = ScanFailure.NO_SCANNER
+        assertEquals(SearchStatus.BLUETOOTH_OFF, granted().start().status)
+        platform.duringStart = null
+        platform.startFails = null
+        platform.radio = Radio.ON
+        assertEquals(SearchStatus.SEARCHING, search.bluetoothChanged().status)
+        assertTrue(platform.scanning)
+    }
+
+    @Test
+    fun `a scan that fails because Bluetooth went off holds the search instead of ending it`() {
+        granted().start()
+        platform.advertise(trainer, "KICKR CORE 4F2A", Services.FITNESS_MACHINE)
+        platform.radio = Radio.OFF
+        platform.listener!!.failed(ScanFailure.INTERNAL_ERROR)
+        val off = search.state()
+        assertEquals(SearchStatus.BLUETOOTH_OFF, off.status)
+        assertNull(off.failure)
+        assertEquals(emptyList(), off.devices)
+    }
+
+    @Test
+    fun `a permission lost while the scan starts shows that it is needed`() {
+        platform.duringStart = { platform.permission = NearbyPermission.REFUSED }
+        platform.startFails = ScanFailure.NO_SCANNER
+        assertEquals(SearchStatus.NEEDS_PERMISSION, granted().start().status)
+    }
+
+    @Test
+    fun `reading the state acts on a permission given or Bluetooth turned off`() {
+        platform.permission = NearbyPermission.REFUSED
+        search.start()
+        platform.permission = NearbyPermission.GRANTED
+        val read = search.state()
+        assertEquals(NearbyPermission.GRANTED, read.permission)
+        assertEquals(SearchStatus.SEARCHING, read.status)
+        assertTrue(platform.scanning)
+
+        platform.radio = Radio.OFF
+        val off = search.state()
+        assertEquals(Radio.OFF, off.bluetooth)
+        assertEquals(SearchStatus.BLUETOOTH_OFF, off.status)
+        assertEquals(false, platform.scanning)
+    }
+
+    @Test
+    fun `reading the state never asks and never restarts an ended search`() {
+        search.start()
+        search.state()
+        assertEquals(1, platform.permissionRequests)
+        assertEquals(SearchStatus.ASKING, search.state().status)
+
+        platform.permission = NearbyPermission.GRANTED
+        search.permissionAnswered()
+        time.advance(DeviceSearch.DEFAULT_DURATION_MS)
+        assertEquals(SearchStatus.FINISHED, search.state().status)
+        search.stop()
+        assertEquals(SearchStatus.IDLE, search.state().status)
+        assertEquals(1, platform.scanStarts)
     }
 
     @Test

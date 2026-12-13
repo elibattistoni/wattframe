@@ -143,11 +143,39 @@ object ScanFailure {
 }
 
 /**
+ * The recent scan starts of the app. Android counts them per app, not per search, so one
+ * quota is shared by every search of the process: a search made again with a new activity
+ * still knows the starts of the one before. One thread only, as [DeviceSearch].
+ */
+class ScanQuota {
+    private val starts = ArrayDeque<Long>()
+
+    /** How long a start at [now] must wait so that Android does not ignore it; 0 if none. */
+    fun waitMs(now: Long): Long {
+        while (starts.isNotEmpty() && now - starts.first() >= START_WINDOW_MS) starts.removeFirst()
+        return if (starts.size < MAX_STARTS_PER_WINDOW) 0L else starts.first() + START_WINDOW_MS + START_MARGIN_MS - now
+    }
+
+    fun started(now: Long) {
+        starts.addLast(now)
+    }
+
+    companion object {
+        /** Android ignores more scan starts than this within [START_WINDOW_MS], silently. */
+        const val MAX_STARTS_PER_WINDOW = 5
+        const val START_WINDOW_MS = 30_000L
+        private const val START_MARGIN_MS = 500L
+    }
+}
+
+/**
  * The search for trainers and sensors that the rider starts from "Add device".
  *
  * - **Only the rider starts it** ([start]), and only [start] opens Android's permission
- *   dialog, once: a refusal or a dismissed dialog then shows [SearchStatus.NEEDS_PERMISSION]
- *   until the permission is given in Android's settings. Nothing else in the app asks.
+ *   dialog, and only while the permission was never asked: a refusal then shows
+ *   [SearchStatus.NEEDS_PERMISSION] until the permission is given in Android's settings.
+ *   A dialog that returns no answer holds this search the same way; a later search asks
+ *   again, since Android was never told no. Nothing else in the app asks.
  * - **The rider's request stays open** until [stop], the time runs out or Android refuses to
  *   search. While it is open, a permission given in settings or Bluetooth turned on starts
  *   the search by itself, as soon as it is seen (on return to the front, or when Bluetooth
@@ -155,7 +183,9 @@ object ScanFailure {
  * - **It is bounded.** It scans for [durationMs] and then stops ([SearchStatus.FINISHED]),
  *   keeping what it found. The radio rests while the app is away from the front and the time
  *   starts again on return. Android ignores a sixth scan start within 30 s without saying so,
- *   so a start that would be the sixth waits until it is allowed.
+ *   so a start that would be the sixth waits until it is allowed ([ScanQuota]).
+ * - **A failure ends the request**, unless the permission or Bluetooth went in the meantime:
+ *   then the search holds for them as if they had gone before the start.
  * - **Each device is listed once**, in the order found, with the kinds its services say. A
  *   device that advertises nothing WattFrame uses is never listed.
  * - **It only searches.** Connecting to a device is the engine's, never this class's.
@@ -167,6 +197,7 @@ class DeviceSearch(
     private val scheduler: Scheduler,
     private val platform: SearchPlatform,
     private val durationMs: Long = DEFAULT_DURATION_MS,
+    private val quota: ScanQuota = ScanQuota(),
 ) {
     /** Told of every change, with the new state. */
     var onChange: ((SearchState) -> Unit)? = null
@@ -186,12 +217,12 @@ class DeviceSearch(
     private var pendingStart: Cancellable? = null
     private var endTimer: Cancellable? = null
 
-    /** When the recent scans started, oldest first, to keep under Android's limit. */
-    private val starts = ArrayDeque<Long>()
-
-    /** The state now, with the permission and Bluetooth read again. */
+    /**
+     * The state now, with the permission and Bluetooth read again and acted on, as on return
+     * to the front. It never asks for the permission and never restarts an ended search.
+     */
     fun state(): SearchState {
-        readPlatform()
+        evaluate(mayAsk = false)
         return publish()
     }
 
@@ -284,8 +315,7 @@ class DeviceSearch(
 
     private fun beginScan() {
         val now = clock.monoMs()
-        while (starts.isNotEmpty() && now - starts.first() >= START_WINDOW_MS) starts.removeFirst()
-        val wait = if (starts.size < MAX_STARTS_PER_WINDOW) 0L else starts.first() + START_WINDOW_MS + START_MARGIN_MS - now
+        val wait = quota.waitMs(now)
         if (wait > 0) {
             pendingStart = scheduler.schedule(wait) {
                 pendingStart = null
@@ -294,13 +324,13 @@ class DeviceSearch(
             }
             return
         }
-        starts.addLast(now)
+        quota.started(now)
         val started = Scan()
         scan = started
         val code = platform.startScan(started)
         if (code != null) {
             scan = null
-            failed(code)
+            scanFailed(code)
             return
         }
         endTimer = scheduler.schedule(durationMs) {
@@ -313,9 +343,16 @@ class DeviceSearch(
         }
     }
 
-    private fun failed(code: Int) {
+    /**
+     * The scan did not start or stopped. If the permission or Bluetooth went meanwhile, that
+     * is the reason: the search holds for it and the rider's request stays open.
+     */
+    private fun scanFailed(code: Int) {
         stopScan()
+        readPlatform()
+        if (permission != NearbyPermission.GRANTED || radio != Radio.ON) return evaluate(mayAsk = false)
         wanted = false
+        devices.clear()
         status = SearchStatus.FAILED
         failure = ScanFailure.name(code)
     }
@@ -378,7 +415,7 @@ class DeviceSearch(
             // Android says this when a scan of the same callback runs already: it does.
             if (code == ScanFailure.ALREADY_STARTED) return
             // Stopped all the same, so Android lets go of the scan's callback.
-            this@DeviceSearch.failed(code)
+            scanFailed(code)
             publish()
         }
     }
@@ -386,11 +423,6 @@ class DeviceSearch(
     companion object {
         /** How long a search scans. The rider can start it again. */
         const val DEFAULT_DURATION_MS = 30_000L
-
-        /** Android ignores more scan starts than this within [START_WINDOW_MS], silently. */
-        const val MAX_STARTS_PER_WINDOW = 5
-        const val START_WINDOW_MS = 30_000L
-        private const val START_MARGIN_MS = 500L
 
         /** More than a room of devices holds; the rest are not listed. */
         const val MAX_DEVICES = 50
