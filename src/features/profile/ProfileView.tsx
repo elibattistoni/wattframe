@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useEngine } from "../../app/EngineContext";
 import { useProfile } from "../../app/ProfileContext";
 import { useRideSettings } from "../../app/RideSettingsContext";
 import { MAX_RIDE_METRICS } from "../../domain/rideMetrics";
@@ -6,12 +7,15 @@ import { characters } from "../../domain/characters";
 import { formatRange, zoneRanges } from "../../domain/zones";
 import { SmallButton } from "../../ui/Button";
 import { OptionRow } from "../../ui/OptionRow";
-import { BellIcon, PencilIcon, ProfileIcon, SlidersIcon } from "../../ui/icons";
+import { alerts } from "../../platform/alertSound";
+import { AlertIcon, BellIcon, PencilIcon, ProfileIcon, SlidersIcon } from "../../ui/icons";
 import { SwitchRow } from "../../ui/SwitchRow";
 import { ViewTitle } from "../../ui/ViewTitle";
 import { ZoneBadge } from "../../ui/ZoneBadge";
 import { DevicesSection } from "../devices/DevicesSection";
+import { showsAlertsOff } from "../ride/rideAlerts";
 import { ShownWhileRidingSheet } from "../ride/ShownWhileRidingSheet";
+import { useNotifications } from "../ride/useNotifications";
 import { EditFtpSheet } from "./EditFtpSheet";
 import { EditNameSheet } from "./EditNameSheet";
 import styles from "./ProfileView.module.css";
@@ -20,7 +24,9 @@ import styles from "./ProfileView.module.css";
  * The Profile view: the rider's name, the FTP and the six zones it gives.
  * Devices (R0.3 slice 8, in builds with real devices) adds, connects and forgets the trainer
  * and the heart rate monitor. "While riding" opens the sheet that chooses the values shown on
- * the Ride view, and turns the block change alerts on or off.
+ * the Ride view, and turns the block change alerts on or off. When alerts over other apps
+ * cannot reach the rider (notifications blocked or off, in a build with real devices: R0.3
+ * slice 11), it says so and opens Android's settings (board 23, "Notifications blocked").
  */
 export function ProfileView() {
   const { profile, saveFtp, saveName } = useProfile();
@@ -29,6 +35,17 @@ export function ProfileView() {
   const [choosingMetrics, setChoosingMetrics] = useState(false);
   const { settings, setBlockAlerts } = useRideSettings();
   const { ftp, name } = profile;
+  const { state } = useEngine();
+  const { notifications, refresh } = useNotifications();
+  // Only where rides can run in the background: a build with real devices.
+  const alertsOff =
+    state?.devices.available === true &&
+    notifications !== null &&
+    showsAlertsOff(notifications, settings.rideAlertsAsked);
+
+  function openSettings() {
+    alerts.openNotificationSettings().then(refresh, () => undefined);
+  }
 
   return (
     <div className={styles.view}>
@@ -97,14 +114,39 @@ export function ProfileView() {
           detail={`Free ride ${settings.metrics.length} of ${MAX_RIDE_METRICS} · planned ride ${settings.planMetrics.length} of ${MAX_RIDE_METRICS}`}
           onClick={() => setChoosingMetrics(true)}
         />
-        {/* The notification over other apps joins this switch in R0.3. */}
+        {/* The notification over other apps joins this switch in R0.3 slice 13. */}
         <SwitchRow
           icon={<BellIcon size={20} />}
           title="Block change alerts"
-          detail="Sound and screen edge 5 s before"
+          detail={
+            alertsOff
+              ? "In the app only: sound and screen edge"
+              : "Sound and screen edge 5 s before"
+          }
           on={settings.blockAlerts}
           onChange={setBlockAlerts}
         />
+        {alertsOff ? (
+          <>
+            <div className={styles.alertsOff}>
+              <span className={styles.alertsIcon}>
+                <AlertIcon size={20} />
+              </span>
+              <span>
+                <strong className={styles.alertsTitle}>Alerts over other apps are off</strong>{" "}
+                <span className={styles.alertsDetail}>
+                  Notifications are blocked in Android settings
+                </span>
+              </span>
+              <SmallButton onClick={openSettings}>Open settings</SmallButton>
+            </div>
+            {/* Not on the design: what blocked notifications silence (WF-25, 13 Dec 2026). */}
+            <p className={styles.note}>
+              While another app is on screen nothing alerts you, not even a lost trainer. Your ride
+              is still recorded.
+            </p>
+          </>
+        ) : null}
       </section>
 
       {choosingMetrics ? <ShownWhileRidingSheet onClose={() => setChoosingMetrics(false)} /> : null}

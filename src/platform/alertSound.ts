@@ -12,6 +12,31 @@ import { registerPlugin } from "@capacitor/core";
 export interface WattFrameAlertsPlugin {
   /** Plays the chime once. Answers at once; a sound that cannot play is skipped. */
   playBlockChange(): Promise<void>;
+  /** What Android allows for the ride's notifications (R0.3 slice 11): see `notifications.ts`. */
+  getNotifications(): Promise<NotificationState>;
+  /**
+   * Opens Android's notification dialog (Android 13 and later, while it may still show it)
+   * and answers once it closes; otherwise answers at once.
+   */
+  askNotifications(): Promise<NotificationState>;
+  /** Opens the app's notification page in Android's settings. `done`: whether it opened. */
+  openNotificationSettings(): Promise<{ done: boolean }>;
+}
+
+/**
+ * What Android allows for notifications, as facts: the interface decides from them
+ * (`rideAlerts.ts`).
+ */
+export interface NotificationState {
+  /** Android 13 or later: notifications are a permission, asked with Android's dialog. */
+  askable: boolean;
+  /**
+   * `prompt` while Android may still show its dialog (also after a first refusal), `denied`
+   * once it shows none. Always `granted` before Android 13.
+   */
+  permission: "granted" | "prompt" | "denied";
+  /** The app's notifications are on in Android's settings. */
+  enabled: boolean;
 }
 
 export const alerts = registerPlugin<WattFrameAlertsPlugin>("WattFrameAlerts", {

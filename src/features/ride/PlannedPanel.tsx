@@ -17,6 +17,7 @@ import { EditFtpSheet } from "../profile/EditFtpSheet";
 import type { Workout } from "../../storage/workoutFiles";
 import { ProfileGraph } from "../workouts/ProfileGraph";
 import { planRequest, START_REFUSED, startFailed, type RideWorkout } from "./planStart";
+import type { BeforeStart } from "./RideAlertsSheet";
 import { PlayIcon } from "./rideIcons";
 import shared from "./RideReadyView.module.css";
 import styles from "./PlannedPanel.module.css";
@@ -51,6 +52,8 @@ interface PlannedPanelOwnProps extends PlannedPanelProps {
   saved?: "whole" | "partly" | null;
   /** The rider tapped Start: what the view said about the last ride is old news. */
   onStart?: () => void;
+  /** The Ride alerts gate both tabs share (`RideReadyView`): whether the ride may start. */
+  beforeStart: BeforeStart;
   /**
    * The tab is the one shown. Both tabs stay mounted: the hidden one does not read the
    * completed rides for the recent workouts' "Done …".
@@ -71,6 +74,7 @@ export function PlannedPanel({
   onBuild,
   saved = null,
   onStart,
+  beforeStart,
   shown = true,
 }: PlannedPanelOwnProps) {
   const { profile, saveFtp } = useProfile();
@@ -96,6 +100,9 @@ export function PlannedPanel({
     const workout = chosen;
     const key = chosenKey;
     setProblem(null);
+    // Before the first ride on a real trainer, the Ride alerts sheet (Android 13 and later).
+    const allowed = beforeStart();
+    if (allowed !== true && !(await allowed)) return;
     onStart?.();
     try {
       const { result } = await startRide(planRequest(workout, ftp, blockAlerts));

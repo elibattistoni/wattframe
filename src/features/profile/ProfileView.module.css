@@ -135,3 +135,39 @@
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+
+/* "Alerts over other apps are off" (board 23): a row like SwitchRow's, with Open settings. */
+.alertsOff {
+  min-height: 68px;
+  padding: 12px 14px;
+  display: grid;
+  grid-template-columns: var(--touch-min) minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  align-items: center;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 14px;
+  background: var(--color-bg);
+}
+
+.alertsIcon {
+  width: var(--touch-min);
+  height: var(--touch-min);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-button);
+  background: var(--color-surface-raised);
+  color: var(--color-text-secondary);
+}
+
+.alertsTitle {
+  display: block;
+  font-weight: 600;
+}
+
+.alertsDetail {
+  display: block;
+  margin-top: 2px;
+  font: var(--text-field);
+  color: var(--color-text-muted);
+}
