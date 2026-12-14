@@ -48,7 +48,17 @@
   animation: rise 200ms ease-out;
 }
 
+/*
+ * The sheet takes the focus itself when it opens. Its focus mark shows only after a key
+ * (src/ui/inputMode.ts): a sheet open at launch, such as the interrupted ride's, would
+ * otherwise show it before the first touch.
+ */
 .sheet:focus-visible {
+  outline: none;
+}
+
+:global([data-input="keyboard"]) .sheet:focus-visible {
+  outline: 2px solid var(--color-focus);
   outline-offset: -2px;
 }
 

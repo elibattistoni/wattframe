@@ -154,6 +154,25 @@ test("a tap shows no focus mark on the view", async ({ page }) => {
   await expect(page.getByRole("main")).toHaveCSS("outline-style", "none");
 });
 
+test("a change of view before any touch or key shows no focus mark on the view", async ({
+  page,
+}) => {
+  // As when the page loads again with a ride on: the app changes the view itself, and
+  // Chromium counts the title's focus as keyboard focus because nothing was used yet.
+  await page.goto("/");
+  // A click sent from a script: no touch and no key reach the page.
+  await mainNav(page).getByRole("button", { name: "Profile" }).dispatchEvent("click");
+
+  const title = page.getByRole("heading", { level: 1, name: "Profile" });
+  await expect(title).toBeFocused();
+  expect(await title.evaluate((h1) => h1.matches(":focus-visible"))).toBe(true);
+  await expect(page.getByRole("main")).toHaveCSS("outline-style", "none");
+
+  // The first key brings it back.
+  await page.keyboard.press("Shift");
+  await expect(page.getByRole("main")).toHaveCSS("outline-style", "solid");
+});
+
 test("keeps clear of a camera cutout or a bar at the side", async ({ page }) => {
   await page.goto("/");
   // What Capacitor sets on Android when something covers a side of the screen.
