@@ -1,6 +1,7 @@
 package org.wattframe.engine.android
 
 import android.Manifest
+import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -39,6 +40,9 @@ import org.wattframe.engine.bridge.Controller
  * - Android 14 and later start a `connectedDevice` service only with a device permission
  *   granted: here Nearby devices (BLUETOOTH_CONNECT), which a real trainer needs anyway.
  *   Without it the service is not started, and the ride holds when the app leaves.
+ * - Not started when the rider set the app's battery use to Restricted: Android may then take
+ *   the foreground away when the app leaves. A switch to Restricted during a ride is not
+ *   caught (it takes the rider out of the app; listed in the architecture doc).
  * - Not exported, not sticky: nothing outside the app starts it, and Android does not make it
  *   again after it stopped the app (recovery after that is R0.3 slice 14).
  * - The notification is posted also when notifications are refused: Android then shows it
@@ -209,6 +213,13 @@ class RideService : Service() {
                 PackageManager.PERMISSION_GRANTED
             ) {
                 Log.w(TAG, "no Nearby devices permission: the ride cannot run in the background")
+                report(context, rideId, started = false)
+                return
+            }
+            // Battery use set to Restricted: Android may make the service a foreground one
+            // while the app is in front and take that away as soon as it leaves.
+            if (context.getSystemService(ActivityManager::class.java).isBackgroundRestricted) {
+                Log.w(TAG, "battery use is restricted: the ride cannot run in the background")
                 report(context, rideId, started = false)
                 return
             }

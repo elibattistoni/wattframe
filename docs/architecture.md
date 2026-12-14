@@ -1286,7 +1286,10 @@ Controller ──wanted(rideId | null)──▶ RideService.Rides ──main thr
   also for a start no longer wanted, which then stops at once: Android ends an app whose
   service does not call it in time. Android 14 and later start a `connectedDevice` service
   only with a device permission granted, here Nearby devices (`BLUETOOTH_CONNECT`): without
-  it the service is not started and the ride holds when the app leaves. Android 14 and
+  it the service is not started and the ride holds when the app leaves. Nor is it started
+  when the rider set the app's battery use to Restricted (`isBackgroundRestricted`): Android
+  may make it a foreground service while the app is in front and take that away when it
+  leaves. Not caught: a switch to Restricted during a ride, while the service runs. Android 14 and
   later can also return from `startForeground` without making it a foreground service (an
   app with restricted battery use that left the front meanwhile): the service asks Android
   (`foregroundServiceType`) and otherwise treats the start as failed. A failed start reports
