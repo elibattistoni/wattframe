@@ -1014,3 +1014,20 @@ test("Disconnect while a start waits for control refuses that start, by its ride
   await vi.advanceTimersByTimeAsync(2000);
   expect(settled).toHaveLength(1);
 });
+
+test("a ride started by the listener of a refused start is not held by the Disconnect that refused it", async () => {
+  await standIn.connectDevice({ kind: "trainer", ...KICKR });
+  await vi.advanceTimersByTimeAsync(1000);
+  let replaced = false;
+  await standIn.addListener("startSettled", () => {
+    if (replaced) return;
+    replaced = true;
+    // Synchronously, as a listener may: back to the simulated trainer, and a new ride.
+    void standIn.forgetDevice({ kind: "trainer" });
+    void standIn.startRide(plan);
+  });
+  await standIn.startRide(plan);
+  await standIn.disconnectDevice({ kind: "trainer" });
+  expect(replaced).toBe(true);
+  expect((await standIn.getState()).state).toBe("running");
+});

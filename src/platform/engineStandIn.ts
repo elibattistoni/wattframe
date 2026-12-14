@@ -691,8 +691,12 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
   private setLink(kind: DeviceKind, state: LinkState): void {
     if (kind === "trainer") this.trainerLink = state;
     else this.heartRateLink = state;
-    // A trainer that goes while a start waits for its control refuses the start.
-    if (kind === "trainer" && state !== "ready" && this.pending) this.settle();
+    // A trainer that goes while a start waits for its control refuses the start. There is no
+    // ride to hold, and the refusal has told the listeners, who may have started another.
+    if (kind === "trainer" && state !== "ready" && this.pending) {
+      this.settle();
+      return;
+    }
     const ride = this.current();
     // A trainer that goes during a ride holds it, as on the phone.
     if (kind === "trainer" && ride && state !== "ready" && ride.state === "running") {
