@@ -805,7 +805,8 @@ class FtmsTrainerLinkTest {
 
     @Test
     fun `a listener that drops the link from inside a callback ends that connection cleanly`() {
-        val c = ready()
+        // With control, so the reset would be written if the queue went on too early.
+        val c = controlled()
         link.listener = object : TrainerListener {
             override fun onLinkState(state: LinkState) {}
 
@@ -820,7 +821,7 @@ class FtmsTrainerLinkTest {
         link.setTargetPower(200)
         link.release()
         c.reply(Packets.TARGET_OK)
-        assertEquals(listOf("05c800"), c.cpWrites(), "the reset did not go to a dropped connection")
+        assertEquals(listOf("00", "05c800"), c.cpWrites(), "the reset did not go to a dropped connection")
         assertEquals(LinkState.IDLE, link.state)
     }
 }
