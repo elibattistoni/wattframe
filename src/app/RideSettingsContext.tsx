@@ -24,6 +24,8 @@ interface RideSettingsContextValue {
    * call that fails is not reported; the next start carries the choice again.
    */
   setBlockAlerts: (on: boolean) => void;
+  /** The Ride alerts sheet had its turn (Continue or Not now): it does not come again. */
+  markRideAlertsAsked: () => void;
   /**
    * How a free ride starts, as chosen on the Free ride tab. Kept here, while the app is
    * open, so it survives the Ride ready view closing (Pick mode, another destination);
@@ -44,7 +46,7 @@ interface RideSettingsProviderProps {
 
 /**
  * What the ride screens remember: the tab the Ride ready view opens on, the values shown while
- * riding, whether block change alerts are on.
+ * riding, whether block change alerts are on, whether the Ride alerts sheet had its turn.
  */
 export function RideSettingsProvider({ store, initial, children }: RideSettingsProviderProps) {
   const [settings, setSettings] = useState(initial);
@@ -82,9 +84,21 @@ export function RideSettingsProvider({ store, initial, children }: RideSettingsP
     engine.setBlockAlerts({ on }).catch(() => undefined);
   }
 
+  function markRideAlertsAsked() {
+    if (!latest.current.rideAlertsAsked) change({ rideAlertsAsked: true });
+  }
+
   return (
     <RideSettingsContext
-      value={{ settings, chooseMode, toggleMetric, setBlockAlerts, freeStart, chooseFreeStart }}
+      value={{
+        settings,
+        chooseMode,
+        toggleMetric,
+        setBlockAlerts,
+        markRideAlertsAsked,
+        freeStart,
+        chooseFreeStart,
+      }}
     >
       {children}
     </RideSettingsContext>

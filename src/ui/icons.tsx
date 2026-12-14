@@ -118,6 +118,16 @@ export function RideIcon(props: IconProps) {
   );
 }
 
+/** A warning triangle: "Block change alerts" in the Ride alerts sheet. */
+export function AlertIcon(props: IconProps) {
+  return (
+    <Stroke {...props}>
+      <path d="M12 4 2.5 20h19z" />
+      <path d="M12 10v4M12 17.5h.01" />
+    </Stroke>
+  );
+}
+
 export function ProfileIcon(props: IconProps) {
   return (
     <Stroke {...props}>

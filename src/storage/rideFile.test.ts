@@ -15,6 +15,7 @@ test("the mode chosen last is read back", async () => {
     metrics: ["heartRate", "cadence", "elapsed"],
     planMetrics: ["heartRate", "cadence", "elapsed", "workoutLeft"],
     blockAlerts: true,
+    rideAlertsAsked: false,
   });
   expect(JSON.parse(store.files.get("ride.json") ?? "")).toEqual({
     version: 1,
@@ -22,6 +23,7 @@ test("the mode chosen last is read back", async () => {
     metrics: ["heartRate", "cadence", "elapsed"],
     planMetrics: ["heartRate", "cadence", "elapsed", "workoutLeft"],
     blockAlerts: true,
+    rideAlertsAsked: false,
   });
 });
 
@@ -32,6 +34,7 @@ test("the metrics chosen are read back, in the order of the sheet", async () => 
     metrics: ["energy", "heartRate"],
     planMetrics: ["timeInBlock", "energy"],
     blockAlerts: true,
+    rideAlertsAsked: false,
   });
 
   const file = JSON.parse(store.files.get("ride.json") ?? "");
@@ -42,18 +45,26 @@ test("the metrics chosen are read back, in the order of the sheet", async () => 
     metrics: ["heartRate", "energy"],
     planMetrics: ["energy", "timeInBlock"],
     blockAlerts: true,
+    rideAlertsAsked: false,
   });
 });
 
 test("none chosen is a choice: nothing but the power is shown", async () => {
   const store = memoryFileStore();
-  await saveRideSettings(store, { mode: "free", metrics: [], planMetrics: [], blockAlerts: true });
+  await saveRideSettings(store, {
+    mode: "free",
+    metrics: [],
+    planMetrics: [],
+    blockAlerts: true,
+    rideAlertsAsked: false,
+  });
 
   expect(await loadRideSettings(store)).toEqual({
     mode: "free",
     metrics: [],
     planMetrics: [],
     blockAlerts: true,
+    rideAlertsAsked: false,
   });
 });
 
@@ -65,6 +76,7 @@ test("a file from before the metrics existed keeps its tab and gets the default 
     metrics: ["heartRate", "cadence", "elapsed"],
     planMetrics: ["heartRate", "cadence", "elapsed", "workoutLeft"],
     blockAlerts: true,
+    rideAlertsAsked: false,
   });
   expect(store.files.has("ride.json")).toBe(true);
 });
@@ -88,6 +100,7 @@ test.each([
     metrics: expected,
     planMetrics: ["heartRate", "cadence", "elapsed", "workoutLeft"],
     blockAlerts: true,
+    rideAlertsAsked: false,
   });
 });
 
@@ -112,6 +125,7 @@ test.each([
       metrics: ["cadence"],
       planMetrics: expected,
       blockAlerts: true,
+      rideAlertsAsked: false,
     });
   },
 );
@@ -145,6 +159,7 @@ test.each([
     metrics: ["energy"],
     planMetrics: ["heartRate", "cadence", "elapsed", "workoutLeft"],
     blockAlerts: true,
+    rideAlertsAsked: false,
   });
 });
 
@@ -159,4 +174,18 @@ test.each([
   expect(await loadRideSettings(store)).toEqual(defaultRideSettings);
   expect(store.files.has("ride.json")).toBe(false);
   expect([...store.files.values()]).toContain(text);
+});
+
+test("the Ride alerts sheet that had its turn is read back, and only true counts", async () => {
+  const store = memoryFileStore();
+  await saveRideSettings(store, { ...defaultRideSettings, rideAlertsAsked: true });
+  expect(JSON.parse(store.files.get("ride.json") ?? "").rideAlertsAsked).toBe(true);
+  expect((await loadRideSettings(store)).rideAlertsAsked).toBe(true);
+
+  for (const rideAlertsAsked of [undefined, "yes", 1]) {
+    const old = memoryFileStore({
+      "ride.json": JSON.stringify({ version: 1, mode: "plan", rideAlertsAsked }),
+    });
+    expect((await loadRideSettings(old)).rideAlertsAsked).toBe(false);
+  }
 });

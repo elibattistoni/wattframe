@@ -17,6 +17,7 @@ import { EditFtpSheet } from "../profile/EditFtpSheet";
 import type { Workout } from "../../storage/workoutFiles";
 import { ProfileGraph } from "../workouts/ProfileGraph";
 import { planRequest, START_REFUSED, startFailed, type RideWorkout } from "./planStart";
+import { useRideAlertsGate } from "./RideAlertsSheet";
 import { PlayIcon } from "./rideIcons";
 import shared from "./RideReadyView.module.css";
 import styles from "./PlannedPanel.module.css";
@@ -88,6 +89,8 @@ export function PlannedPanel({
   // makes it old news.
   const [problem, setProblem] = useState<{ id: string; text: string } | null>(null);
   const trainerReady = state === null || state.trainer === "ready";
+  // Until the state is read, the simulated trainer, as on a phone without a real one.
+  const rideAlerts = useRideAlertsGate(state?.devices.simulated ?? true);
 
   async function start() {
     // While a start is on its way a tap does nothing: its answer belongs to the workout it
@@ -96,6 +99,9 @@ export function PlannedPanel({
     const workout = chosen;
     const key = chosenKey;
     setProblem(null);
+    // Before the first ride on a real trainer, the Ride alerts sheet (Android 13 and later).
+    const allowed = rideAlerts.beforeStart();
+    if (allowed !== true && !(await allowed)) return;
     onStart?.();
     try {
       const { result } = await startRide(planRequest(workout, ftp, blockAlerts));
@@ -197,6 +203,7 @@ export function PlannedPanel({
       {settingFtp ? (
         <EditFtpSheet current={null} onSave={saveFtp} onClose={() => setSettingFtp(false)} />
       ) : null}
+      {rideAlerts.sheet}
     </>
   );
 }

@@ -8,6 +8,7 @@ import { Message } from "../../ui/Message";
 import { ZoneFill } from "../../ui/ZoneBadge";
 import { EditFtpSheet } from "../profile/EditFtpSheet";
 import { PlannedPanel, type PlannedPanelProps } from "./PlannedPanel";
+import { useRideAlertsGate } from "./RideAlertsSheet";
 import { freeRideInfo, freeTarget, WARM_UP, warmUpWatts, type FreeStart } from "./freeStart";
 import { START_REFUSED, startFailed } from "./planStart";
 import { PlayIcon, WarmUpShape } from "./rideIcons";
@@ -135,6 +136,7 @@ function FreeRidePanel({ saved, onStart }: Pick<RideReadyViewProps, "saved" | "o
   const simulated = state?.devices.simulated ?? true;
   const ranges = ftp === null ? null : zoneRanges(ftp);
   const warmUp = ftp === null ? null : warmUpWatts(ftp);
+  const rideAlerts = useRideAlertsGate(simulated);
 
   function choose(next: FreeStart) {
     setChoice(next);
@@ -150,6 +152,9 @@ function FreeRidePanel({ saved, onStart }: Pick<RideReadyViewProps, "saved" | "o
       return;
     }
     setProblem(null);
+    // Before the first ride on a real trainer, the Ride alerts sheet (Android 13 and later).
+    const allowed = rideAlerts.beforeStart();
+    if (allowed !== true && !(await allowed)) return;
     onStart?.();
     try {
       const { result } = await startRide({
@@ -276,6 +281,7 @@ function FreeRidePanel({ saved, onStart }: Pick<RideReadyViewProps, "saved" | "o
       {settingFtp ? (
         <EditFtpSheet current={null} onSave={saveFtp} onClose={() => setSettingFtp(false)} />
       ) : null}
+      {rideAlerts.sheet}
     </>
   );
 }
