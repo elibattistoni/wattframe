@@ -3,6 +3,7 @@ package org.wattframe.engine.cadence
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import org.wattframe.engine.ble.bytes
 
 /** CSC packets as a sensor sends them. All little-endian; times in 1/1024 s. */
@@ -65,16 +66,27 @@ class CrankCadenceTest {
     }
 
     @Test
-    fun `one reading is not a cadence, the next turn gives one`() {
+    fun `the first turn after an unknown start sets the start, the next turn gives the cadence`() {
         assertNull(feed(100, 0))
-        // 1.5 turns a second: 3 turns in 2 s (2048 ticks) is 90 rpm.
-        assertEquals(90.0, feed(103, 2048))
+        assertNull(feed(103, 2048), "how long ago the crank turned before the first reading is unknown")
         // 1 turn in 0.5 s is 120 rpm.
         assertEquals(120.0, feed(104, 2048 + 512))
+        // 3 turns in 2 s (2048 ticks) is 90 rpm.
+        assertEquals(90.0, feed(107, 4096 + 512))
+    }
+
+    @Test
+    fun `a first reading that holds an old turn does not fake a cadence`() {
+        // The last turn was at the sensor's 1 s, more than a minute before the app listened.
+        assertNull(feed(100, 1024))
+        // The rider turns at the sensor's 66 s: modulo 2^16 that looks like 1 s after the last.
+        assertNull(feed(101, 66 * 1024))
+        assertEquals(60.0, feed(102, 67 * 1024))
     }
 
     @Test
     fun `counters that wrap around still give the cadence`() {
+        assertNull(feed(0xFFFD, 0xFB00))
         assertNull(feed(0xFFFF, 0xFF00))
         // 2 turns in 1 s, both counters past 2^16.
         assertEquals(120.0, feed(1, 0xFF00 + 1024))
@@ -83,11 +95,12 @@ class CrankCadenceTest {
     @Test
     fun `the same reading keeps the cadence for a while, then the crank stands still at 0 rpm`() {
         feed(100, 0)
-        assertEquals(60.0, feed(101, 1024))
-        assertEquals(60.0, feed(101, 1024), "a slow cadence repeats its reading between turns")
-        assertEquals(60.0, feed(101, 1024))
-        assertEquals(0.0, feed(101, 1024), "3 s without a turn")
-        assertEquals(0.0, feed(101, 1024))
+        feed(101, 1024)
+        assertEquals(60.0, feed(102, 2048))
+        assertEquals(60.0, feed(102, 2048), "a slow cadence repeats its reading between turns")
+        assertEquals(60.0, feed(102, 2048))
+        assertEquals(0.0, feed(102, 2048), "3 s without a turn")
+        assertEquals(0.0, feed(102, 2048))
     }
 
     @Test
@@ -100,39 +113,55 @@ class CrankCadenceTest {
     }
 
     @Test
-    fun `the first turn after a stop starts counting afresh instead of a cadence never pedalled`() {
+    fun `the first turn after a stop gives nothing, the next one the cadence`() {
         feed(100, 0)
         feed(101, 1024)
-        repeat(10) { feed(101, 1024) }
+        feed(102, 2048)
+        repeat(10) { feed(102, 2048) }
         // One turn over 11 s would be 5 rpm.
-        assertEquals(0.0, feed(102, 1024 * 12))
-        assertEquals(80.0, feed(103, 1024 * 12 + 768, afterMs = 750))
+        assertNull(feed(103, 1024 * 13))
+        assertEquals(80.0, feed(104, 1024 * 13 + 768, afterMs = 750))
     }
 
     @Test
-    fun `after a silence the old cadence is not passed on, also when the sensor's clock seems close`() {
+    fun `after a silence the old cadence is not passed on, and counting needs a known start again`() {
         feed(100, 0)
-        assertEquals(60.0, feed(101, 1024))
+        feed(101, 1024)
+        assertEquals(60.0, feed(102, 2048))
         // 64 s later the sensor's 16-bit time has wrapped around to almost the same value.
-        assertNull(feed(102, 2048, afterMs = 64_000))
-        assertEquals(60.0, feed(103, 3072))
+        assertNull(feed(103, 3072, afterMs = 64_000))
+        assertNull(feed(104, 4096))
+        assertEquals(60.0, feed(105, 5120))
     }
 
     @Test
     fun `a crank standing still longer than the sensor's clock wraps does not fake a cadence`() {
         feed(100, 0)
-        assertEquals(60.0, feed(101, 1024))
-        repeat(64) { feed(101, 1024) }
+        feed(101, 1024)
+        assertEquals(60.0, feed(102, 2048))
+        repeat(64) { feed(102, 2048) }
         // 64.5 s without a turn: modulo 2^16 the sensor's time says 0.5 s, which would be 120 rpm.
-        assertEquals(0.0, feed(102, 1024 + 512, afterMs = 500))
+        assertNull(feed(103, 2048 + 512, afterMs = 500))
     }
 
     @Test
-    fun `impossible readings give no cadence and count from there`() {
+    fun `impossible readings give nothing, and the cadence before them is dropped`() {
         feed(100, 0)
-        assertEquals(60.0, feed(101, 1024))
-        assertEquals(60.0, feed(111, 1024 + 512), "20 turns a second is not a cadence")
-        assertEquals(60.0, feed(112, 1024 + 512), "a turn without time is not one either")
-        assertEquals(60.0, feed(113, 1024 + 1536))
+        feed(101, 1024)
+        assertEquals(60.0, feed(102, 2048))
+        assertNull(feed(112, 2560), "20 turns a second is not a cadence")
+        assertNull(feed(113, 2560), "a turn without time is not one either")
+        assertNull(feed(113, 3584), "nor a time without a turn")
+        assertNull(feed(114, 4608), "the first turn after them sets the start")
+        assertEquals(60.0, feed(115, 5632))
+    }
+
+    @Test
+    fun `a sensor whose time is stuck never passes on its last cadence again`() {
+        feed(100, 0)
+        feed(101, 1024)
+        assertEquals(60.0, feed(102, 2048))
+        val after = (103..110).map { feed(it, 2048) }
+        assertTrue(after.all { it == null }, after.toString())
     }
 }

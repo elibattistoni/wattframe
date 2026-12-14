@@ -195,6 +195,36 @@ class CadenceRideTest {
     }
 
     @Test
+    fun `a real sensor whose time is stuck lets its last cadence age out`() {
+        trainer.withoutCadence()
+        val sensorGatt = FakeGattClient()
+        val real = CadenceSensorConnection(time, time, sensorGatt)
+        val engine = SessionEngine(time, time, link, cadence = real)
+        link.connect(kickr)
+        time.advance(100)
+        engine.start(RideSetup(RideMode.PLAN, listOf(steady(600, 150))), log)
+        real.connect("D0:12:34:56:78:9A")
+        val c = sensorGatt.last
+        c.connected()
+        c.discovered(CadenceSensorConnection.MEASUREMENT)
+        c.answer()
+        fun reading(revolutions: Int, eventTime: Int) {
+            time.advance(1_000)
+            c.notify(CadenceSensorConnection.MEASUREMENT, CscPackets.crank(revolutions, eventTime))
+        }
+        reading(100, 0)
+        reading(101, 1024)
+        reading(102, 2048)
+        assertEquals(60.0, engine.snapshot().cadenceRpm)
+
+        // New turns, but the sensor's time no longer moves: no cadence from them.
+        (103..108).forEach { reading(it, 2048) }
+        assertNull(engine.snapshot().cadenceRpm)
+        assertEquals(RideState.RUNNING, engine.snapshot().state)
+        assertTrue(log.rows.takeLast(2).all { it.cadenceRpm == null })
+    }
+
+    @Test
     fun `another trainer is chosen for again`() {
         sensor.ready()
         connect()

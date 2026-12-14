@@ -83,11 +83,12 @@ class CadenceSensorConnectionTest {
         r.link.connect(sensor)
         r.accept()
         r.reading(100, 0) // the first reading: no cadence yet
-        r.reading(101, 1024)
-        r.reading(103, 2048)
+        r.reading(101, 1024) // the first turn seen: the start
+        r.reading(102, 2048)
+        r.reading(104, 3072)
         r.gatt.last.notify(measurement, bytes(CscPackets.WHEEL_ONLY)) // no crank data: skipped
         r.gatt.last.notify(GattId(0x180F, 0x2A19), CscPackets.crank(200, 4096)) // another characteristic
-        repeat(3) { r.reading(103, 2048) } // the crank stopped
+        repeat(3) { r.reading(104, 3072) } // the crank stopped
         assertEquals(listOf(60.0, 120.0, 120.0, 120.0, 0.0), r.cadences)
     }
 
@@ -102,16 +103,18 @@ class CadenceSensorConnectionTest {
         c.notify(measurement, CscPackets.crank(100, 0))
         c.answer()
         r.reading(101, 1024)
-        assertTrue(r.cadences.isEmpty(), "the reading before READY was not counted from")
         r.reading(102, 2048)
+        assertTrue(r.cadences.isEmpty(), "the reading before READY was not counted from")
+        r.reading(103, 3072)
         assertEquals(listOf(60.0), r.cadences)
 
         c.disconnected(8)
         r.time.advance(CadenceSensorConnection.RETRY_MS)
         r.accept()
-        r.reading(103, 3072)
-        assertEquals(listOf(60.0), r.cadences, "the new connection's first reading gives nothing")
         r.reading(104, 4096)
+        r.reading(105, 5120)
+        assertEquals(listOf(60.0), r.cadences, "the new connection counts from scratch")
+        r.reading(106, 6144)
         assertEquals(listOf(60.0, 60.0), r.cadences)
     }
 

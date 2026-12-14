@@ -56,17 +56,24 @@ object CscMeasurement {
  *   30 rpm a turn comes every 2 s. Only after [STOP_MS] without a new turn, while the sensor
  *   keeps sending, is the cadence 0: the crank stands still. A sensor that sends nothing at all
  *   gives nothing here; the engine then counts the cadence as missing.
- * - **The first readings give nothing**: one reading is not a cadence, and neither is the first
- *   after more than [MAX_SILENCE_MS] without any (the cadence from before is not passed on as
- *   new). The first turn after more than [MAX_TURN_MS] (pedalling again after a stop) starts
- *   counting afresh: one turn over a long time would show a cadence the rider never pedalled.
- * - **An impossible reading is skipped**: more than [MAX_RPM], or turns with no time between them.
- *   Counting starts afresh from it.
+ * - **Counting needs a known start.** The first reading of a connection, and the first after
+ *   more than [MAX_SILENCE_MS] without any, hold a turn of unknown age: the crank may have
+ *   stood still for longer than the sensor's clock takes to wrap around (64 s). So the first
+ *   new turn after it only sets the start, and the turn after that gives the cadence.
+ * - **A reading that is not a cadence gives nothing**, and the cadence shown before is dropped,
+ *   so the engine lets it age out instead of taking it as new: a turn without time, a time
+ *   without a turn, more than [MAX_RPM], or the first turn more than [MAX_TURN_MS] after the
+ *   last (pedalling again after a stop: one turn over a long time would show a cadence the
+ *   rider never pedalled). Counting starts afresh from it; from an inconsistent reading, with a
+ *   start of unknown age.
  *
- * [feed] returns the cadence to show after each reading, or null while there is none yet.
+ * [feed] returns the cadence to pass on after each reading, or null when there is none.
  */
 class CrankCadence {
     private var last: CscMeasurement.Crank? = null
+
+    /** Whether [last]'s turn is known to be recent: one seen happening, not one found on arrival. */
+    private var lastKnown = false
 
     /** When the last new turn (or the reading counting started from) arrived, on the engine's clock. */
     private var lastTurnMono = 0L
@@ -79,11 +86,7 @@ class CrankCadence {
         val before = last
         val silentMs = nowMono - lastReadingMono
         lastReadingMono = nowMono
-        if (before == null || silentMs > MAX_SILENCE_MS) {
-            start(crank, nowMono)
-            rpm = null
-            return null
-        }
+        if (before == null || silentMs > MAX_SILENCE_MS) return restart(crank, nowMono, known = false)
         val turns = (crank.revolutions - before.revolutions) and 0xFFFF
         val ticks = (crank.eventTime - before.eventTime) and 0xFFFF
         if (turns == 0 && ticks == 0) {
@@ -91,27 +94,30 @@ class CrankCadence {
             if (nowMono - lastTurnMono >= STOP_MS) rpm = 0.0
             return rpm
         }
+        // A turn without a time, or a time without a turn: the sensor's counters disagree.
+        if (turns == 0 || ticks == 0) return restart(crank, nowMono, known = false)
+        // The first turn seen happening: its time is recent, the one before it was not.
+        if (!lastKnown) return restart(crank, nowMono, known = true)
         val gapMs = ticks * 1000L / TICKS_PER_S
-        if (turns == 0 || ticks == 0 || gapMs > MAX_TURN_MS || nowMono - lastTurnMono > MAX_TURN_MS + STOP_MS) {
-            // Not a cadence: a time without a turn, a turn without a time, or the first turn
-            // after a long while. It is where counting starts again.
-            start(crank, nowMono)
-            return rpm
+        // The first turn after a stop.
+        if (gapMs > MAX_TURN_MS || nowMono - lastTurnMono > MAX_TURN_MS + STOP_MS) {
+            return restart(crank, nowMono, known = true)
         }
         val value = turns * 60.0 * TICKS_PER_S / ticks
-        if (value > MAX_RPM) {
-            start(crank, nowMono)
-            return rpm
-        }
+        if (value > MAX_RPM) return restart(crank, nowMono, known = false)
         last = crank
         lastTurnMono = nowMono
         rpm = value
         return value
     }
 
-    private fun start(crank: CscMeasurement.Crank, nowMono: Long) {
+    /** Counting starts again from [crank]; nothing is passed on, and the cadence from before is dropped. */
+    private fun restart(crank: CscMeasurement.Crank, nowMono: Long, known: Boolean): Double? {
         last = crank
+        lastKnown = known
         lastTurnMono = nowMono
+        rpm = null
+        return null
     }
 
     companion object {
