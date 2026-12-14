@@ -280,7 +280,8 @@ test("on a shorter screen the view scrolls under the message: the total is never
   await expect(async () => {
     const total = await boxOf(page.getByText(/^Total /).locator(".."));
     const shown = await boxOf(message);
-    // Half a pixel to spare: the view scrolls by whole pixels, the layout is finer.
-    expect(total.y + total.height).toBeLessThanOrEqual(shown.y + 0.5);
+    // Under a pixel to spare: the view's heights and its scroll are whole pixels (a view
+    // 422.6 px tall reports 423), so the end of the scroll can stop short of the layout's.
+    expect(total.y + total.height).toBeLessThan(shown.y + 1);
   }).toPass();
 });

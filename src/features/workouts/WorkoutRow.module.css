@@ -148,6 +148,6 @@ button.row:focus-visible {
 }
 
 .under {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--color-text-muted);
 }

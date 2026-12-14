@@ -131,6 +131,24 @@
   gap: 6px;
 }
 
+/*
+ * Under 360 px a range ("114–154", 57 px at 13 px) needs square badges and narrower gaps;
+ * from 360 px the usual ones fit.
+ */
+@media (max-width: 359px) {
+  .zones {
+    column-gap: var(--space-1);
+  }
+
+  .zone {
+    gap: var(--space-1);
+  }
+
+  .zone > :first-child {
+    width: 30px;
+  }
+}
+
 /* On short screens keep the end of the plot above the sticky Save area. */
 @media (max-height: 620px) {
   .titleRow {

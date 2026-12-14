@@ -20,9 +20,12 @@ interface BlockShapeProps {
 
 /** The box behind grouped rounds reaches past them by this much at each side. */
 const GROUP_MARGIN = 2;
-/** "Intervals · 50 rounds" at 10.6 px fits in 112 units; "50×" in 22. */
-const LABEL_WIDE = 112;
-const LABEL_SHORT = 22;
+/**
+ * "Intervals · 50 rounds" at the label's 13.2 px fits in 140 units; "50×" in 28. Change them
+ * with the label's size (WorkoutGraph.module.css, .intervalsLabel).
+ */
+const LABEL_WIDE = 140;
+const LABEL_SHORT = 28;
 
 /** "Intervals · 3 rounds" where it fits, "3×" in a narrow box, nothing in a thinner one. */
 function groupLabel(repeats: number, width: number): string | null {

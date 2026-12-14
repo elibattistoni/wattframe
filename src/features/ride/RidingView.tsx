@@ -20,6 +20,9 @@ import { RideTiles } from "./RideTiles";
 import { ZoneChangeSheet } from "./ZoneChangeSheet";
 import styles from "./RidingView.module.css";
 
+/** Before a "·" in a hint, so that a hint on two lines breaks after the dot, not before. */
+const NBSP = "\u00a0";
+
 /** A measured value, or "—" when it is missing: never 0 for a value that did not come. */
 function Measured({ value, unit }: { value: number | null; unit: string }) {
   if (value === null) return <>—</>;
@@ -366,7 +369,9 @@ function RideIn({ state, ftp }: { state: EngineState; ftp: number }) {
         <h3 id={title} className={styles.label}>
           Ride in
         </h3>
-        <span className={styles.hint}>Swipe · tap to choose · confirm to apply</span>
+        <span className={styles.hint}>
+          Swipe{NBSP}· tap to choose{NBSP}· confirm to apply
+        </span>
       </div>
       <div className={styles.stepper}>
         <StepButton

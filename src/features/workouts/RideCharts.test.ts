@@ -1,7 +1,21 @@
 import { expect, test } from "vitest";
 import { rideDetail } from "../../domain/rideDetail";
 import { recordedRide } from "../../test/recordedRide";
-import { timeTicks } from "./RideCharts";
+import { spacedLimits, timeTicks } from "./RideCharts";
+
+/** The power chart's y at 205 W FTP, its scale up to [highest] watts (176 = 0 W, 8 = top). */
+const powerY = (highest: number) => (watts: number) => 176 - (watts / highest) * 168;
+const limits205 = [113, 154, 185, 215];
+
+test("every zone limit is labelled when the scale is the usual one", () => {
+  // No target or power above the FTP's 132 %: the scale ends at 270.6 W.
+  expect(spacedLimits(limits205, powerY(205 * 1.32))).toEqual(limits205);
+});
+
+test("after a sprint, limits too close to the label below are left out", () => {
+  // A 650 W peak: the scale ends at 682.5 W and the limits are 7 to 10 units apart.
+  expect(spacedLimits(limits205, powerY(650 * 1.05))).toEqual([113, 185]);
+});
 
 test("the time axis has round steps, 5 at most", () => {
   expect(timeTicks(0)).toEqual([0]);

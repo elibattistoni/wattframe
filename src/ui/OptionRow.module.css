@@ -42,6 +42,8 @@
   font: var(--text-field);
   font-weight: 400;
   color: var(--color-text-muted);
+  /* Two lines of even length: "Free ride 3 of 4 ·" over "planned ride 4 of 4". */
+  text-wrap: balance;
 }
 
 .chevron {

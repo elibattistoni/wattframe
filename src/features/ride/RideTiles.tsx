@@ -214,9 +214,9 @@ export function RideTiles({ current, centre, ftp, disabled, onChoose }: RideTile
   );
 }
 
-/** The zone on its colour, or the ramp's picture. */
+/** The zone on its colour, or the ramp's picture, at its drawn size: room for the words. */
 function ChoiceIcon({ choice }: { choice: RideChoice }) {
-  if (isRampChoice(choice)) return <RampIcon type={choice} size={30} />;
+  if (isRampChoice(choice)) return <RampIcon type={choice} size={28} />;
   return <ZoneFill zone={zoneById(choice)} />;
 }
 

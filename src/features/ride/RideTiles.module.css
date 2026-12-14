@@ -106,14 +106,25 @@
 }
 
 /* The narrower gap and 1.2 line height fit the name and two description lines
-   in 64 px without changing the swipe distance. Recheck both ramps if the type grows. */
+   in 64 px (about 49 px of text at 13 px) without changing the swipe distance. The
+   narrower sides and the 28 px ramp picture leave 78 px for "ramps down" (about 76 px at
+   13 px) on one line. Recheck both ramps if the type grows. */
 .tile[data-ramp] {
   gap: var(--space-1);
+  padding-inline: 4px;
+}
+
+.tile[data-ramp][aria-checked="true"] {
+  padding-inline: 3px;
+}
+
+.tile[data-ramp] .name,
+.tile[data-ramp] .detail {
+  line-height: 1.2;
 }
 
 .tile[data-ramp] .detail {
   white-space: normal;
-  line-height: 1.2;
 }
 
 .dots {
