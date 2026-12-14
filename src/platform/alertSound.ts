@@ -21,7 +21,13 @@ export const alerts = registerPlugin<WattFrameAlertsPlugin>("WattFrameAlerts", {
 /**
  * Plays the block change sound. A sound that could not play is not reported: the edge of
  * the screen still pulses, and nothing the rider could do would bring it back.
+ *
+ * Only while the app is in sight. A ride on a real trainer goes on in the background (R0.3
+ * slice 11), and the page may keep counting down there; a sound out of sight is a background
+ * alert, which must follow the rider's notification choices (R0.3 slice 13), so the page
+ * plays none.
  */
 export function playBlockChangeSound(): void {
+  if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
   alerts.playBlockChange().catch(() => undefined);
 }
