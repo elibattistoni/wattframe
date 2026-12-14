@@ -84,19 +84,16 @@ test("a trainer and a strap are added in one open sheet, and stay remembered but
 test("Device details shows the trainer, disconnects it and forgets it across a restart", async ({
   page,
 }) => {
-  await page.addInitScript(
-    ([key]) => {
-      // Only on the first load: the test forgets the trainer, and the restart must see that.
-      if (sessionStorage.getItem("seeded") === null) {
-        sessionStorage.setItem("seeded", "yes");
-        localStorage.setItem(
-          key,
-          JSON.stringify({ trainer: { id: "C4:7C:8D:6A:4F:2A", name: "KICKR CORE 4F2A" } }),
-        );
-      }
-    },
-    [CONNECTIONS],
-  );
+  await page.addInitScript((key) => {
+    // Only on the first load: the test forgets the trainer, and the restart must see that.
+    if (sessionStorage.getItem("seeded") === null) {
+      sessionStorage.setItem("seeded", "yes");
+      localStorage.setItem(
+        key,
+        JSON.stringify({ trainer: { id: "C4:7C:8D:6A:4F:2A", name: "KICKR CORE 4F2A" } }),
+      );
+    }
+  }, CONNECTIONS);
   await openProfile(page);
   const section = devicesSection(page);
   await section.getByRole("button", { name: "Connect KICKR CORE 4F2A" }).tap();
@@ -123,8 +120,8 @@ test("after a refused permission, Open Android settings and back starts the sear
   page,
 }) => {
   await page.addInitScript(
-    ([key]) => localStorage.setItem(key, JSON.stringify({ answer: "refuse" })),
-    [SEARCH_SCRIPT],
+    (key) => localStorage.setItem(key, JSON.stringify({ answer: "refuse" })),
+    SEARCH_SCRIPT,
   );
   await openProfile(page);
   await devicesSection(page).getByRole("button", { name: "Add device" }).tap();
@@ -138,8 +135,8 @@ test("after a refused permission, Open Android settings and back starts the sear
 
 test("Not now closes the permission sheet, and Add asks nothing again", async ({ page }) => {
   await page.addInitScript(
-    ([key]) => localStorage.setItem(key, JSON.stringify({ permission: "refused" })),
-    [SEARCH_SCRIPT],
+    (key) => localStorage.setItem(key, JSON.stringify({ permission: "refused" })),
+    SEARCH_SCRIPT,
   );
   await openProfile(page);
   await devicesSection(page).getByRole("button", { name: "Add device" }).tap();
@@ -153,8 +150,8 @@ test("Not now closes the permission sheet, and Add asks nothing again", async ({
 
 test("with Bluetooth off, Turn on Bluetooth starts the search", async ({ page }) => {
   await page.addInitScript(
-    ([key]) => localStorage.setItem(key, JSON.stringify({ bluetooth: "off" })),
-    [SEARCH_SCRIPT],
+    (key) => localStorage.setItem(key, JSON.stringify({ bluetooth: "off" })),
+    SEARCH_SCRIPT,
   );
   await openProfile(page);
   await devicesSection(page).getByRole("button", { name: "Add device" }).tap();
@@ -167,8 +164,8 @@ test("with Bluetooth off, Turn on Bluetooth starts the search", async ({ page })
 
 test("a build without real devices shows no Devices and a one-step welcome", async ({ page }) => {
   await page.addInitScript(
-    ([key]) => localStorage.setItem(key, JSON.stringify({ available: false })),
-    [CONNECTIONS],
+    (key) => localStorage.setItem(key, JSON.stringify({ available: false })),
+    CONNECTIONS,
   );
   await page.goto("/");
   await expect(
@@ -205,18 +202,18 @@ for (const name of ["Add device", "Add device · permission", "KICKR CORE 4F2A"]
   }) => {
     if (name === "Add device · permission") {
       await page.addInitScript(
-        ([key]) => localStorage.setItem(key, JSON.stringify({ permission: "refused" })),
-        [SEARCH_SCRIPT],
+        (key) => localStorage.setItem(key, JSON.stringify({ permission: "refused" })),
+        SEARCH_SCRIPT,
       );
     }
     if (name === "KICKR CORE 4F2A") {
       await page.addInitScript(
-        ([key]) =>
+        (key) =>
           localStorage.setItem(
             key,
             JSON.stringify({ trainer: { id: "C4:7C:8D:6A:4F:2A", name: "KICKR CORE 4F2A" } }),
           ),
-        [CONNECTIONS],
+        CONNECTIONS,
       );
     }
     await openProfile(page);
@@ -253,3 +250,38 @@ for (const name of ["Add device", "Add device · permission", "KICKR CORE 4F2A"]
     );
   });
 }
+
+/** Whether [element]'s text reaches past its own box: a long word that does not wrap. */
+const spills = (element: Locator) => element.evaluate((el) => el.scrollWidth > el.clientWidth);
+
+test("a long name in one word wraps at 320 px, in Device details and in the first launch", async ({
+  page,
+}) => {
+  const long = "KICKR".padEnd(64, "X");
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.addInitScript(
+    ([key, name]) =>
+      localStorage.setItem(key, JSON.stringify({ trainer: { id: "C4:7C:8D:6A:4F:2A", name } })),
+    [CONNECTIONS, long] as const,
+  );
+  await page.goto("/");
+  const done = page.getByText(`Done: ${long}`);
+  await expect(done).toBeVisible();
+  expect(await spills(done)).toBe(false);
+
+  await page.getByRole("button", { name: /Set your FTP/ }).tap();
+  await page.getByRole("textbox", { name: "FTP in watts" }).fill("205");
+  await page.getByRole("button", { name: "Save 205 W" }).tap();
+  await goToProfile(page);
+  await devicesSection(page)
+    .getByRole("button", { name: new RegExp(`Smart trainer ${long}`) })
+    .tap();
+
+  const details = page.getByRole("dialog", { name: long });
+  await atRest(details.locator(":scope > section"));
+  const title = details.getByRole("heading", { name: long });
+  expect(await spills(title)).toBe(false);
+  const titleBox = await title.boundingBox();
+  const closeBox = await details.getByRole("button", { name: "Close" }).boundingBox();
+  expect((titleBox?.x ?? 0) + (titleBox?.width ?? 0)).toBeLessThanOrEqual(closeBox?.x ?? 0);
+});
