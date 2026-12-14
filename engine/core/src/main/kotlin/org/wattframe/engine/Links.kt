@@ -147,3 +147,29 @@ interface HeartRateListener {
 
     fun onHeartRate(bpm: Int)
 }
+
+/**
+ * The connection to a cadence sensor. Read-only, like [HeartRateLink], with the same rules: the
+ * rider connects it, and only during a ride ([setRideActive]) does it connect again by itself.
+ * The engine uses its cadence only for a trainer that sends none ([TrainerLink.sendsCadence]).
+ */
+interface CadenceLink {
+    val state: LinkState
+    var listener: CadenceListener?
+
+    /** As [HeartRateLink.setRideActive]. */
+    fun setRideActive(active: Boolean)
+}
+
+/** Where the cadence comes from: the trainer's own, or a sensor's for a trainer that sends none. */
+enum class CadenceSource(val wire: String) {
+    TRAINER("trainer"),
+    SENSOR("sensor"),
+}
+
+interface CadenceListener {
+    fun onLinkState(state: LinkState)
+
+    /** The crank's cadence, 0 when it stands still. Called for every reading the sensor sends that gives one. */
+    fun onCadence(rpm: Double)
+}
