@@ -8,6 +8,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -41,7 +42,8 @@ import com.getcapacitor.annotation.PermissionCallback
  * The notifications of a ride (R0.3 slice 11, "Ride alerts"): `getNotifications` answers what
  * Android allows, `askNotifications` opens Android's dialog (Android 13 and later, and only
  * if Android may still ask) and answers once it closes, `openNotificationSettings` opens the
- * app's notification page in Android's settings and answers `{ done }`. The state is facts
+ * app's notification page in Android's settings (or the app's page, where there is none) and
+ * answers `{ done }`. The state is facts
  * only: `askable` (Android 13 or later: notifications are a permission there), `permission`
  * (`granted`, `prompt` while Android may still show its dialog, or `denied`; always `granted`
  * before Android 13) and `enabled` (the app's notifications are on in Android's settings).
@@ -100,23 +102,28 @@ class WattFrameAlertsPlugin : Plugin() {
         call?.resolve(notifications())
     }
 
+    /**
+     * The app's notification page; where a phone has none, the app's page in Android's
+     * settings, which leads to it.
+     */
     @PluginMethod
     fun openNotificationSettings(call: PluginCall) {
-        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        val notifications = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
             .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-        val opened = try {
-            val activity = activity
-            if (activity != null) {
-                activity.startActivity(intent)
-                true
-            } else {
-                false
-            }
+        val app = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+            .setData(Uri.fromParts("package", context.packageName, null))
+        call.resolve(JSObject().put("done", open(notifications) || open(app)))
+    }
+
+    private fun open(intent: Intent): Boolean {
+        val activity = activity ?: return false
+        return try {
+            activity.startActivity(intent)
+            true
         } catch (e: ActivityNotFoundException) {
-            Log.w(TAG, "Android's notification settings could not be opened", e)
+            Log.w(TAG, "Android's settings could not be opened: ${intent.action}", e)
             false
         }
-        call.resolve(JSObject().put("done", opened))
     }
 
     /** What Android allows now, as the interface reads it. */
