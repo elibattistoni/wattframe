@@ -353,6 +353,24 @@ class ConnectionsTest {
     }
 
     @Test
+    fun `many device changes in one turn ask for one update`() {
+        val r = Rig()
+        r.time.advance(1)
+        var changes = 0
+        val toController = r.connections.onChange
+        r.connections.onChange = {
+            changes++
+            toController?.invoke()
+        }
+        r.connections.connect(DeviceKind.TRAINER, kickr)
+        r.connections.connect(DeviceKind.HEART_RATE, strap)
+        r.connections.disconnect(DeviceKind.HEART_RATE)
+        assertEquals(0, changes, "never from inside the call")
+        r.time.advance(1)
+        assertEquals(1, changes)
+    }
+
+    @Test
     fun `the controller's commands answer with the state, and check their requests`() {
         val r = Rig()
         val answer = r.controller.handle("connectDevice", mapOf("kind" to "trainer", "id" to kickr.id, "name" to kickr.name))
