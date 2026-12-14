@@ -867,23 +867,34 @@ trainer).
   and costs the app its control, so the engine asks again on Resume. A release asked for
   while a target waits goes out after that target's answer, and a request for control asked
   for after it goes out after the reset's answer. The reset's own answer is never passed on.
-  A reset without an answer in 3 s drops the connection, as the engine does for a target.
+  A reset the trainer refuses, or without an answer in 3 s, drops the connection: the trainer
+  may still hold the app's last target, and a late answer must not count for a later request.
+  Known limit: the engine times a request for control from when it hands it to the link, so
+  a Resume tapped while a slow reset still waits has less than 3 s left. If the reset takes
+  almost 3 s, the connection drops and the ride stays paused until the next Resume. To check
+  in WF-29 how fast the KICKR answers a reset.
 - **Control.** A new connection starts without it. A target is sent whatever the link thinks
   it holds: the trainer's "control not permitted" is the authority. The status "control
-  permission lost", or a reset the app did not ask for, is passed on as `onControlLost`, once.
-  The status that follows the app's own reset is not.
+  permission lost", or a reset while the app holds control, is passed on as `onControlLost`,
+  once. After its own reset the app holds none, so the status that may follow it (FTMS sends
+  it to the other apps) changes nothing. No marker of the app's own resets is kept: one whose
+  status never came would hide the next real reset.
 - **Power range.** A target outside the trainer's range (or between its steps) is sent at the
-  nearest power it takes, and answered REJECTED even if the trainer accepts it: the app never
-  claims a power it did not ask for. A trainer that does not say it takes a target power, or
+  nearest power it takes. If the trainer accepts it, the answer is `FITTED`: a refusal for the
+  rider (the app never claims a power it did not ask for), and the engine clears "applied",
+  because the trainer no longer holds the previous power either. A trainer that does not say it takes a target power, or
   gives no range, connects (its power and cadence are read) but takes no target
   (`supportsTargetPower` false).
 - **Data.** Power and cadence from Indoor Bike Data, only while READY. A value the packet does
   not carry is null. A reading split over several packets (the "more data" flag) is passed on
-  once, when its last packet arrives; a packet whose fields do not fit is skipped. The
+  once, when its last packet arrives; a packet whose fields do not fit is skipped, and the
+  split reading it ended with it. The
   trainer's cadence is the one slice 7 uses (14 Dec 2026).
 - **Recording.** The link reports what happens through `observer` (`connect_attempt`,
-  `ready` with features and range, `cp_write`, `cp_response`, `control_lost`, ...), for slice
-  7 to write into the ride's events.
+  `ready` with features and range, `cp_write`, `cp_response`, `release_failed`,
+  `control_lost`, ...), for slice 7 to write into the ride's events. The observer may call
+  back into the link (e.g. disconnect): the link then stops what it was doing for the dropped
+  connection.
 
 Tests: `FtmsTest` (packets built from the FTMS specification), `FtmsTrainerLinkTest` (the
 link on a fake device), `FtmsRideTest` (the session engine with the link, on a fake trainer
@@ -893,7 +904,8 @@ Resume, a lost answer, control lost).
 Not verified without a device (deferred to WF-29): the KICKR CORE's own packets (whether it
 splits a reading, which feature bits and range it reports), how long its answers take, what
 its resistance does after a Reset, after a timeout and during a hold, whether it sends a
-status after the app's own reset, and the 3 s cutoff on it.
+status after the app's own reset, the 3 s cutoff on it, and how long its reset takes (the
+known limit above).
 
 ## Storage
 
