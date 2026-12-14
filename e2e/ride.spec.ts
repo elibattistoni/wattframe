@@ -342,3 +342,38 @@ for (const size of [
     }
   });
 }
+
+for (const size of [
+  { width: 320, height: 568 },
+  { width: 360, height: 728 },
+  { width: 412, height: 915 },
+]) {
+  test(`at ${size.width} × ${size.height} Pause stays put when the power and the target reach three digits`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(size);
+    await openRide(page);
+    await page.getByText("Recovery").tap();
+    await page.getByRole("button", { name: "Start free ride" }).tap();
+    const minus = page.getByRole("button", { name: "Decrease target by 5 watts" });
+    const plus = page.getByRole("button", { name: "Increase target by 5 watts" });
+    const pauseY = async () => (await pauseButton(page).boundingBox())?.y;
+    const target = page.getByText(/^Target \d+ W$/);
+
+    // Two digits: the target at 85 W, and the rider follows it.
+    for (let tap = 0; tap < 4; tap++) await minus.tap();
+    await expect(target).toHaveText("Target 85 W");
+    await expect.poll(async () => power(page).textContent(), { timeout: 8000 }).toMatch(/^\d\d$/);
+    const before = await pauseY();
+
+    // Three digits for both: 155 W, and the power climbs past 100 W.
+    for (let tap = 0; tap < 14; tap++) await plus.tap();
+    await expect(target).toHaveText("Target 155 W");
+    await expect.poll(async () => power(page).textContent(), { timeout: 8000 }).toMatch(/^\d\d\d$/);
+    expect(await pauseY()).toBe(before);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow).toBe(0);
+  });
+}
