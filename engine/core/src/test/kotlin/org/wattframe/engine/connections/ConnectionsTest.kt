@@ -401,6 +401,14 @@ class DeviceFileTest {
         file.writeText("kind,id,name\ntrainer,C4:7C:8D:6A:4F:2A,KICKR\nheart_rate,F0:11:22:33:4")
         assertEquals(Remembered(trainer = Device("C4:7C:8D:6A:4F:2A", "KICKR")), DeviceFile(file).read())
     }
+
+    @Test
+    fun `a file cut off in its header reads as nothing remembered`() {
+        for (text in listOf("kind,id,name", "kind,id", "")) {
+            file.writeText(text)
+            assertEquals(Remembered(), DeviceFile(file).read(), "file: \"$text\"")
+        }
+    }
 }
 
 class SlotsTest {

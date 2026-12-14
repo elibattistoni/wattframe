@@ -63,7 +63,8 @@ class DeviceFile(private val file: File) : DeviceMemory {
             null
         } ?: return Remembered()
         val lines = text.split('\n')
-        if (lines.firstOrNull() != HEADER) return Remembered()
+        // The header, whole: a file cut off before its line feed holds nothing.
+        if (lines.size < 2 || lines[0] != HEADER) return Remembered()
         var remembered = Remembered()
         // Only whole lines: the last one ends with a line feed.
         for (line in lines.subList(1, lines.size - 1)) {
