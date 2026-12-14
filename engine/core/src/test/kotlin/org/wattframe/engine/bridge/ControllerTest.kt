@@ -1179,4 +1179,151 @@ class ControllerTest {
         assertFailsWith<BadRequest> { controller.handle("setBlockAlerts", mapOf("on" to "yes")) }
         assertFailsWith<BadRequest> { controller.handle("setBlockAlerts", mapOf("on" to 1)) }
     }
+
+    // ------------------------------------ riding in the background (R0.3 slice 11)
+
+    /** What the host was told, in order: a ride id, or null for none. */
+    private val wanted = ArrayList<String?>()
+
+    /** A controller whose rides name a real trainer as their source, on the same engine. */
+    private fun realRides(): Controller {
+        val real = Controller(engine, store, time, "ftms")
+        real.background = object : Controller.Background {
+            override fun wanted(rideId: String?) {
+                wanted.add(rideId)
+            }
+        }
+        return real
+    }
+
+    @Test
+    fun `a ride on a real trainer may run in the background, and goes on there once the host runs it`() {
+        val real = realRides()
+        val id = assertNotNull(stateOf(real.start(plan))["rideId"] as String?)
+        assertEquals(listOf<String?>(id), wanted)
+
+        real.backgroundStarted(id)
+        assertEquals(false, real.appLeftFront()["done"])
+        time.advance(3_000)
+        assertEquals("running", real.state()["state"])
+        assertEquals(3_000L, real.state()["workoutMs"])
+        // Targets go on too: the second step's target arrives out of the front.
+        time.advance(8_000)
+        assertEquals(200, real.state()["appliedW"])
+
+        real.appCameToFront()
+        assertEquals("running", real.state()["state"])
+        time.advance(5_000)
+        assertEquals("complete", (real.state()["lastEnded"] as Map<*, *>)["reason"])
+        assertEquals(listOf(id, null), wanted)
+    }
+
+    @Test
+    fun `until the host runs it, a real ride holds when the app leaves the front`() {
+        val real = realRides()
+        real.start(plan)
+        time.advance(1_000)
+        assertEquals(true, real.appLeftFront()["done"])
+        assertEquals("hold", real.state()["state"])
+        assertEquals("interrupted", real.state()["holdReason"])
+    }
+
+    @Test
+    fun `a simulated ride never runs in the background`() {
+        controller.background = object : Controller.Background {
+            override fun wanted(rideId: String?) {
+                wanted.add(rideId)
+            }
+        }
+        val id = assertNotNull(stateOf(controller.start(plan))["rideId"] as String?)
+        // Even a confirmation the host was never asked for does not count.
+        controller.backgroundStarted(id)
+        controller.appLeftFront()
+        assertEquals("hold", controller.state()["state"])
+        assertEquals(emptyList(), wanted)
+    }
+
+    @Test
+    fun `a start that waits for control is not run in the background, and a refused one never is`() {
+        withoutControl()
+        val real = realRides()
+        trainer.answerNextControlWith(ControlResult.REJECTED)
+        real.start(plan)
+        assertEquals(emptyList(), wanted)
+        time.advance(200)
+        assertNull(real.state()["rideId"])
+        assertEquals(emptyList(), wanted)
+
+        val id = assertNotNull(stateOf(real.start(plan))["rideId"] as String?)
+        assertEquals(emptyList(), wanted)
+        time.advance(200)
+        assertEquals("running", real.state()["state"])
+        assertEquals(listOf<String?>(id), wanted)
+    }
+
+    @Test
+    fun `End and Discard let go of the background`() {
+        val real = realRides()
+        val first = assertNotNull(stateOf(real.start(plan))["rideId"] as String?)
+        real.backgroundStarted(first)
+        time.advance(2_000)
+        real.end()
+        val second = assertNotNull(stateOf(real.start(plan))["rideId"] as String?)
+        real.backgroundStarted(second)
+        real.discard()
+        assertEquals(listOf(first, null, second, null), wanted)
+        // A confirmation that comes late, for a ride that is gone, is not taken.
+        real.backgroundStarted(second)
+        val third = assertNotNull(stateOf(real.start(plan))["rideId"] as String?)
+        real.appLeftFront()
+        assertEquals(third, real.state()["rideId"])
+        assertEquals("hold", real.state()["state"])
+    }
+
+    @Test
+    fun `when the background stops out of the front, the ride goes on hold`() {
+        val real = realRides()
+        val id = assertNotNull(stateOf(real.start(plan))["rideId"] as String?)
+        real.backgroundStarted(id)
+        real.appLeftFront()
+        time.advance(2_000)
+        assertEquals("running", real.state()["state"])
+
+        real.backgroundStopped(id)
+        assertEquals("hold", real.state()["state"])
+        assertEquals("interrupted", real.state()["holdReason"])
+        // Resume continues it in front, and it holds again at the next leave: nothing runs it now.
+        real.appCameToFront()
+        assertEquals(true, real.resume()["done"])
+        assertEquals(true, real.appLeftFront()["done"])
+        assertEquals("hold", real.state()["state"])
+        assertEquals(listOf<String?>(id), wanted)
+    }
+
+    @Test
+    fun `when the background stops in front, nothing changes until the app leaves`() {
+        val real = realRides()
+        val id = assertNotNull(stateOf(real.start(plan))["rideId"] as String?)
+        real.backgroundStarted(id)
+        real.backgroundStopped(id)
+        assertEquals("running", real.state()["state"])
+        real.appLeftFront()
+        assertEquals("hold", real.state()["state"])
+    }
+
+    @Test
+    fun `in the background the hold rules stay, so a lost trainer still holds the ride`() {
+        val real = realRides()
+        val id = assertNotNull(stateOf(real.start(plan))["rideId"] as String?)
+        real.backgroundStarted(id)
+        real.appLeftFront()
+        time.advance(2_000)
+        trainer.disconnect()
+        time.advance(1_000)
+        assertEquals("hold", real.state()["state"])
+        assertEquals("trainer_disconnected", real.state()["holdReason"])
+        // Still the background's ride: it keeps recording until End.
+        assertEquals(listOf<String?>(id), wanted)
+        assertEquals(false, real.resume()["done"])
+    }
 }
