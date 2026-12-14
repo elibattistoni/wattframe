@@ -1096,12 +1096,17 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
         state: this.trainerLink,
         phase: this.trainerLink === "reconnecting" ? "connecting" : this.trainerLink,
         problem: null,
+        // The stand-in's trainer is a KICKR CORE: cadence and ERG, known once it is ready.
+        sendsCadence: this.trainerLink === "ready" ? true : null,
+        targetPower: this.trainerLink === "ready" ? true : null,
       },
       heartRate: this.devices.heartRate && {
         ...this.devices.heartRate,
         state: this.heartRateLink,
         phase: null,
         problem: null,
+        sendsCadence: null,
+        targetPower: null,
       },
     };
     const base = {

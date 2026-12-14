@@ -379,6 +379,8 @@ test("the simulated-trainer line shows only while rides use the simulated traine
         state: "ready",
         phase: "ready",
         problem: null,
+        sendsCadence: true,
+        targetPower: true,
       },
       heartRate: null,
     },

@@ -479,7 +479,8 @@ says there is no ride.
   as it connects and always answers in time, so with it a start never waits for control and
   the connection is never dropped. A ride on a real trainer is recorded with the source
   `ftms`. The state has `devices` (`available`, `simulated`, the remembered `trainer` and
-  `heartRate`) and `starting`.
+  `heartRate`, each `{ id, name, state, phase, problem, sendsCadence, targetPower }`) and
+  `starting`.
 - **A start that waits for control** (R0.3 slice 1) answers `starting`: the ride's folder
   exists meanwhile, `listRides` and `listInterrupted` skip it, and it is removed if the start
   is refused. `Controller.Output.startSettled` then says how it ended (`started`,
@@ -1075,6 +1076,10 @@ Rules, each with a test:
   `hr_ready`, ...), from the start of the ride to just before `session_end`, which stays the
   last event. The links' observers only record: `SessionEngine.linkEvent` writes and changes
   nothing else, so a link may report from inside a call of the engine to it.
+- **What a trainer can do** is in its status while it is ready: `sendsCadence` and
+  `targetPower` (whether the app can set its resistance, ERG), for Device details (slice 8).
+  Both are null otherwise, and always for the heart rate monitor: the link reads them again on
+  each connection, so a trainer not connected has none to show.
 - **The interface hears more than the link state.** A trainer's phase (connecting, waiting
   between attempts) or a strap's problem can change without a new `LinkState`, so
   `Connections` asks for an update on the engine's next turn, once for many changes, never
