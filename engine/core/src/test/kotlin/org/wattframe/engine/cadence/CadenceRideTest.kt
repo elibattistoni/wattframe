@@ -214,6 +214,19 @@ class CadenceRideTest {
     }
 
     @Test
+    fun `an engine started with a trainer already READY chooses the source from it`() {
+        val time = VirtualTime()
+        val trainer = ScriptedLink()
+        trainer.sendsCadence = false
+        val sensor = ManualCadence()
+        val engine = SessionEngine(time, time, trainer, cadence = sensor)
+        assertEquals(CadenceSource.SENSOR, engine.snapshot().cadenceSource)
+        sensor.ready()
+        sensor.reading(70.0)
+        assertEquals(70.0, engine.snapshot().cadenceRpm)
+    }
+
+    @Test
     fun `a real sensor whose time is stuck lets its last cadence age out`() {
         trainer.withoutCadence()
         val sensorGatt = FakeGattClient()

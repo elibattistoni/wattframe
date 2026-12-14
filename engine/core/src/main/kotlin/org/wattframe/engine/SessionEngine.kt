@@ -263,6 +263,8 @@ class SessionEngine(
                 }
             }
         }
+        // A trainer already READY says no more READY: the source is chosen from it now.
+        chooseCadenceSource("trainer_ready")
         cadence?.listener = object : CadenceListener {
             override fun onLinkState(state: LinkState) = fromLink { onCadenceState(state) }
 
