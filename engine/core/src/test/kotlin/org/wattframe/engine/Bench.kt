@@ -105,6 +105,7 @@ class EagerLink : TrainerLink {
     override val state = LinkState.READY
     override var listener: TrainerListener? = null
     override val supportsTargetPower = true
+    override val sendsCadence = true
     override val hasControl = true
     val targets = ArrayList<Int>()
     var releases = 0
@@ -139,6 +140,7 @@ class ScriptedLink : TrainerLink {
     override var state = LinkState.READY
     override var listener: TrainerListener? = null
     override var supportsTargetPower = true
+    override var sendsCadence = true
     override var hasControl = true
     val targets = ArrayList<Int>()
     var releases = 0

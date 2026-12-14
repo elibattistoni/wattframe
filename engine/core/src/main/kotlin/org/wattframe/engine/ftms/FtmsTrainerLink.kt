@@ -52,7 +52,7 @@ import org.wattframe.engine.ble.GattQueue
  *
  * **Data.** Power and cadence from Indoor Bike Data, while READY. A value the trainer does
  * not send is null. A reading split over several packets ("more data") is passed on once,
- * when its last packet arrives.
+ * when its last packet arrives. Whether the trainer sends cadence at all is [sendsCadence].
  */
 class FtmsTrainerLink(
     private val client: GattClient,
@@ -124,6 +124,18 @@ class FtmsTrainerLink(
         private set
     var powerRange: Ftms.PowerRange? = null
         private set
+
+    /**
+     * The trainer says it measures cadence (Fitness Machine Feature), or it has sent one. A
+     * cadence sent counts for the trainer at [address] across its connections, so a trainer that
+     * forgets to say so does not lose its cadence to a sensor at each reconnect; connecting
+     * another trainer forgets it.
+     */
+    override val sendsCadence: Boolean
+        get() = features?.measuresCadence == true || (cadenceSeenFrom != null && cadenceSeenFrom == address)
+
+    /** The trainer that sent a cadence, if any. */
+    private var cadenceSeenFrom: String? = null
 
     /**
      * Whether a lost connection is made again by itself. Its owner turns it on while a ride
@@ -400,7 +412,7 @@ class FtmsTrainerLink(
         val mine = generation
         event(
             "ready",
-            "target_power=$supportsTargetPower features=${f?.let { "%08x/%08x".format(it.machine, it.targets) }} " +
+            "target_power=$supportsTargetPower cadence=$sendsCadence features=${f?.let { "%08x/%08x".format(it.machine, it.targets) }} " +
                 "range=${range?.let { "${it.minW}..${it.maxW}/${it.stepW}" }}",
         )
         if (mine == generation) setPhase(Phase.READY)
@@ -427,6 +439,7 @@ class FtmsTrainerLink(
             return
         }
         partial = null
+        if (merged.cadenceRpm != null) cadenceSeenFrom = address
         listener?.onData(TrainerData(merged.powerW, merged.cadenceRpm))
     }
 

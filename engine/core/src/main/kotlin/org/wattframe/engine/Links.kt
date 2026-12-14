@@ -63,6 +63,12 @@ interface TrainerLink {
     val supportsTargetPower: Boolean
 
     /**
+     * Whether this trainer sends cadence: it says so, or it has sent one. Read while READY, and
+     * after a packet with a cadence. The engine takes a cadence sensor's only if it is false.
+     */
+    val sendsCadence: Boolean
+
+    /**
      * Whether the app holds control on this connection: granted, and not lost since. A new
      * connection starts without it, unless the trainer needs no request for control.
      */

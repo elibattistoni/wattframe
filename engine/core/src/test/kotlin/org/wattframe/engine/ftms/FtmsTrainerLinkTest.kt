@@ -84,6 +84,34 @@ class FtmsTrainerLinkTest {
     // ---------------------------------------------------------------- setup
 
     @Test
+    fun `the trainer sends cadence if it says so, or once it sent one, until another trainer is connected`() {
+        ready()
+        assertTrue(link.sendsCadence)
+        assertTrue(events.any { it.startsWith("ready target_power=true cadence=true") }, events.toString())
+
+        val c = ready(feature = Packets.FEATURE_ERG_NO_CADENCE)
+        assertFalse(link.sendsCadence)
+        c.notify(Ftms.INDOOR_BIKE_DATA, bytes(Packets.POWER_ONLY))
+        assertFalse(link.sendsCadence, "a packet without a cadence says nothing")
+        c.notify(Ftms.INDOOR_BIKE_DATA, bytes(Packets.SPEED_CADENCE_POWER))
+        assertTrue(link.sendsCadence)
+
+        // The same trainer on a new connection: what it sent still counts.
+        c.disconnected(8)
+        ready(feature = Packets.FEATURE_ERG_NO_CADENCE)
+        assertTrue(link.sendsCadence)
+
+        // Another trainer: only its own word counts.
+        link.connect("C4:00:00:00:00:01")
+        val d = client.last
+        d.connected()
+        d.discovered(*allIds)
+        d.answerAll(mapOf(Ftms.FEATURE to bytes(Packets.FEATURE_ERG_NO_CADENCE), Ftms.SUPPORTED_POWER_RANGE to bytes(Packets.RANGE_0_2000)))
+        assertEquals(LinkState.READY, link.state)
+        assertFalse(link.sendsCadence)
+    }
+
+    @Test
     fun `the setup switches on data, control point and status, reads features and range, then READY`() {
         link.connect(trainer)
         val c = client.last
