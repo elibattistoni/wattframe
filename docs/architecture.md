@@ -709,17 +709,26 @@ confirms). The phone handles one such operation at a time per connection.
   the callbacks there. `connect` must be called on that thread too.
 - **A callback belongs to its connection.** Each `connect` has its own listener, and a
   connection drops every callback once it is closed (`close` calls none, not even a
-  disconnect). A late callback of an old connection never reaches a newer one.
+  disconnect). A late callback of an old connection never reaches a newer one. On Android 12
+  a `close` that comes before Android has registered the attempt does not cancel it; if that
+  attempt connects later, `AndroidGattClient` disconnects and closes it again, without
+  telling anyone.
 - **`connect` returns null** when the attempt cannot even start: Bluetooth off or missing,
-  the Nearby devices permission taken back, an address that is not one. `autoConnect` is
-  Android's: with it the phone waits for the device with no time limit of its own; without,
-  it tries at once and gives up after about 30 s. The link above decides which, and when to
-  try again.
+  the Nearby devices permission not given (checked before Android is called), an address
+  that is not one. `autoConnect` is Android's: with it the phone waits for the device with no
+  time limit of its own; without, it tries at once and gives up after about 30 s. The link
+  above decides which, and when to try again.
+- **The link times every step**, not the layer: the attempt, the discovery and the setup.
+  A connection that is returned is no proof that Android started it: on Android 12 it may
+  never call back (e.g. the system refused it quietly).
 - **`GattQueue` runs one operation at a time**, in the order asked, and completes an
-  operation only with its own result (same kind, same characteristic), so a stray callback
-  never completes the wrong one. An operation that cannot start is reported at once (false)
-  and the next one runs. One without a result after 5 s stops the queue and tells the link,
-  which drops the connection; a result after that changes nothing.
+  operation only with a result of the same kind for the same characteristic. That is all
+  it can tell (two writes to one characteristic look the same), so a connection delivers
+  each result once, and never before the call that started it returned. What a `done` asks
+  for waits behind what was already waiting, and nothing starts until the `done` returns.
+  An operation that cannot start is reported at once (false) and the next one runs. One
+  without a result after 5 s stops the queue and tells the link, which drops the
+  connection; a result after that changes nothing.
 - **Android 12 and 13.** Android 13 changed how values are read, written and delivered;
   `AndroidGattClient` handles both forms (the app runs from Android 12).
 
