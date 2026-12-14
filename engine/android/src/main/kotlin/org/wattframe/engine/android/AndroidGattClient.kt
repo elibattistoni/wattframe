@@ -1,5 +1,6 @@
 package org.wattframe.engine.android
 
+import android.Manifest
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCallback
@@ -9,6 +10,7 @@ import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.bluetooth.BluetoothStatusCodes
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.util.Log
@@ -34,6 +36,11 @@ import org.wattframe.engine.devices.Services
 class AndroidGattClient(private val context: Context, private val handler: Handler) : GattClient {
 
     override fun connect(address: String, autoConnect: Boolean, listener: GattListener): GattConnection? {
+        // Checked first: on Android 12 a call refused for the permission may neither throw nor
+        // ever call back.
+        if (context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+            return null
+        }
         val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return null
         if (!adapter.isEnabled) return null
         val device = try {
@@ -60,6 +67,14 @@ class AndroidGattClient(private val context: Context, private val handler: Handl
     private class Connection(private val listener: GattListener) : GattConnection {
         var gatt: BluetoothGatt? = null
         private var closed = false
+
+        /**
+         * The connection's `BluetoothGatt` after [close]. On Android 12 a close that comes
+         * before Android has registered the attempt does not cancel it: the attempt may still
+         * connect later. If it does, it is disconnected and closed again, without telling the
+         * listener.
+         */
+        private var abandoned: BluetoothGatt? = null
 
         /** The characteristic for [id], once the services are discovered; null if the device has none. */
         private fun find(id: GattId): BluetoothGattCharacteristic? =
@@ -106,6 +121,11 @@ class AndroidGattClient(private val context: Context, private val handler: Handl
             closed = true
             val g = gatt ?: return
             gatt = null
+            abandoned = g
+            shut(g)
+        }
+
+        private fun shut(g: BluetoothGatt) {
             try {
                 g.disconnect()
                 g.close()
@@ -134,6 +154,11 @@ class AndroidGattClient(private val context: Context, private val handler: Handl
 
         val callback = object : BluetoothGattCallback() {
             override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
+                if (closed && g === abandoned && newState == BluetoothProfile.STATE_CONNECTED) {
+                    Log.w(TAG, "a closed connection connected after all: closing it again")
+                    shut(g)
+                    return
+                }
                 if (!mine(g)) return
                 when (newState) {
                     BluetoothProfile.STATE_CONNECTED -> listener.onConnected()
@@ -165,7 +190,8 @@ class AndroidGattClient(private val context: Context, private val handler: Handl
                 status: Int,
             ) = read(g, characteristic, value, status)
 
-            // Android 12: the value is kept in the characteristic. Android 13 calls only the form above.
+            // Android 12: the value is kept in the characteristic. Some Android 13 builds call this
+            // form too, after the one above: only Android 12's call is passed on, so each read is once.
             @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
             override fun onCharacteristicRead(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
@@ -176,6 +202,7 @@ class AndroidGattClient(private val context: Context, private val handler: Handl
             override fun onCharacteristicChanged(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray) =
                 changed(g, characteristic, value)
 
+            // Android 12, as for the read: only its own call is passed on.
             @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
             override fun onCharacteristicChanged(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
