@@ -85,6 +85,8 @@ const noRide: EngineState = {
   heartRateBpm: null,
   trainer: "ready",
   heartRate: "ready",
+  cadenceSensor: null,
+  cadenceSource: null,
   rows: 0,
   missedSeconds: 0,
   writeErrors: 0,
@@ -383,6 +385,7 @@ test("the simulated-trainer line shows only while rides use the simulated traine
         targetPower: true,
       },
       heartRate: null,
+      cadence: null,
     },
   });
   expect(screen.queryByText(line)).toBeNull();

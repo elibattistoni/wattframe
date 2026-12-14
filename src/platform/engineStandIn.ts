@@ -68,7 +68,7 @@ const REST_BPM = 62;
 export const STORE_KEY = "wattframe.standIn.rides";
 
 /**
- * Where the stand-in keeps the remembered devices: `{ available?, trainer?, heartRate? }`, each
+ * Where the stand-in keeps the remembered devices: `{ available?, trainer?, heartRate?, cadence? }`, each
  * device `{ id, name }`, as JSON. Without it nothing is remembered and real devices are
  * available.
  */
@@ -87,6 +87,7 @@ interface StoredDevices {
   available: boolean;
   trainer: StoredDevice | null;
   heartRate: StoredDevice | null;
+  cadence: StoredDevice | null;
   /** Script: no device answers a Connect, which gives up after a second with `no_answer`. */
   noAnswer?: boolean;
 }
@@ -108,20 +109,28 @@ function loadDevices(): StoredDevices {
       available,
       trainer: available ? storedDevice(value.trainer) : null,
       heartRate: available ? storedDevice(value.heartRate) : null,
+      cadence: available ? storedDevice(value.cadence) : null,
       noAnswer: value.noAnswer === true,
     };
   } catch {
-    return { available: true, trainer: null, heartRate: null };
+    return { available: true, trainer: null, heartRate: null, cadence: null };
   }
 }
 
 function deviceKind(request: unknown): DeviceKind {
   const kind = asObject(request, "request").kind;
   if (!given(kind)) throw new BadRequest("kind is missing");
-  if (kind !== "trainer" && kind !== "heart_rate")
+  if (kind !== "trainer" && kind !== "heart_rate" && kind !== "cadence")
     throw new BadRequest(`unknown kind: ${String(kind)}`);
   return kind;
 }
+
+/** Where [StoredDevices] keeps the device of [kind]. */
+const STORED: Record<DeviceKind, "trainer" | "heartRate" | "cadence"> = {
+  trainer: "trainer",
+  heart_rate: "heartRate",
+  cadence: "cadence",
+};
 
 /** `{ kind, id?, name? }`, checked as `Requests.device` checks it. */
 function deviceRequest(request: unknown): { kind: DeviceKind; device: StoredDevice | null } {
@@ -476,9 +485,10 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
 
   /** The remembered devices, as local storage held them at the start. */
   private devices: StoredDevices = loadDevices();
-  /** Where the real trainer and heart rate monitor are: nothing connects by itself. */
+  /** Where the real trainer, heart rate monitor and cadence sensor are: nothing connects by itself. */
   private trainerLink: LinkState = "idle";
   private heartRateLink: LinkState = "idle";
+  private cadenceLink: LinkState = "idle";
   /** Why each kind's last connection failed, as the engine's `problem` says it. */
   private problems: Partial<Record<DeviceKind, string | null>> = {};
   /** Connect timers: a device is ready a second after the rider's Connect. */
@@ -621,7 +631,7 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
     try {
       const { kind, device } = deviceRequest(request);
       if (!this.devices.available) return this.answer(false);
-      const remembered = kind === "trainer" ? this.devices.trainer : this.devices.heartRate;
+      const remembered = this.devices[STORED[kind]];
       const target = device ?? remembered;
       if (!target) return this.answer(false);
       const busy = this.ride !== null || this.pending !== null;
@@ -650,7 +660,7 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
   disconnectDevice(request: { kind: DeviceKind }): Promise<CommandAnswer> {
     try {
       const kind = deviceKind(request);
-      const remembered = kind === "trainer" ? this.devices.trainer : this.devices.heartRate;
+      const remembered = this.devices[STORED[kind]];
       if (!this.devices.available || !remembered) return this.answer(false);
       clearTimeout(this.connecting[kind]);
       this.problems[kind] = null;
@@ -665,7 +675,7 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
     try {
       const kind = deviceKind(request);
       if (!this.devices.available) return this.answer(false);
-      const remembered = kind === "trainer" ? this.devices.trainer : this.devices.heartRate;
+      const remembered = this.devices[STORED[kind]];
       if (!remembered) return this.answer(true);
       if (kind === "trainer" && (this.ride !== null || this.pending !== null))
         return this.answer(false);
@@ -687,7 +697,7 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
   private remember(kind: DeviceKind, device: StoredDevice | null): boolean {
     const next: StoredDevices = {
       ...this.devices,
-      [kind === "trainer" ? "trainer" : "heartRate"]: device,
+      [STORED[kind]]: device,
     };
     try {
       localStorage.setItem(DEVICES_KEY, JSON.stringify(next));
@@ -700,7 +710,8 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
 
   private setLink(kind: DeviceKind, state: LinkState): void {
     if (kind === "trainer") this.trainerLink = state;
-    else this.heartRateLink = state;
+    else if (kind === "heart_rate") this.heartRateLink = state;
+    else this.cadenceLink = state;
     // A trainer that goes while a start waits for its control refuses the start. There is no
     // ride to hold, and the refusal has told the listeners, who may have started another.
     if (kind === "trainer" && state !== "ready" && this.pending) {
@@ -1118,10 +1129,26 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
         sendsCadence: null,
         targetPower: null,
       },
+      cadence: this.devices.cadence && {
+        ...this.devices.cadence,
+        state: this.cadenceLink,
+        phase: null,
+        problem: this.problems.cadence ?? null,
+        sendsCadence: null,
+        targetPower: null,
+      },
     };
     const base = {
       trainer: simulated ? ("ready" as const) : this.trainerLink,
       heartRate,
+      // As the engine's CadenceSlot: the sensor rides only with the real trainer.
+      cadenceSensor: !this.devices.available
+        ? null
+        : simulated
+          ? ("idle" as const)
+          : this.cadenceLink,
+      // The stand-in's trainers send their own cadence, so a sensor's is never used.
+      cadenceSource: simulated || this.trainerLink === "ready" ? ("trainer" as const) : null,
       powerW: measured ? Math.round(this.powerW) : null,
       cadenceRpm: measured ? (this.powerW > 5 ? 88 : 0) : null,
       heartRateBpm: ride && heartRate === "ready" ? Math.round(this.heartRateBpm) : null,
