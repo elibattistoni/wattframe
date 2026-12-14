@@ -489,6 +489,8 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
   private trainerLink: LinkState = "idle";
   private heartRateLink: LinkState = "idle";
   private cadenceLink: LinkState = "idle";
+  /** Whether a real trainer was ready since the start: the engine keeps its cadence source from then on. */
+  private trainerWasReady = false;
   /** Why each kind's last connection failed, as the engine's `problem` says it. */
   private problems: Partial<Record<DeviceKind, string | null>> = {};
   /** Connect timers: a device is ready a second after the rider's Connect. */
@@ -644,6 +646,12 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
       if (kind === "trainer" && this.trainerLink === "ready" && target.id === remembered?.id) {
         return this.answer(true);
       }
+      // As the native strap and sensor links: Connect to the device already connected or
+      // connecting keeps that connection or attempt.
+      const link = kind === "heart_rate" ? this.heartRateLink : this.cadenceLink;
+      if (kind !== "trainer" && link !== "idle" && target.id === remembered?.id) {
+        return this.answer(true);
+      }
       this.problems[kind] = null;
       this.setLink(kind, "reconnecting");
       clearTimeout(this.connecting[kind]);
@@ -709,8 +717,10 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
   }
 
   private setLink(kind: DeviceKind, state: LinkState): void {
-    if (kind === "trainer") this.trainerLink = state;
-    else if (kind === "heart_rate") this.heartRateLink = state;
+    if (kind === "trainer") {
+      this.trainerLink = state;
+      if (state === "ready") this.trainerWasReady = true;
+    } else if (kind === "heart_rate") this.heartRateLink = state;
     else this.cadenceLink = state;
     // A trainer that goes while a start waits for its control refuses the start. There is no
     // ride to hold, and the refusal has told the listeners, who may have started another.
@@ -1147,8 +1157,9 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
         : simulated
           ? ("idle" as const)
           : this.cadenceLink,
-      // The stand-in's trainers send their own cadence, so a sensor's is never used.
-      cadenceSource: simulated || this.trainerLink === "ready" ? ("trainer" as const) : null,
+      // The stand-in's trainers send their own cadence, so a sensor's is never used. As in the
+      // engine, the source stays chosen once a trainer was ready, also while it is gone.
+      cadenceSource: simulated || this.trainerWasReady ? ("trainer" as const) : null,
       powerW: measured ? Math.round(this.powerW) : null,
       cadenceRpm: measured ? (this.powerW > 5 ? 88 : 0) : null,
       heartRateBpm: ride && heartRate === "ready" ? Math.round(this.heartRateBpm) : null,

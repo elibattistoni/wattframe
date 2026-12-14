@@ -985,6 +985,30 @@ test("a cadence sensor is remembered and connected; it rides only with the real 
   expect(forgotten.state.devices.trainer).not.toBeNull();
 });
 
+test("Connect to the sensor already connected or connecting keeps that connection", async () => {
+  await standIn.connectDevice({ kind: "cadence", ...SENSOR });
+  await vi.advanceTimersByTimeAsync(500);
+  // Connecting: a second Connect does not start the second over.
+  await standIn.connectDevice({ kind: "cadence", ...SENSOR });
+  await vi.advanceTimersByTimeAsync(500);
+  expect((await standIn.getState()).devices.cadence?.state).toBe("ready");
+  const again = await standIn.connectDevice({ kind: "cadence", ...SENSOR });
+  expect(again.done).toBe(true);
+  expect(again.state.devices.cadence?.state).toBe("ready");
+});
+
+test("the cadence source stays chosen while the real trainer is gone during a ride", async () => {
+  expect((await standIn.getState()).cadenceSource).toBe("trainer");
+  await standIn.connectDevice({ kind: "trainer", ...KICKR });
+  await vi.advanceTimersByTimeAsync(1000);
+  await standIn.startRide(plan);
+  await vi.advanceTimersByTimeAsync(2000);
+  await standIn.disconnectDevice({ kind: "trainer" });
+  const state = await standIn.getState();
+  expect(state.state).toBe("hold");
+  expect(state.cadenceSource).toBe("trainer");
+});
+
 test("a build without real devices refuses Connect, and reads nothing remembered", async () => {
   localStorage.setItem(DEVICES_KEY, JSON.stringify({ available: false, trainer: KICKR }));
   standIn = new EngineStandIn();
