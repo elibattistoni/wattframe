@@ -79,3 +79,9 @@
   line-height: 1.5;
   color: var(--color-text-muted);
 }
+
+/* A step that is done: its number gives way to a check, in the "connected" green. */
+.number[data-done] {
+  background: var(--color-surface-raised);
+  color: var(--color-positive);
+}

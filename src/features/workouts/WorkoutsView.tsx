@@ -4,6 +4,7 @@ import {
   useDoneByWorkout,
   type CompletedRides,
 } from "../../app/CompletedRidesContext";
+import { useEngine } from "../../app/EngineContext";
 import { useProfile } from "../../app/ProfileContext";
 import { useWorkouts } from "../../app/WorkoutsContext";
 import type { Destination, WorkoutsTab } from "../../app/navigation";
@@ -18,6 +19,8 @@ import { PrimaryButton, SecondaryButton } from "../../ui/Button";
 import { EmptyState } from "../../ui/EmptyState";
 import { EmptyBlocksArt, EmptyRideArt } from "../../ui/icons";
 import { Message } from "../../ui/Message";
+import { AddDeviceSheet } from "../devices/AddDeviceSheet";
+import { deviceName } from "../devices/deviceTexts";
 import { EditFtpSheet } from "../profile/EditFtpSheet";
 import { FirstLaunch } from "./FirstLaunch";
 import { ListControls } from "./ListControls";
@@ -94,6 +97,9 @@ export function WorkoutsView({
   const saved = planned.find((workout) => workout.id === savedWorkout);
   const { ftp } = profile;
   const [settingFtp, setSettingFtp] = useState(false);
+  /** The first launch's "Connect your trainer" opened the Add device sheet. */
+  const [addingTrainer, setAddingTrainer] = useState(false);
+  const devices = useEngine().state?.devices ?? null;
   /** The list whose Sort sheet is open. */
   const [sorting, setSorting] = useState<WorkoutsTab | null>(null);
   const showCategory = (list: WorkoutsTab) => (category: Category | null) =>
@@ -132,7 +138,17 @@ export function WorkoutsView({
 
   // The Planned list, under its tab or, in Pick mode, on its own.
   const plannedBody = firstLaunch ? (
-    <FirstLaunch onSetFtp={() => setSettingFtp(true)} />
+    <FirstLaunch
+      onSetFtp={() => setSettingFtp(true)}
+      trainerStep={
+        devices?.available
+          ? {
+              onConnect: () => setAddingTrainer(true),
+              trainer: devices.trainer && deviceName("trainer", devices.trainer),
+            }
+          : null
+      }
+    />
   ) : ftp !== null && planned.length > 0 ? (
     <>
       <ListControls
@@ -191,6 +207,7 @@ export function WorkoutsView({
       {settingFtp ? (
         <EditFtpSheet current={null} onSave={saveFtp} onClose={() => setSettingFtp(false)} />
       ) : null}
+      {addingTrainer ? <AddDeviceSheet onClose={() => setAddingTrainer(false)} /> : null}
     </>
   );
 
