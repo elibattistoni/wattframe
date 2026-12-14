@@ -156,6 +156,42 @@ class ConnectionsTest {
     }
 
     @Test
+    fun `the trainer's cadence and target power are in its status while it is ready, and null otherwise`() {
+        val r = Rig()
+        r.connections.connect(DeviceKind.TRAINER, kickr)
+        assertNull(r.trainerStatus()!!["sendsCadence"], "not known while it connects")
+        assertNull(r.trainerStatus()!!["targetPower"])
+        r.time.advance(200)
+        assertEquals(true, r.trainerStatus()!!["sendsCadence"])
+        assertEquals(true, r.trainerStatus()!!["targetPower"])
+        assertTrue(r.connections.disconnect(DeviceKind.TRAINER))
+        assertNull(r.trainerStatus()!!["sendsCadence"], "read again on each connection")
+        assertNull(r.trainerStatus()!!["targetPower"])
+
+        // A trainer that says it has neither.
+        val other = Rig()
+        other.fakeTrainer.feature = "00400000 00200000"
+        other.fakeTrainer.sendsCadence = false
+        other.connections.connect(DeviceKind.TRAINER, kickr)
+        other.time.advance(200)
+        assertEquals("ready", other.trainerStatus()!!["phase"])
+        assertEquals(false, other.trainerStatus()!!["sendsCadence"])
+        assertEquals(false, other.trainerStatus()!!["targetPower"])
+    }
+
+    @Test
+    fun `the heart rate monitor's status has no trainer capabilities`() {
+        val r = Rig()
+        r.connections.connect(DeviceKind.HEART_RATE, strap)
+        r.acceptStrap()
+        @Suppress("UNCHECKED_CAST")
+        val status = r.devices()["heartRate"] as Map<String, Any?>
+        assertEquals("ready", status["state"])
+        assertNull(status["sendsCadence"])
+        assertNull(status["targetPower"])
+    }
+
+    @Test
     fun `Connect without an id connects the remembered trainer again, without a search`() {
         val r = Rig(MemoryDevices(Remembered(trainer = kickr)))
         assertTrue(r.connections.connect(DeviceKind.TRAINER, null))

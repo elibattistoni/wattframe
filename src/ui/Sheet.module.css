@@ -89,6 +89,8 @@
 
 .title {
   font: var(--text-title);
+  /* A device name can be one long word of up to 64 characters: it wraps, clear of Close. */
+  overflow-wrap: break-word;
 }
 
 .close {

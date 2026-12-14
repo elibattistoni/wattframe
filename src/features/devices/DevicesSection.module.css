@@ -1,0 +1,110 @@
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.label {
+  font: var(--text-field);
+  color: var(--color-text-muted);
+}
+
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.row {
+  width: 100%;
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* A row, or the part of one, that opens Device details. */
+.open {
+  padding: 0;
+  border-top: 0;
+  border-right: 0;
+  border-left: 0;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* The name part of a row whose Connect sits beside it: no border of its own. */
+.part {
+  flex: 1;
+  min-width: 0;
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  border-bottom: 0;
+}
+
+.texts {
+  flex: 1;
+  min-width: 0;
+}
+
+.title {
+  display: block;
+  font-weight: 600;
+}
+
+.detail {
+  display: block;
+  margin-top: 2px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: var(--text-detail);
+  color: var(--color-text-muted);
+}
+
+.chevron {
+  flex: none;
+  display: inline-flex;
+  color: var(--color-text-muted);
+}
+
+.note,
+.problem {
+  margin-top: 4px;
+  font: var(--text-detail);
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+
+.problem {
+  color: var(--color-danger-text);
+}
+
+/* Why a remembered device's last connection failed, under its row. Empty while there is none. */
+.rowProblem {
+  font: var(--text-detail);
+  line-height: 1.4;
+  color: var(--color-danger-text);
+}
+
+.rowProblem:not(:empty) {
+  padding: 0 0 10px 52px;
+}
+
+/* The divider is the item's, so a failure line stays with its row. */
+.rows > li {
+  border-bottom: 1px solid var(--color-border);
+}

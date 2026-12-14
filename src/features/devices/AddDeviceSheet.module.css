@@ -1,0 +1,110 @@
+/* The search's line sits under the title, as the design's subtitle does. */
+.status {
+  margin-top: -12px;
+  font: var(--text-detail);
+  color: var(--color-text-muted);
+}
+
+.list {
+  list-style: none;
+  margin: -6px 0 0;
+  padding: 0;
+}
+
+.row {
+  min-height: 60px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.texts {
+  flex: 1;
+  min-width: 0;
+}
+
+.name {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+
+.detail {
+  display: block;
+  margin-top: 2px;
+  font: var(--text-detail);
+  color: var(--color-text-muted);
+}
+
+.text {
+  font: var(--text-body);
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+
+.hint {
+  font: var(--text-detail);
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+
+.problem {
+  font: var(--text-detail);
+  line-height: 1.5;
+  color: var(--color-danger-text);
+}
+
+/* The permission and Bluetooth notes: a card with the Bluetooth icon. */
+.note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: 14px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 14px;
+  background: var(--color-bg);
+}
+
+.noteIcon {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  background: var(--color-surface-raised);
+  color: var(--color-text-secondary);
+}
+
+.noteText {
+  font: var(--text-body);
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+
+.noteTitle {
+  display: block;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+/* Why the last connection failed, under the device's name. Empty while there is none. */
+.rowProblem {
+  display: block;
+  font: var(--text-detail);
+  line-height: 1.4;
+  color: var(--color-danger-text);
+}
+
+.standing {
+  flex: none;
+}
+
+/* Kept on the page while empty, so what it later says is announced; the sheet's gap stays one. */
+.problem:empty {
+  margin-top: -14px;
+}

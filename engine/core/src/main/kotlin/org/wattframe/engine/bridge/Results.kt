@@ -47,7 +47,8 @@ object Results {
     /**
      * `{ available, simulated, trainer, heartRate }`: whether this build connects real
      * devices, whether rides use the simulated trainer, and each remembered real device
-     * (`{ id, name, state, phase, problem }`) or null.
+     * (`{ id, name, state, phase, problem, sendsCadence, targetPower }`) or null. The last two
+     * are the trainer's, while it is ready; null otherwise.
      */
     fun devices(d: DevicesStatus): Map<String, Any?> = mapOf(
         "available" to d.available,
@@ -62,6 +63,8 @@ object Results {
         "state" to name(d.state),
         "phase" to d.phase,
         "problem" to d.problem,
+        "sendsCadence" to d.sendsCadence,
+        "targetPower" to d.targetPower,
     )
 
     fun rideEnded(r: RideResult, rideId: String): Map<String, Any?> = mapOf(
