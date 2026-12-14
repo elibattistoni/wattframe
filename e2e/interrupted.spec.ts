@@ -112,3 +112,18 @@ test("system back closes the sheet and decides nothing: it comes back at the nex
   await page.reload();
   await expect(sheet(page)).toBeVisible();
 });
+
+test("the sheet at launch shows no focus mark before the first key", async ({ page }) => {
+  await launch(page);
+  await expect(sheet(page)).toBeVisible();
+  // The sheet took the focus itself, which Chromium counts as keyboard focus at launch.
+  const panel = sheet(page).locator("section");
+  await expect(panel).toBeFocused();
+  expect(await panel.evaluate((el) => el.matches(":focus-visible"))).toBe(true);
+  await expect(panel).toHaveCSS("outline-style", "none");
+
+  // With a keyboard, the sheet shows where the focus is.
+  await page.keyboard.press("Shift");
+  await expect(panel).toBeFocused();
+  await expect(panel).toHaveCSS("outline-style", "solid");
+});
