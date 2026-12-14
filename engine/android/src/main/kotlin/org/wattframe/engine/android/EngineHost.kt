@@ -29,6 +29,9 @@ import org.wattframe.engine.sim.SimulatedTrainer
  * trainer, heart rate and cadence sensor links, on Android's Bluetooth: the rider connects
  * them, and they are remembered in `devices.csv`. A release build has no real devices until the loss states work
  * (WF-24): real riding stays in the owner's test build.
+ *
+ * A ride on a real trainer keeps running while the app is out of the front, in [RideService]
+ * (R0.3 slice 11); a simulated ride goes on hold, as in R0.2.
  */
 class EngineHost private constructor(context: Context) {
     private val thread = HandlerThread("wattframe-engine").apply { start() }
@@ -62,6 +65,8 @@ class EngineHost private constructor(context: Context) {
             controller = Controller(engine, store, time, Connections.SOURCE_SIMULATED, connections) { ftp ->
                 heartRate.ftpW = ftp ?: DEFAULT_FTP_W
             }
+            // A ride on a real trainer runs on out of the front, in RideService (R0.3 slice 11).
+            controller.background = RideService.Rides(context)
             connections.start()
         }
     }
