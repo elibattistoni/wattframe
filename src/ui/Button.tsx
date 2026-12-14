@@ -30,10 +30,26 @@ export function PrimaryButton({ children, onClick, type = "button", disabled, he
   );
 }
 
-/** Any other full-size action, such as Cancel. */
-export function SecondaryButton({ children, onClick, type = "button", disabled }: ButtonProps) {
+/**
+ * Any other full-size action, such as Cancel. `dangerText` colours its text for an action that
+ * removes something without asking first, such as Device details' "Forget device".
+ */
+export function SecondaryButton({
+  children,
+  onClick,
+  type = "button",
+  disabled,
+  held,
+  dangerText,
+}: ButtonProps & { dangerText?: boolean }) {
   return (
-    <button type={type} className={styles.button} onClick={onClick} disabled={disabled}>
+    <button
+      type={type}
+      className={dangerText ? `${styles.button} ${styles.dangerText}` : styles.button}
+      onClick={onClick}
+      disabled={disabled}
+      aria-disabled={held || undefined}
+    >
       {children}
     </button>
   );

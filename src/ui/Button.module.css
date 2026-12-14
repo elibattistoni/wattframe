@@ -25,6 +25,10 @@
   color: var(--color-on-danger);
 }
 
+.dangerText {
+  color: var(--color-danger-text);
+}
+
 .button:disabled,
 .step:disabled {
   border-color: var(--color-border);

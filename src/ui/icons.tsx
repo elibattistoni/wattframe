@@ -287,3 +287,33 @@ export function BellIcon(props: IconProps) {
     </Stroke>
   );
 }
+
+/** A smart trainer: Profile's Devices rows and the Add device sheet. */
+export function TrainerIcon(props: IconProps) {
+  return (
+    <Stroke {...props}>
+      <circle cx="6" cy="17" r="3" />
+      <circle cx="18" cy="17" r="3" />
+      <path d="M6 17l4-8h5l3 8" />
+      <path d="M10 9 8.5 6H7" />
+    </Stroke>
+  );
+}
+
+/** A heart rate monitor: Profile's Devices rows and the Add device sheet. */
+export function HeartIcon(props: IconProps) {
+  return (
+    <Stroke {...props}>
+      <path d="M19.5 12.6 12 20l-7.5-7.4A4.6 4.6 0 0 1 12 6.5a4.6 4.6 0 0 1 7.5 6.1z" />
+    </Stroke>
+  );
+}
+
+/** Bluetooth: the Add device sheet's notes on the permission and on Bluetooth off. */
+export function BluetoothIcon({ size = 20 }: IconProps) {
+  return (
+    <Stroke size={size}>
+      <path d="m7 7 10 10-5 5V2l5 5L7 17" />
+    </Stroke>
+  );
+}
