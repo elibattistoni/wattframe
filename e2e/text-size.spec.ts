@@ -27,13 +27,21 @@ async function openBlockType(page: Page, type: RegExp) {
 }
 
 /**
- * Every text on the page that is too small, as "size · text". Text in a closed sheet or
- * hidden for screen readers only has no size on the screen and is left out. An SVG text is
+ * The only places 12 px text is allowed: ZoneBadge and ZoneFill, the Workouts row's "New"
+ * badge, and the bottom bar. A 12 px text anywhere else fails, bold or not. The build names
+ * CSS module classes "_badge_<hash>", so they are matched by that part.
+ */
+const TWELVE_PX =
+  '[class*="_badge_"], [class*="_fill_"], [class*="_nameLine_"] > [class*="_new_"], nav[aria-label="Main"]';
+
+/**
+ * Every text on the page that is too small, as "size · text". Text in a closed sheet, or
+ * hidden for screen readers only, isn't on the screen and is left out. An SVG text is
  * measured as drawn: its size times the graph's scale.
  */
 async function tooSmall(page: Page, view: string): Promise<string[]> {
   await page.evaluate(() => document.fonts.ready);
-  const found = await page.evaluate(() => {
+  const found = await page.evaluate((twelvePx) => {
     const checkGraphs = window.innerWidth >= 360;
     const small: string[] = [];
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -41,7 +49,7 @@ async function tooSmall(page: Page, view: string): Promise<string[]> {
       const node = walker.currentNode;
       const text = node.textContent?.trim();
       const element = node.parentElement;
-      if (!text || !element) continue;
+      if (!text || !element || element.closest(".visually-hidden")) continue;
       const range = document.createRange();
       range.selectNodeContents(node);
       const box = range.getBoundingClientRect();
@@ -53,82 +61,129 @@ async function tooSmall(page: Page, view: string): Promise<string[]> {
         const scale = element.getScreenCTM();
         const drawn = scale ? size * Math.hypot(scale.a, scale.b) : size;
         if (checkGraphs && drawn < 11) small.push(`${drawn.toFixed(1)} px graph · ${text}`);
-      } else if (size < 13) {
-        // 12 px is for badges (bold) and the bottom bar's labels.
-        const badge = Number(style.fontWeight) >= 700 || element.closest('nav[aria-label="Main"]');
-        if (size < 12 || !badge) small.push(`${size} px · ${text}`);
+      } else if (size < 13 && (size < 12 || !element.closest(twelvePx))) {
+        small.push(`${size} px · ${text}`);
       }
     }
     return small;
+  }, TWELVE_PX);
+  return found.map((line) => `${view}: ${line}`);
+}
+
+/**
+ * Every graph label that is cut by its graph's edge or runs into another label, as
+ * "cut · text" or "text over text". A label's ink (its letters and digits) is about the middle
+ * 60 % of its box, so two labels count as touching only where that part meets.
+ */
+async function labelClashes(page: Page, view: string): Promise<string[]> {
+  await page.evaluate(() => document.fonts.ready);
+  const found = await page.evaluate(() => {
+    const clashes: string[] = [];
+    for (const graph of document.querySelectorAll("svg")) {
+      const frame = graph.getBoundingClientRect();
+      if (frame.width < 2 || getComputedStyle(graph).visibility === "hidden") continue;
+      const labels = [...graph.querySelectorAll("text")].flatMap((label) => {
+        const text = label.textContent?.trim();
+        const box = label.getBoundingClientRect();
+        if (!text || box.width < 1) return [];
+        const ink = box.height * 0.2;
+        return [
+          { text, left: box.left, right: box.right, top: box.top + ink, bottom: box.bottom - ink },
+        ];
+      });
+      for (const label of labels) {
+        if (label.left < frame.left - 0.5 || label.right > frame.right + 0.5) {
+          clashes.push(`cut · ${label.text}`);
+        }
+      }
+      labels.forEach((one, index) => {
+        for (const other of labels.slice(index + 1)) {
+          const across = Math.min(one.right, other.right) - Math.max(one.left, other.left);
+          const down = Math.min(one.bottom, other.bottom) - Math.max(one.top, other.top);
+          if (across > 0.5 && down > 0.5) clashes.push(`${one.text} over ${other.text}`);
+        }
+      });
+    }
+    return clashes;
   });
   return found.map((line) => `${view}: ${line}`);
+}
+
+/** Both checks: no text too small, no graph label cut or run into another. */
+async function problems(page: Page, view: string): Promise<string[]> {
+  return [...(await tooSmall(page, view)), ...(await labelClashes(page, view))];
 }
 
 /** Free ride, the Builder with each block type, a planned ride and Profile. */
 async function walkTheApp(page: Page): Promise<string[]> {
   const small: string[] = [];
   await page.goto("/");
-  small.push(...(await tooSmall(page, "first launch")));
+  small.push(...(await problems(page, "first launch")));
   await setFtp(page);
 
   await goTo(page, "Builder");
   await openBlockType(page, /Endurance/);
-  small.push(...(await tooSmall(page, "zone block sheet")));
+  small.push(...(await problems(page, "zone block sheet")));
   await sheet(page).getByRole("button", { name: "Add block", exact: true }).tap();
   await openBlockType(page, /^Warm-up/);
-  small.push(...(await tooSmall(page, "warm-up sheet")));
+  small.push(...(await problems(page, "warm-up sheet")));
   await sheet(page).getByRole("button", { name: "Add warm-up" }).tap();
   await openBlockType(page, /^Intervals/);
-  small.push(...(await tooSmall(page, "intervals sheet")));
+  small.push(...(await problems(page, "intervals sheet")));
   await sheet(page).getByRole("button", { name: "Add intervals" }).tap();
   await page.getByRole("button", { name: "Add block after the last one" }).tap();
-  small.push(...(await tooSmall(page, "add block sheet")));
+  small.push(...(await problems(page, "add block sheet")));
   await sheet(page)
     .getByRole("button", { name: /^Cool-down/ })
     .tap();
   await sheet(page).getByRole("button", { name: "Add cool-down" }).tap();
   await expect(sheet(page)).toHaveCount(0);
-  small.push(...(await tooSmall(page, "Builder")));
+  small.push(...(await problems(page, "Builder")));
   await page.getByRole("button", { name: "Save workout" }).tap();
-  small.push(...(await tooSmall(page, "save sheet")));
+  small.push(...(await problems(page, "save sheet")));
   await sheet(page).getByRole("textbox", { name: "Name" }).fill("Tempo");
   await sheet(page).getByRole("button", { name: "Save", exact: true }).tap();
 
   await goTo(page, "Workouts");
-  small.push(...(await tooSmall(page, "Planned")));
+  small.push(...(await problems(page, "Planned")));
   await page
     .getByRole("list", { name: "Planned workouts" })
     .getByRole("button", { name: /^Tempo/ })
     .tap();
-  small.push(...(await tooSmall(page, "planned workout")));
+  small.push(...(await problems(page, "planned workout")));
   await page.getByRole("button", { name: "Start workout" }).tap();
-  small.push(...(await tooSmall(page, "Ride ready, planned")));
+  small.push(...(await problems(page, "Ride ready, planned")));
   await page.getByRole("button", { name: "Start workout" }).tap();
   await expect(page.getByRole("img", { name: /^Workout progress/ })).toBeVisible();
-  small.push(...(await tooSmall(page, "planned ride")));
+  small.push(...(await problems(page, "planned ride")));
   await page.getByRole("main").getByRole("button", { name: "Pause" }).tap();
-  small.push(...(await tooSmall(page, "Pause or end?")));
+  small.push(...(await problems(page, "Pause or end?")));
   await sheet(page)
     .getByRole("button", { name: /End and save/ })
     .tap();
   await expect(page.getByRole("region", { name: "Summary" })).toBeVisible();
-  small.push(...(await tooSmall(page, "completed ride")));
+  small.push(...(await problems(page, "completed ride")));
 
   await page.goto("/");
   await goTo(page, "Profile");
-  small.push(...(await tooSmall(page, "Profile")));
+  small.push(...(await problems(page, "Profile")));
   await goTo(page, "Ride");
   await page.getByRole("tab", { name: "Free ride" }).tap();
-  small.push(...(await tooSmall(page, "Ride ready, free")));
+  small.push(...(await problems(page, "Ride ready, free")));
   await page.getByRole("button", { name: "Start free ride" }).tap();
   await expect(page.getByText("Recording")).toBeVisible();
-  small.push(...(await tooSmall(page, "free ride")));
+  small.push(...(await problems(page, "free ride")));
   await page.getByText("Recovery", { exact: true }).tap();
-  small.push(...(await tooSmall(page, "Change zone?")));
+  // The sheet closes itself after five seconds: measure it while it is open.
+  await expect(sheet(page)).toBeVisible();
+  small.push(...(await problems(page, "Change zone?")));
+  await expect(sheet(page)).toBeVisible();
   return small;
 }
 
-test("no text is smaller than the smallest size on a 360 px screen", async ({ page }) => {
+test("no text is smaller than the smallest size, no graph label cut or overlapping, on a 360 px screen", async ({
+  page,
+}) => {
   expect(await walkTheApp(page)).toEqual([]);
 });
 
@@ -160,21 +215,121 @@ test("a completed ride's charts and Completed list keep the smallest size", asyn
   await page.goto("/");
   await setFtp(page);
   await page.getByRole("tab", { name: "Completed 1" }).tap();
-  const small = await tooSmall(page, "Completed");
+  const small = await problems(page, "Completed");
   await page
     .getByRole("list", { name: "Completed workouts" })
     .getByRole("button", { name: /Free ride/ })
     .tap();
   await expect(page.getByRole("img", { name: /^Cadence over time/ })).toBeVisible();
-  small.push(...(await tooSmall(page, "completed free ride")));
+  small.push(...(await problems(page, "completed free ride")));
   expect(small).toEqual([]);
+});
+
+/** A .zwo file made here, chosen in the Builder's import picker. */
+async function importWorkout(page: Page, name: string, steps: string) {
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Import a .zwo file" }).tap();
+  await (
+    await chooser
+  ).setFiles({
+    name: `${name}.zwo`,
+    mimeType: "application/xml",
+    buffer: Buffer.from(
+      `<workout_file><name>${name}</name><sportType>bike</sportType><workout>${steps}</workout></workout_file>`,
+    ),
+  });
+}
+
+/** Saves the Builder's blocks under the imported name and opens them in Planned. */
+async function saveAndOpen(page: Page, name: string) {
+  await page.getByRole("button", { name: "Save workout" }).tap();
+  await sheet(page).getByRole("button", { name: /^Save/ }).tap();
+  await goTo(page, "Workouts");
+  await page
+    .getByRole("list", { name: "Planned workouts" })
+    .getByRole("button", { name: new RegExp(`^${name}`) })
+    .tap();
+  await expect(page.getByRole("img", { name: /^Workout profile/ })).toBeVisible();
+}
+
+/**
+ * Graphs whose labels sat at the limit of their room (Codex, PR #52): two interval blocks
+ * side by side, a workout whose last time label is near the graph's end, and two completed
+ * rides, one with a sprint that stretches the power scale.
+ */
+async function graphsAtTheLimit(page: Page): Promise<string[]> {
+  const small: string[] = [];
+  const at = new Date(2026, 11, 6, 9).getTime();
+  const sprint = recordedRide(
+    [
+      { seconds: 600, watts: 150, target: { watts: 150, label: "Z2" } },
+      { seconds: 15, watts: 650 },
+      { seconds: 300, watts: 140 },
+    ],
+    { startedWallMs: at, ftp: 205, name: "Sprint ride" },
+  );
+  // 20:35: the last time label, "20 min", is 7 units from the chart's end.
+  const long = recordedRide([{ seconds: 1235, watts: 140, target: { watts: 140, label: "Z2" } }], {
+    startedWallMs: at + 86_400_000,
+    ftp: 205,
+    name: "Steady ride",
+  });
+  await page.addInitScript(([key, text]) => localStorage.setItem(key, text), [
+    STORE_KEY,
+    JSON.stringify([sprint, long]),
+  ] as const);
+  await page.goto("/");
+  await setFtp(page);
+
+  await goTo(page, "Builder");
+  // Two 9:45 interval blocks side by side, each "Intervals · 3 rounds", and 5:30 steady.
+  const rounds =
+    '<IntervalsT Repeat="3" OnDuration="150" OffDuration="45" OnPower="1" OffPower="0.5"/>';
+  await importWorkout(
+    page,
+    "Two sets",
+    `${rounds}${rounds}<SteadyState Duration="330" Power="0.7"/>`,
+  );
+  await expect(page.getByText("Total 25:00")).toBeVisible();
+  small.push(...(await problems(page, "Builder, two interval blocks")));
+
+  // 2:04:30: the last time label, "120 min", is 11.5 units from the graph's end.
+  await importWorkout(page, "Long", '<SteadyState Duration="7470" Power="0.6"/>');
+  await sheet(page).getByRole("button", { name: "Replace" }).tap();
+  await expect(page.getByText("Total 2:04:30")).toBeVisible();
+  await saveAndOpen(page, "Long");
+  small.push(...(await problems(page, "planned workout, 2:04:30")));
+
+  for (const name of ["Sprint ride", "Steady ride"]) {
+    // A workout's or a ride's own view has no bottom bar.
+    await page.goto("/");
+    await goTo(page, "Workouts");
+    await page.getByRole("tab", { name: /^Completed/ }).tap();
+    await page
+      .getByRole("list", { name: "Completed workouts" })
+      .getByRole("button", { name: new RegExp(name) })
+      .tap();
+    await expect(page.getByRole("img", { name: /^Cadence over time/ })).toBeVisible();
+    small.push(...(await problems(page, name)));
+  }
+  return small;
+}
+
+test("graph labels at the limit of their room stay whole and apart", async ({ page }) => {
+  expect(await graphsAtTheLimit(page)).toEqual([]);
 });
 
 test.describe("on a 320 px screen", () => {
   test.use({ viewport: { width: 320, height: 568 } });
 
-  test("no text is smaller than the smallest size", async ({ page }) => {
+  test("no text is smaller than the smallest size, no graph label cut or overlapping", async ({
+    page,
+  }) => {
     expect(await walkTheApp(page)).toEqual([]);
+  });
+
+  test("graph labels at the limit of their room stay whole and apart", async ({ page }) => {
+    expect(await graphsAtTheLimit(page)).toEqual([]);
   });
 
   test("each zone's watt range stays beside its own badge", async ({ page }) => {
