@@ -982,3 +982,35 @@ test("device requests are checked as the engine checks them", async () => {
   }
   await expect(standIn.forgetDevice({} as never)).rejects.toThrow();
 });
+
+test("with the real trainer gone, Resume is refused until it is back", async () => {
+  await standIn.connectDevice({ kind: "trainer", ...KICKR });
+  await vi.advanceTimersByTimeAsync(1000);
+  await standIn.startRide(plan);
+  await vi.advanceTimersByTimeAsync(2000);
+  await standIn.disconnectDevice({ kind: "trainer" });
+  expect((await standIn.getState()).state).toBe("hold");
+  const refused = await standIn.resume();
+  expect(refused.done).toBe(false);
+  expect(refused.state.state).toBe("hold");
+  await standIn.connectDevice({ kind: "trainer" });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect((await standIn.resume()).state.state).toBe("running");
+});
+
+test("Disconnect while a start waits for control refuses that start, by its ride id", async () => {
+  await standIn.connectDevice({ kind: "trainer", ...KICKR });
+  await vi.advanceTimersByTimeAsync(1000);
+  const settled: { result: string; rideId: string | null }[] = [];
+  await standIn.addListener("startSettled", (event: { result: string; rideId: string | null }) =>
+    settled.push(event),
+  );
+  const start = await standIn.startRide(plan);
+  await standIn.disconnectDevice({ kind: "trainer" });
+  expect(settled).toEqual([
+    expect.objectContaining({ result: "trainer_not_ready", rideId: start.state.rideId }),
+  ]);
+  expect((await standIn.getState()).starting).toBe(false);
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(settled).toHaveLength(1);
+});

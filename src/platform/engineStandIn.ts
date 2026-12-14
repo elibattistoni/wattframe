@@ -578,9 +578,15 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
   private settle(): void {
     const pending = this.pending;
     if (!pending) return;
+    clearTimeout(pending.timer);
     this.pending = null;
+    const rideId = pending.ride.id;
     if (outOfSight() || this.trainerLink !== "ready") {
-      this.notifyListeners("startSettled", { result: "trainer_not_ready", state: this.state() });
+      this.notifyListeners("startSettled", {
+        result: "trainer_not_ready",
+        rideId,
+        state: this.state(),
+      });
       this.notifyListeners("update", this.state());
       return;
     }
@@ -589,7 +595,7 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
     pending.ride.lastMono = now;
     this.ride = pending.ride;
     this.timer = setInterval(() => this.tick(), TICK_MS);
-    this.notifyListeners("startSettled", { result: "started", state: this.state() });
+    this.notifyListeners("startSettled", { result: "started", rideId, state: this.state() });
     this.notifyListeners("update", this.state());
   }
 
@@ -685,6 +691,8 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
   private setLink(kind: DeviceKind, state: LinkState): void {
     if (kind === "trainer") this.trainerLink = state;
     else this.heartRateLink = state;
+    // A trainer that goes while a start waits for its control refuses the start.
+    if (kind === "trainer" && state !== "ready" && this.pending) this.settle();
     const ride = this.current();
     // A trainer that goes during a ride holds it, as on the phone.
     if (kind === "trainer" && ride && state !== "ready" && ride.state === "running") {
@@ -709,6 +717,8 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
   resume(): Promise<CommandAnswer> {
     return this.command((ride) => {
       if ((ride.state !== "paused" && ride.state !== "hold") || outOfSight()) return false;
+      // As the engine: no Resume until the real trainer is back.
+      if (!this.simulated() && this.trainerLink !== "ready") return false;
       ride.state = "running";
       ride.holdReason = null;
       return true;
