@@ -7,6 +7,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import org.wattframe.engine.sim.SimulatedTrainer
 
 class SessionEngineTest {
 
@@ -304,6 +305,99 @@ class SessionEngineTest {
         assertNull(b.log.rows.last().heartRateBpm)
         assertNotNull(b.log.rows.last().powerW)
         assertEquals(LinkState.RECONNECTING, b.snap.heartRate)
+    }
+
+    @Test
+    fun `the heart rate monitor is told when a ride begins and ends, however it ends`() {
+        val b = Bench()
+        assertFalse(b.heartRate.rideActive)
+        b.startPlan(steady(60, 100))
+        assertTrue(b.heartRate.rideActive)
+        b.engine.pause()
+        assertTrue(b.heartRate.rideActive, "a paused ride is still a ride")
+        b.engine.end()
+        assertFalse(b.heartRate.rideActive)
+
+        b.startFree(steady(60, 100))
+        assertTrue(b.heartRate.rideActive)
+        b.engine.discard()
+        assertFalse(b.heartRate.rideActive)
+
+        b.startPlan(steady(30, 100))
+        b.time.advance(31_000)
+        assertEquals(1 + 1 + 1, b.ended.size)
+        assertFalse(b.heartRate.rideActive, "a plan that completed")
+    }
+
+    @Test
+    fun `a ride that waits for control is not a ride for the heart rate monitor yet`() {
+        val time = VirtualTime()
+        val trainer = ScriptedLink().apply { hasControl = false }
+        val heartRate = ManualHeartRate()
+        val engine = SessionEngine(time, time, trainer, heartRate)
+        assertEquals(StartResult.STARTING, engine.start(RideSetup(RideMode.PLAN, listOf(steady(60, 100))), MemoryLog()))
+        assertEquals(emptyList(), heartRate.rideActive)
+        trainer.answerControl(ControlResult.SUCCESS)
+        assertEquals(listOf(true), heartRate.rideActive)
+    }
+
+    @Test
+    fun `a heart rate older than 3 s is missing, and comes back without Resume`() {
+        val time = VirtualTime()
+        val trainer = SimulatedTrainer(time, time)
+        val heartRate = ManualHeartRate()
+        val engine = SessionEngine(time, time, trainer, heartRate)
+        val log = MemoryLog()
+        trainer.connect()
+        heartRate.ready()
+        engine.start(RideSetup(RideMode.PLAN, listOf(steady(120, 150))), log)
+
+        // A strap that sends every second.
+        repeat(10) {
+            heartRate.beat(120)
+            time.advance(1_000)
+        }
+        assertEquals(120, log.rows.last().heartRateBpm)
+
+        // It goes quiet without dropping the connection: missing after 3 s, nothing else.
+        time.advance(3_500)
+        assertNull(engine.snapshot().heartRateBpm)
+        assertNull(log.rows.last().heartRateBpm)
+        assertEquals(LinkState.READY, engine.snapshot().heartRate)
+        time.advance(10_000)
+        assertEquals(RideState.RUNNING, engine.snapshot().state)
+        // The workout clock moved on with the trainer's packets (the snapshot shows it as of the last one).
+        assertEquals(23_000, engine.snapshot().workoutMs)
+        assertEquals(150, log.rows.last().targetW)
+        assertNotNull(log.rows.last().powerW)
+
+        // Back: the next row has it, without Resume.
+        heartRate.beat(131)
+        time.advance(1_000)
+        assertEquals(131, log.rows.last().heartRateBpm)
+        assertEquals(RideState.RUNNING, engine.snapshot().state)
+        assertEquals(0, log.eventsOf(Events.RESUME).size)
+        // The seconds without a heart rate stay empty in the recording; none is filled in.
+        assertEquals(11, log.rows.count { it.heartRateBpm == null && it.slot >= 13 })
+    }
+
+    @Test
+    fun `a heart rate link that throws on the ride signal changes nothing else`() {
+        val time = VirtualTime()
+        val trainer = SimulatedTrainer(time, time)
+        val heartRate = ManualHeartRate().apply { failRideSignal = true }
+        val engine = SessionEngine(time, time, trainer, heartRate)
+        val log = MemoryLog()
+        trainer.connect()
+        assertEquals(StartResult.STARTED, engine.start(RideSetup(RideMode.PLAN, listOf(steady(60, 100))), log))
+        time.advance(5_000)
+        assertEquals(RideState.RUNNING, engine.snapshot().state)
+        assertTrue(engine.end())
+        assertEquals(EndReason.USER_END, log.result?.reason)
+        assertEquals(
+            listOf("link=heart_rate call=ride_active error=IllegalStateException", "link=heart_rate call=ride_inactive error=IllegalStateException"),
+            log.eventsOf(Events.LINK_ERROR).map { it.detail },
+        )
     }
 
     // -------------------------------------------------------------- packets

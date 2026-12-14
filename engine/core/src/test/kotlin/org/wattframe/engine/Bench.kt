@@ -195,6 +195,30 @@ class ScriptedLink : TrainerLink {
     }
 }
 
+/** A heart rate link a test drives by hand: its state, each packet, and what the engine told it. */
+class ManualHeartRate : HeartRateLink {
+    override var state = LinkState.IDLE
+    override var listener: HeartRateListener? = null
+
+    /** Each ride signal of the engine, in order. */
+    val rideActive = ArrayList<Boolean>()
+    var failRideSignal = false
+
+    override fun setRideActive(active: Boolean) {
+        rideActive.add(active)
+        if (failRideSignal) throw IllegalStateException("the link broke")
+    }
+
+    fun ready() {
+        state = LinkState.READY
+        listener?.onLinkState(state)
+    }
+
+    fun beat(bpm: Int) {
+        listener?.onHeartRate(bpm)
+    }
+}
+
 /** A scheduler that can be told to fail once: the [failIn]th time something is scheduled. */
 class FaultyScheduler(private val inner: Scheduler) : Scheduler {
     var failIn = 0

@@ -7,7 +7,10 @@ enum class LinkState {
     /** Connected and usable. */
     READY,
 
-    /** The connection was lost and the link is trying to get it back. */
+    /**
+     * Not connected, and trying to: the connection was lost and the link is getting it back,
+     * or the rider asked for a connection that is not ready yet.
+     */
     RECONNECTING,
 }
 
@@ -100,10 +103,23 @@ interface TrainerListener {
     fun onControlResponse(result: ControlResult)
 }
 
-/** The connection to a heart rate monitor. It is read-only: nothing is ever sent to it. */
+/**
+ * The connection to a heart rate monitor. It is read-only: nothing is ever sent to it, and
+ * nothing in a ride depends on it. Every call and every callback happens on the engine's
+ * thread, as for [TrainerLink].
+ */
 interface HeartRateLink {
     val state: LinkState
     var listener: HeartRateListener?
+
+    /**
+     * Whether a ride exists: the engine says so when a ride begins (true) and when it ends
+     * (false). Only with a ride does a lost connection connect again by itself, also while
+     * the ride is paused or on hold. When the ride ends, an attempt under way stops and the
+     * link reports IDLE; a connection that is READY stays, but is not tried again once lost.
+     * A ride never connects a monitor that is not connected: the rider does.
+     */
+    fun setRideActive(active: Boolean)
 }
 
 interface HeartRateListener {
