@@ -245,6 +245,41 @@ class FtmsRideTest {
     }
 
     @Test
+    fun `an adjusted target answered after an interruption still clears the applied power`() {
+        trainer.range = Packets.RANGE_50_1000_BY_5
+        trainer.replyMs = 400
+        connected()
+        plan(200, 1200)
+        time.advance(60_600) // the 1,200 W target went out as 1,000 W, its answer is on its way
+        assertEquals(200, engine.snapshot().appliedW)
+        engine.holdForInterruption()
+        time.advance(1_000)
+        assertEquals(RideState.HOLD, engine.snapshot().state)
+        assertNull(engine.snapshot().appliedW, "the trainer took 1,000 W: 200 W is gone")
+        assertTrue(log.eventsOf("target_response_unexpected").any { "result=FITTED" in it.detail })
+    }
+
+    @Test
+    fun `a ride started right after one ended during Resume asks for control again`() {
+        trainer.replyMs = 400
+        connected()
+        plan(100)
+        time.advance(2_000)
+        engine.pause()
+        time.advance(1_000)
+        engine.resume() // Request Control goes out, its grant comes in 0.4 s
+        time.advance(100)
+        engine.end() // Reset is queued behind it
+        time.advance(350) // the grant for the ended ride has arrived, the reset's answer not yet
+        assertEquals(StartResult.STARTING, engine.start(RideSetup(RideMode.PLAN, listOf(steady(60, 150))), MemoryLog()))
+        time.advance(2_000)
+
+        assertEquals(listOf("00", "056400", "01", "00", "01", "00", "059600"), trainer.writes())
+        assertEquals(RideState.RUNNING, engine.snapshot().state)
+        assertEquals(150, engine.snapshot().appliedW)
+    }
+
+    @Test
     fun `a trainer that refuses control begins no ride`() {
         connected()
         trainer.refuseControl = true

@@ -843,6 +843,8 @@ class SessionEngine(
             // An answer to a target given up by a pause, a hold or the end of a ride.
             if (r != null) {
                 event(r, Events.TARGET_RESPONSE_UNEXPECTED, "result=$result watts=$watts")
+                // The trainer took another power than the one asked for: the last one is gone.
+                if (result == ControlResult.FITTED) r.appliedW = null
                 if (result == ControlResult.NOT_PERMITTED) {
                     r.controlLost = true
                     // A quick Resume may have run on before the trainer said so: no target goes

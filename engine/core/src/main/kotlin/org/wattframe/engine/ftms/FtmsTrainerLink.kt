@@ -88,7 +88,11 @@ class FtmsTrainerLink(
         NOT_A_TRAINER,
     }
 
-    /** What the link tells its owner beyond [TrainerListener]: for the interface and the recording. */
+    /**
+     * What the link tells its owner beyond [TrainerListener]: for the interface and the
+     * recording. It only records and shows: it must not call back into the link (connect,
+     * disconnect, release, ...). The link is in the middle of a change when it calls it.
+     */
     interface Observer {
         fun onPhase(phase: Phase, problem: Problem?) {}
 
@@ -518,7 +522,9 @@ class FtmsTrainerLink(
                 }
             }
             Kind.CONTROL -> {
-                hasControl = result == Ftms.RESULT_SUCCESS
+                // A reset queued after this request takes the control away again: a grant
+                // that arrives before it does not count.
+                hasControl = result == Ftms.RESULT_SUCCESS && requests.none { it.kind == Kind.RELEASE }
             }
             Kind.TARGET -> {
                 if (result == Ftms.RESULT_CONTROL_NOT_PERMITTED) hasControl = false
