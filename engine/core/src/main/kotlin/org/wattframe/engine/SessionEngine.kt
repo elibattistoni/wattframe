@@ -45,7 +45,8 @@ package org.wattframe.engine
  * reported to [onListenerFailure] and changes nothing else.
  *
  * A heart rate monitor is optional and read-only. Losing it never stops anything: the heart
- * rate is missing until it is back.
+ * rate is missing until it is back. The engine tells it when a ride begins and ends
+ * ([HeartRateLink.setRideActive]): only during a ride does it connect again by itself.
  *
  * Block change alerts are timed here, on the workout clock, so they come on time also when
  * the interface is asleep: [ALERT_LEAD_MS] before each change of step in a planned workout,
@@ -308,6 +309,8 @@ class SessionEngine(
         r.lastPumpMono = now
         r.dataGraceFromMono = now
         r.clockStarted = true
+        // From now on a lost heart rate monitor connects again by itself, until the ride ends.
+        heartRateCall(r, "ride_active") { it.setRideActive(true) }
         pump()
     }
 
@@ -1045,6 +1048,16 @@ class SessionEngine(
         }
     }
 
+    /** A call into the heart rate link, if there is one. A link that throws is recorded, as for the trainer. */
+    private inline fun heartRateCall(r: Ride, what: String, call: (HeartRateLink) -> Unit) {
+        val link = heartRate ?: return
+        try {
+            call(link)
+        } catch (e: Exception) {
+            event(r, Events.LINK_ERROR, "link=heart_rate call=$what error=${e.javaClass.simpleName}")
+        }
+    }
+
     private fun finishByRider(reason: EndReason): Boolean {
         val before = ride ?: return false
         // Count the time ridden up to this moment. That can complete a planned workout.
@@ -1061,6 +1074,8 @@ class SessionEngine(
         pumpTimer = null
         abandonRequest()
         release(r)
+        // No more attempts to get a lost heart rate monitor back: there is no ride to record.
+        heartRateCall(r, "ride_inactive") { it.setRideActive(false) }
         // Written while the recording is still open.
         dropAlerts(r)
         val sessionMs = clock.monoMs() - r.t0Mono

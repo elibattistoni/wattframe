@@ -35,6 +35,17 @@ class SimulatedHeartRate(
     private var ticker: Cancellable? = null
     private var connection = 0
 
+    /**
+     * Whether the engine said a ride exists. The simulated monitor never connects again by
+     * itself, so this only shows what the engine said.
+     */
+    var rideActive = false
+        private set
+
+    override fun setRideActive(active: Boolean) {
+        rideActive = active
+    }
+
     fun connect() {
         if (state == LinkState.READY) return
         val mine = ++connection
