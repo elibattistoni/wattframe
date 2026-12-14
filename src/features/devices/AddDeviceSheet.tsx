@@ -25,8 +25,8 @@ interface AddDeviceSheetProps {
 }
 
 /**
- * The Add device sheet (R0.3 slice 8): it searches while it is open and lists the trainers and
- * heart rate monitors it finds, each with Connect. It stays open after a Connect, so a trainer
+ * The Add device sheet (R0.3 slice 8): it searches while it is open and lists the trainers,
+ * heart rate monitors and cadence sensors it finds, each with Connect. It stays open after a Connect, so a trainer
  * and a strap are added in one go. A refused permission sends the rider to Android's settings;
  * Bluetooth off offers Android's own dialog. In either case the search starts by itself once
  * the way is clear (`DeviceSearch`).

@@ -104,6 +104,8 @@ const riding = (changes: Partial<EngineState> = {}): EngineState => ({
   heartRateBpm: 148,
   trainer: "ready",
   heartRate: "ready",
+  cadenceSensor: null,
+  cadenceSource: null,
   rows: 1819,
   missedSeconds: 0,
   writeErrors: 0,

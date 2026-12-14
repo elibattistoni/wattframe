@@ -1,13 +1,21 @@
 import { useEffect, useEffectEvent, useRef, type FocusEvent } from "react";
 import type { DeviceKind } from "../../platform/engine";
-import { HeartIcon, TrainerIcon } from "../../ui/icons";
+import { CadenceIcon, HeartIcon, TrainerIcon } from "../../ui/icons";
 import { STANDING_TEXT, type Standing } from "./deviceTexts";
 import styles from "./DeviceParts.module.css";
 
 /** The kind's icon on its square, as the design draws it in a device row. */
 export function DeviceIcon({ kind }: { kind: DeviceKind }) {
   return (
-    <span className={styles.icon}>{kind === "trainer" ? <TrainerIcon /> : <HeartIcon />}</span>
+    <span className={styles.icon}>
+      {kind === "trainer" ? (
+        <TrainerIcon />
+      ) : kind === "heart_rate" ? (
+        <HeartIcon />
+      ) : (
+        <CadenceIcon />
+      )}
+    </span>
   );
 }
 

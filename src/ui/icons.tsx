@@ -319,6 +319,16 @@ export function HeartIcon(props: IconProps) {
   );
 }
 
+/** A cadence sensor (a crank and its pedal): Profile's Devices rows and the Add device sheet. */
+export function CadenceIcon(props: IconProps) {
+  return (
+    <Stroke {...props}>
+      <circle cx="12" cy="12" r="7" />
+      <path d="M12 12l3.5 5.5H19" />
+    </Stroke>
+  );
+}
+
 /** Bluetooth: the Add device sheet's notes on the permission and on Bluetooth off. */
 export function BluetoothIcon({ size = 20 }: IconProps) {
   return (

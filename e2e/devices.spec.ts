@@ -31,7 +31,7 @@ const atRest = (sheet: Locator) =>
     Promise.all(element.getAnimations({ subtree: true }).map((animation) => animation.finished)),
   );
 
-test("a trainer and a strap are added in one open sheet, and stay remembered but not connected after a restart", async ({
+test("a trainer, a strap and a cadence sensor are added in one open sheet, and stay remembered but not connected after a restart", async ({
   page,
 }) => {
   await openProfile(page);
@@ -39,20 +39,21 @@ test("a trainer and a strap are added in one open sheet, and stay remembered but
   await expect(section.getByRole("listitem")).toHaveText([
     /Smart trainer\s*Not added · rides use the simulated trainer\s*Add/,
     /Heart rate monitor\s*Not added · optional\s*Add/,
+    /Cadence sensor\s*Not added · optional, for a trainer without cadence\s*Add/,
   ]);
 
   await section.getByRole("button", { name: "Add device" }).tap();
   const sheet = page.getByRole("dialog", { name: "Add device" });
   const found = sheet.getByRole("list", { name: "Devices found" });
-  // The cadence sensor is found too, but cannot be connected yet: it is not listed.
-  await expect(sheet.getByText("Searching nearby… 2 found")).toBeVisible();
-  await page.waitForTimeout(1_000);
-  await expect(found.getByRole("listitem")).toHaveCount(2);
+  await expect(sheet.getByText("Searching nearby… 3 found")).toBeVisible();
+  await expect(found.getByRole("listitem")).toHaveCount(3);
 
   await found.getByRole("button", { name: "Connect KICKR CORE 4F2A" }).tap();
   await expect(found.getByRole("listitem").first()).toContainText("Connected");
   // The sheet stays open for the strap.
   await found.getByRole("button", { name: "Connect HRM-Pro 91C0" }).tap();
+  await expect(found.getByRole("listitem").nth(1)).toContainText("Connected");
+  await found.getByRole("button", { name: "Connect Cadence 77D1" }).tap();
   await expect(found.getByRole("listitem").last()).toContainText("Connected");
   await sheet.getByRole("button", { name: "Close" }).tap();
 
@@ -62,12 +63,16 @@ test("a trainer and a strap are added in one open sheet, and stay remembered but
   await expect(
     section.getByRole("button", { name: "Heart rate monitor HRM-Pro 91C0 Connected" }),
   ).toBeVisible();
+  await expect(
+    section.getByRole("button", { name: "Cadence sensor Cadence 77D1 Connected" }),
+  ).toBeVisible();
 
   // A restart: both are remembered, and nothing connects them by itself.
   await page.reload();
   await goToProfile(page);
   await expect(section.getByText("KICKR CORE 4F2A · not connected")).toBeVisible();
   await expect(section.getByText("HRM-Pro 91C0 · not connected")).toBeVisible();
+  await expect(section.getByText("Cadence 77D1 · not connected")).toBeVisible();
   await expect(
     section.getByText("You need a trainer to ride. You can build workouts without one."),
   ).toBeVisible();
