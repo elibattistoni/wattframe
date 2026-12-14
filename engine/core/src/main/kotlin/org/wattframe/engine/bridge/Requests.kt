@@ -4,6 +4,9 @@ import kotlin.math.floor
 import org.wattframe.engine.RideMode
 import org.wattframe.engine.RideSetup
 import org.wattframe.engine.Step
+import org.wattframe.engine.connections.Device
+import org.wattframe.engine.connections.DeviceFile
+import org.wattframe.engine.connections.DeviceKind
 import org.wattframe.engine.recording.SessionStore
 
 /** A request from the interface that cannot be used. Its message says why, for a log. */
@@ -47,6 +50,9 @@ object Requests {
 
     /** The longest label a free target may have, in bytes of UTF-8: it is written with the step. */
     const val MAX_LABEL_BYTES = 100
+
+    /** The longest device name kept, in characters: the search cuts names to this length. */
+    const val MAX_DEVICE_NAME = 64
 
     /**
      * `{ mode: "plan", steps, ftp?, info?, blockAlerts? }` or
@@ -127,6 +133,34 @@ object Requests {
             throw BadRequest("info is longer than $MAX_INFO_BYTES bytes")
         }
         return info
+    }
+
+    /** `{ kind }`: `trainer` or `heart_rate`. */
+    fun deviceKind(request: Map<String, Any?>): DeviceKind {
+        val kind = request["kind"] ?: throw BadRequest("kind is missing")
+        return DeviceKind.of(kind as? String ?: throw BadRequest("kind is not text"))
+            ?: throw BadRequest("unknown kind: $kind")
+    }
+
+    /**
+     * `{ kind, id?, name? }`: a device to connect. `id` is the Bluetooth address the search
+     * gave (six pairs of capital hex digits, as Android writes it); without it, the device of
+     * that kind already remembered. `name` is the advertised name, at most
+     * [MAX_DEVICE_NAME] characters without control characters, or null; only with `id`.
+     */
+    fun device(request: Map<String, Any?>): Pair<DeviceKind, Device?> {
+        val kind = deviceKind(request)
+        val id = request["id"] ?: run {
+            if (request["name"] != null) throw BadRequest("a name needs an id")
+            return kind to null
+        }
+        if (id !is String || !DeviceFile.isAddress(id)) throw BadRequest("id is not a Bluetooth address")
+        val name = request["name"]?.let { it as? String ?: throw BadRequest("name is not text") }
+        if (name != null) {
+            if (name.length > MAX_DEVICE_NAME) throw BadRequest("name is longer than $MAX_DEVICE_NAME characters")
+            if (name.any { it.isISOControl() }) throw BadRequest("name has a control character")
+        }
+        return kind to Device(id, name?.ifEmpty { null })
     }
 
     private fun planSteps(value: Any?): List<Step> {

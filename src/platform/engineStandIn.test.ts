@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { EngineState, RideEnded, StartRequest } from "./engine";
 import { interruptedRide, recordedRide } from "../test/recordedRide";
-import { EngineStandIn, STORE_KEY } from "./engineStandIn";
+import { DEVICES_KEY, EngineStandIn, STORE_KEY } from "./engineStandIn";
 
 const plan: StartRequest = {
   mode: "plan",
@@ -876,4 +876,158 @@ test("block alerts are taken as true or false, at a start and with setBlockAlert
       code: "BAD_REQUEST",
     });
   }
+});
+
+const KICKR = { id: "C4:7C:8D:6A:4F:2A", name: "KICKR CORE 5A1B" };
+
+test("without a real trainer remembered, rides use the simulated one, as recorded", async () => {
+  const { state } = await standIn.getState().then((s) => ({ state: s }));
+  expect(state.devices).toEqual({
+    available: true,
+    simulated: true,
+    trainer: null,
+    heartRate: null,
+  });
+  expect((await standIn.startRide(plan)).result).toBe("started");
+  await vi.advanceTimersByTimeAsync(3000);
+  await standIn.end();
+  expect((await standIn.listRides()).rides[0]?.source).toBe("simulated");
+});
+
+test("a remembered trainer is the only one: no ride until the rider connects it", async () => {
+  localStorage.setItem(DEVICES_KEY, JSON.stringify({ trainer: KICKR }));
+  standIn = new EngineStandIn();
+  const state = await standIn.getState();
+  expect(state.devices.simulated).toBe(false);
+  expect(state.devices.trainer).toMatchObject({ ...KICKR, state: "idle", phase: "idle" });
+  expect(state.trainer).toBe("idle");
+  // Nothing connects by itself.
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect((await standIn.getState()).trainer).toBe("idle");
+  expect((await standIn.startRide(plan)).result).toBe("trainer_not_ready");
+});
+
+test("Connect remembers a trainer, which then waits for control at the start; its ride is ftms", async () => {
+  const connected = await standIn.connectDevice({ kind: "trainer", ...KICKR });
+  expect(connected.done).toBe(true);
+  expect(connected.state.devices.trainer).toMatchObject({
+    state: "reconnecting",
+    phase: "connecting",
+  });
+  expect(JSON.parse(localStorage.getItem(DEVICES_KEY) ?? "{}").trainer).toEqual(KICKR);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect((await standIn.getState()).trainer).toBe("ready");
+
+  const settled: unknown[] = [];
+  await standIn.addListener("startSettled", (event: unknown) => settled.push(event));
+  const start = await standIn.startRide(plan);
+  expect(start.result).toBe("starting");
+  expect(start.state).toMatchObject({ starting: true, state: "none", rideId: expect.any(String) });
+  // The trainer cannot change while the start waits.
+  expect((await standIn.forgetDevice({ kind: "trainer" })).done).toBe(false);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(settled).toMatchObject([
+    { result: "started", state: { state: "running", rideId: start.state.rideId } },
+  ]);
+  await vi.advanceTimersByTimeAsync(3000);
+  await standIn.end();
+  expect((await standIn.listRides()).rides[0]?.source).toBe("ftms");
+});
+
+test("Discard gives up a start that waits for control", async () => {
+  await standIn.connectDevice({ kind: "trainer", ...KICKR });
+  await vi.advanceTimersByTimeAsync(1000);
+  await standIn.startRide(plan);
+  expect((await standIn.discard()).done).toBe(true);
+  await vi.advanceTimersByTimeAsync(2000);
+  const state = await standIn.getState();
+  expect(state).toMatchObject({ state: "none", starting: false, rideId: null });
+});
+
+test("Disconnect keeps the trainer; Forget brings the simulated one back", async () => {
+  await standIn.connectDevice({ kind: "trainer", ...KICKR });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect((await standIn.disconnectDevice({ kind: "trainer" })).state.devices.trainer?.state).toBe(
+    "idle",
+  );
+  const forgotten = await standIn.forgetDevice({ kind: "trainer" });
+  expect(forgotten.done).toBe(true);
+  expect(forgotten.state.devices).toMatchObject({ simulated: true, trainer: null });
+  expect(forgotten.state.trainer).toBe("ready");
+  expect((await standIn.forgetDevice({ kind: "trainer" })).done).toBe(true);
+});
+
+test("a build without real devices refuses Connect, and reads nothing remembered", async () => {
+  localStorage.setItem(DEVICES_KEY, JSON.stringify({ available: false, trainer: KICKR }));
+  standIn = new EngineStandIn();
+  const state = await standIn.getState();
+  expect(state.devices).toEqual({
+    available: false,
+    simulated: true,
+    trainer: null,
+    heartRate: null,
+  });
+  expect((await standIn.connectDevice({ kind: "trainer", ...KICKR })).done).toBe(false);
+});
+
+test("device requests are checked as the engine checks them", async () => {
+  for (const bad of [
+    { kind: "cadence" },
+    { kind: "trainer", id: "c4:7c:8d:6a:4f:2a" },
+    { kind: "trainer", name: "KICKR" },
+    { kind: "trainer", id: KICKR.id, name: "x".repeat(65) },
+    { kind: "trainer", id: KICKR.id, name: "KICKR\nCORE" },
+  ]) {
+    await expect(standIn.connectDevice(bad as never)).rejects.toThrow();
+  }
+  await expect(standIn.forgetDevice({} as never)).rejects.toThrow();
+});
+
+test("with the real trainer gone, Resume is refused until it is back", async () => {
+  await standIn.connectDevice({ kind: "trainer", ...KICKR });
+  await vi.advanceTimersByTimeAsync(1000);
+  await standIn.startRide(plan);
+  await vi.advanceTimersByTimeAsync(2000);
+  await standIn.disconnectDevice({ kind: "trainer" });
+  expect((await standIn.getState()).state).toBe("hold");
+  const refused = await standIn.resume();
+  expect(refused.done).toBe(false);
+  expect(refused.state.state).toBe("hold");
+  await standIn.connectDevice({ kind: "trainer" });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect((await standIn.resume()).state.state).toBe("running");
+});
+
+test("Disconnect while a start waits for control refuses that start, by its ride id", async () => {
+  await standIn.connectDevice({ kind: "trainer", ...KICKR });
+  await vi.advanceTimersByTimeAsync(1000);
+  const settled: { result: string; rideId: string | null }[] = [];
+  await standIn.addListener("startSettled", (event: { result: string; rideId: string | null }) =>
+    settled.push(event),
+  );
+  const start = await standIn.startRide(plan);
+  await standIn.disconnectDevice({ kind: "trainer" });
+  expect(settled).toEqual([
+    expect.objectContaining({ result: "trainer_not_ready", rideId: start.state.rideId }),
+  ]);
+  expect((await standIn.getState()).starting).toBe(false);
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(settled).toHaveLength(1);
+});
+
+test("a ride started by the listener of a refused start is not held by the Disconnect that refused it", async () => {
+  await standIn.connectDevice({ kind: "trainer", ...KICKR });
+  await vi.advanceTimersByTimeAsync(1000);
+  let replaced = false;
+  await standIn.addListener("startSettled", () => {
+    if (replaced) return;
+    replaced = true;
+    // Synchronously, as a listener may: back to the simulated trainer, and a new ride.
+    void standIn.forgetDevice({ kind: "trainer" });
+    void standIn.startRide(plan);
+  });
+  await standIn.startRide(plan);
+  await standIn.disconnectDevice({ kind: "trainer" });
+  expect(replaced).toBe(true);
+  expect((await standIn.getState()).state).toBe("running");
 });

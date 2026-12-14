@@ -6,6 +6,8 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import org.wattframe.engine.RideMode
 import org.wattframe.engine.Step
+import org.wattframe.engine.connections.Device
+import org.wattframe.engine.connections.DeviceKind
 
 class RequestsTest {
 
@@ -209,5 +211,32 @@ class RequestsTest {
         assertFailsWith<BadRequest> { Requests.start(mapOf("mode" to "plan", "steps" to steps, "blockAlerts" to 0)) }
         assertEquals(false, Requests.blockAlerts(mapOf("on" to false)))
         assertFailsWith<BadRequest> { Requests.blockAlerts(mapOf("on" to null)) }
+    }
+
+    @Test
+    fun `a device to connect is a kind, and a Bluetooth address with its name or nothing`() {
+        val kickr = "C4:7C:8D:6A:4F:2A"
+        assertEquals(
+            DeviceKind.TRAINER to Device(kickr, "KICKR CORE"),
+            Requests.device(mapOf("kind" to "trainer", "id" to kickr, "name" to "KICKR CORE")),
+        )
+        assertEquals(DeviceKind.HEART_RATE to Device(kickr, null), Requests.device(mapOf("kind" to "heart_rate", "id" to kickr)))
+        assertEquals(DeviceKind.HEART_RATE to Device(kickr, null), Requests.device(mapOf("kind" to "heart_rate", "id" to kickr, "name" to "")))
+        assertEquals(DeviceKind.TRAINER to null, Requests.device(mapOf("kind" to "trainer")))
+        assertEquals(DeviceKind.TRAINER, Requests.deviceKind(mapOf("kind" to "trainer")))
+        for (bad in listOf(
+            mapOf("kind" to "cadence"),
+            mapOf("kind" to null),
+            mapOf("kind" to 1),
+            mapOf("kind" to "trainer", "id" to "c4:7c:8d:6a:4f:2a"),
+            mapOf("kind" to "trainer", "id" to "../devices"),
+            mapOf("kind" to "trainer", "id" to 12),
+            mapOf("kind" to "trainer", "name" to "KICKR"),
+            mapOf("kind" to "trainer", "id" to kickr, "name" to 5),
+            mapOf("kind" to "trainer", "id" to kickr, "name" to "x".repeat(65)),
+            mapOf("kind" to "trainer", "id" to kickr, "name" to "KICKR\nCORE"),
+        )) {
+            assertFailsWith<BadRequest>("$bad") { Requests.device(bad) }
+        }
     }
 }

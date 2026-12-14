@@ -29,6 +29,9 @@ class FakeFtmsTrainer(private val time: VirtualTime, private val client: FakeGat
     /** While true it sends no packets: a trainer gone silent on a connection that stays. */
     var silent = false
 
+    /** False: the trainer is off or out of reach, so no attempt to connect gets an answer. */
+    var present = true
+
     /** The power the trainer holds for the app; null: its own resistance. */
     var holdingW: Int? = null
         private set
@@ -80,7 +83,7 @@ class FakeFtmsTrainer(private val time: VirtualTime, private val client: FakeGat
 
     private fun serve() {
         val c = client.connections.lastOrNull() ?: return
-        if (c.closed) return
+        if (c.closed || !present) return
         if (connected.add(c)) {
             c.connected()
             return

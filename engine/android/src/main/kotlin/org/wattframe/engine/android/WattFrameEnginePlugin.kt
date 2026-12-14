@@ -17,11 +17,14 @@ import org.wattframe.engine.bridge.RecordingFailed
  * Every method moves to the engine's thread (`Controller.handle`) and answers with the state
  * right after it; `listRides`, `readRide`, `readRideSoFar` and `listInterrupted` answer with the
  * recorded rides, `setRideInfo`, `deleteRide`, `finishInterrupted` and `discardInterrupted` with
- * `{ done }`. Events: `update` (the state, at least once a second during a ride) and
- * `rideEnded` (kept until the interface listens, so an end is not lost while the web view is
- * away), and `blockAlert` (a block change is coming; not kept, and nothing in the interface
- * listens to it yet: the alert over other apps uses it, R0.3 slice 13). Answers and events go out on Capacitor's own plugin thread, where it keeps its
- * listeners: Capacitor does not lock them.
+ * `{ done }`. `connectDevice`, `disconnectDevice` and `forgetDevice` are the rider's Connect,
+ * Disconnect and Forget (R0.3 slice 7), answered with `{ done, state }`. Events: `update` (the
+ * state, at least once a second during a ride), `rideEnded` (kept until the interface listens,
+ * so an end is not lost while the web view is away), `startSettled` (a start that answered
+ * `starting` began or was refused; not kept), and `blockAlert` (a block change is
+ * coming; not kept, and nothing in the interface listens to it yet: the alert over other apps
+ * uses it, R0.3 slice 13). Answers and events go out on Capacitor's own plugin thread, where it
+ * keeps its listeners: Capacitor does not lock them.
  *
  * Only the plugin attached to the engine acts: when the activity is made again, calls and
  * lifecycle callbacks still queued for the old one are ignored.
@@ -52,6 +55,14 @@ class WattFrameEnginePlugin : Plugin() {
 
             override fun rideEnded(result: Map<String, Any?>) {
                 publish(RIDE_ENDED, Json.toObject(result), retain = true)
+            }
+
+            override fun startSettled(result: Map<String, Any?>) {
+                @Suppress("UNCHECKED_CAST")
+                keepScreenOn((result["state"] as Map<String, Any?>)["state"] != "none")
+                // Not kept: a kept one would reach the listener of a later start. `startAndSettle`
+                // also reads the state while a start waits, so a lost one is not missed.
+                publish(START_SETTLED, Json.toObject(result), retain = false)
             }
 
             override fun blockAlert(alert: Map<String, Any?>) {
@@ -88,6 +99,15 @@ class WattFrameEnginePlugin : Plugin() {
 
     @PluginMethod
     fun setBlockAlerts(call: PluginCall) = respond(call, "setBlockAlerts")
+
+    @PluginMethod
+    fun connectDevice(call: PluginCall) = respond(call, "connectDevice")
+
+    @PluginMethod
+    fun disconnectDevice(call: PluginCall) = respond(call, "disconnectDevice")
+
+    @PluginMethod
+    fun forgetDevice(call: PluginCall) = respond(call, "forgetDevice")
 
     @PluginMethod
     fun listRides(call: PluginCall) = respond(call, "listRides")
@@ -178,5 +198,6 @@ class WattFrameEnginePlugin : Plugin() {
         const val UPDATE = "update"
         const val RIDE_ENDED = "rideEnded"
         const val BLOCK_ALERT = "blockAlert"
+        const val START_SETTLED = "startSettled"
     }
 }

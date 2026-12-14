@@ -647,6 +647,33 @@ class FtmsTrainerLinkTest {
     }
 
     @Test
+    fun `the end of a ride stops the attempts, also those after invalidate with reconnect`() {
+        ready()
+        link.setRideActive(true)
+        link.invalidate(reconnect = true)
+        client.last.disconnected(133)
+        assertEquals(LinkState.RECONNECTING, link.state)
+        link.setRideActive(false)
+        assertEquals(LinkState.IDLE, link.state)
+        assertEquals(FtmsTrainerLink.Problem.LOST, link.problem)
+        val attempts = client.connections.size
+        time.advance(120_000)
+        assertEquals(attempts, client.connections.size, "no attempt after the ride")
+    }
+
+    @Test
+    fun `a connection that is READY when the ride ends stays, but is not tried again once lost`() {
+        val c = ready()
+        link.setRideActive(true)
+        link.setRideActive(false)
+        assertEquals(LinkState.READY, link.state)
+        c.disconnected(8)
+        assertEquals(LinkState.IDLE, link.state)
+        time.advance(120_000)
+        assertEquals(1, client.connections.size)
+    }
+
+    @Test
     fun `invalidate without reconnect goes IDLE and stays there`() {
         val c = ready()
         link.reconnectOnLoss = true

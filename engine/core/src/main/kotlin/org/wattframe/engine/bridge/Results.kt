@@ -4,6 +4,8 @@ import java.util.Locale
 import org.wattframe.engine.BlockAlert
 import org.wattframe.engine.RideResult
 import org.wattframe.engine.Snapshot
+import org.wattframe.engine.connections.DeviceStatus
+import org.wattframe.engine.connections.DevicesStatus
 import org.wattframe.engine.recording.RideEntry
 import org.wattframe.engine.recording.Recording
 
@@ -39,6 +41,27 @@ object Results {
         "rows" to s.rows,
         "missedSeconds" to s.missedSeconds,
         "writeErrors" to s.logErrors,
+        "starting" to s.starting,
+    )
+
+    /**
+     * `{ available, simulated, trainer, heartRate }`: whether this build connects real
+     * devices, whether rides use the simulated trainer, and each remembered real device
+     * (`{ id, name, state, phase, problem }`) or null.
+     */
+    fun devices(d: DevicesStatus): Map<String, Any?> = mapOf(
+        "available" to d.available,
+        "simulated" to d.simulated,
+        "trainer" to d.trainer?.let(::device),
+        "heartRate" to d.heartRate?.let(::device),
+    )
+
+    private fun device(d: DeviceStatus): Map<String, Any?> = mapOf(
+        "id" to d.id,
+        "name" to d.name,
+        "state" to name(d.state),
+        "phase" to d.phase,
+        "problem" to d.problem,
     )
 
     fun rideEnded(r: RideResult, rideId: String): Map<String, Any?> = mapOf(

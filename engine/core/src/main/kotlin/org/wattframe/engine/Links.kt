@@ -102,6 +102,17 @@ interface TrainerLink {
      * connection reports READY; without, it stays IDLE until the rider connects it again.
      */
     fun invalidate(reconnect: Boolean)
+
+    /**
+     * Whether a ride exists: the engine says so when a ride begins (true) and when it ends
+     * (false), as for [HeartRateLink.setRideActive]. A real trainer connects again by itself
+     * after a loss only while a ride exists; at the end of a ride it stops retrying (the
+     * rider's own Connect goes on), and a connection that is READY stays. The simulated
+     * trainer has nothing to do. The engine calls it from inside the trainer's own callbacks
+     * too (a granted start begins the ride there): it must only note the signal, never call
+     * back into the engine or start a connection on the same stack.
+     */
+    fun setRideActive(active: Boolean) {}
 }
 
 interface TrainerListener {

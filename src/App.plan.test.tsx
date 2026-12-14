@@ -6,6 +6,7 @@ import { leaveApp } from "./platform/systemBack";
 import { memoryFileStore } from "./storage/fileStore";
 import { defaultRideSettings, type RideSettings } from "./storage/rideFile";
 import type { Workout } from "./storage/workoutFiles";
+import { simulatedDevices } from "./test/devices";
 
 // The Ride ready view in plan mode and the Planned list in Pick mode, in the whole shell.
 // The engine is faked: the app's follower and what it is told.
@@ -21,6 +22,8 @@ vi.mock("./platform/engine", () => ({
     listInterrupted: () => Promise.resolve({ rides: [] }),
     addListener: () => Promise.resolve({ remove: () => Promise.resolve() }),
   },
+  // The start as the views make it: a waiting start is settled in `engine.test.ts`.
+  startAndSettle: (request: unknown) => fake.startRide(request),
   engineFollower: (onState: (state: EngineState) => void) => {
     fake.onState = onState;
     return { stop: () => (fake.onState = null), read: () => undefined };
@@ -60,6 +63,8 @@ const noRide: EngineState = {
   rows: 0,
   missedSeconds: 0,
   writeErrors: 0,
+  starting: false,
+  devices: simulatedDevices,
   lastEnded: null,
 };
 

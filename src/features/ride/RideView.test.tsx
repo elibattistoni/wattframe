@@ -15,6 +15,7 @@ import type { Workout } from "../../storage/workoutFiles";
 import { entryOf, recordedRide } from "../../test/recordedRide";
 import { RideView } from "./RideView";
 import { useTargetStep, type ChooseResult } from "./useTargetStep";
+import { simulatedDevices } from "../../test/devices";
 
 // The engine, faked: the view's follower, its reads, and the commands.
 const fake = vi.hoisted(() => ({
@@ -39,6 +40,8 @@ vi.mock("../../platform/engine", () => ({
     changeTarget: fake.changeTarget,
     readRideSoFar: fake.readRideSoFar,
   },
+  // The start as the views make it: a waiting start is settled in `engine.test.ts`.
+  startAndSettle: (request: unknown) => fake.startRide(request),
   engineFollower: (onState: (state: EngineState) => void) => {
     fake.onState = onState;
     return { stop: () => (fake.onState = null), read: () => fake.reads++ };
@@ -85,6 +88,8 @@ const noRide: EngineState = {
   rows: 0,
   missedSeconds: 0,
   writeErrors: 0,
+  starting: false,
+  devices: simulatedDevices,
   lastEnded: null,
 };
 
@@ -357,6 +362,37 @@ test("Start waits while the trainer is not connected", () => {
 
   expect((startButton() as HTMLButtonElement).disabled).toBe(true);
   expect(screen.getByText("Waiting for the trainer to connect.")).toBeTruthy();
+});
+
+test("the simulated-trainer line shows only while rides use the simulated trainer", () => {
+  const line = /rides with a simulated trainer/;
+  renderRide();
+  expect(screen.queryByText(line)).toBeTruthy();
+  engineSays({
+    ...noRide,
+    devices: {
+      available: true,
+      simulated: false,
+      trainer: {
+        id: "C4:7C:8D:6A:4F:2A",
+        name: "KICKR",
+        state: "ready",
+        phase: "ready",
+        problem: null,
+      },
+      heartRate: null,
+    },
+  });
+  expect(screen.queryByText(line)).toBeNull();
+});
+
+test("a start the trainer refuses control for says so", async () => {
+  renderRide();
+  fake.startRide.mockResolvedValue({ result: "control_unavailable", state: noRide });
+  await act(async () => fireEvent.click(startButton()));
+  expect(screen.getByRole("alert").textContent).toBe(
+    "Trainer control unavailable. Close other apps that use the trainer, then try again.",
+  );
 });
 
 test("a look at the other tab while a start is on its way does not start a second ride", async () => {

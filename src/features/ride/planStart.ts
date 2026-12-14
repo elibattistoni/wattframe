@@ -100,10 +100,16 @@ export function plannedBlocks(info: string | null): Block[] | null {
 }
 
 /** What the rider is told when a start was refused. Not on the design. */
-export const START_REFUSED: Record<Exclude<StartResult, "started" | "already_riding">, string> = {
+export const START_REFUSED: Record<
+  Exclude<StartResult, "started" | "starting" | "already_riding">,
+  string
+> = {
   not_in_front: "The ride did not start because WattFrame left the screen. Start it again.",
   trainer_not_ready: "The trainer is not ready yet. Try again in a moment.",
   invalid_setup: "The ride could not start. Try again.",
+  // Only a real trainer refuses control (R0.3). The design's "Trainer control unavailable".
+  control_unavailable:
+    "Trainer control unavailable. Close other apps that use the trainer, then try again.",
 };
 
 /** What the rider is told when the start call itself failed. */

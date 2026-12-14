@@ -28,9 +28,63 @@ export type LinkState = "idle" | "ready" | "reconnecting";
  * (`finishInterrupted`). Only a recorded ride's end has it: `rideEnded` never does.
  */
 export type EndReason = "complete" | "user_end" | "discarded" | "interrupted";
-/** `not_in_front`: the app left the front before the start arrived; nothing was started. */
+/**
+ * `not_in_front`: the app left the front before the start arrived; nothing was started.
+ * `starting`: the trainer is asked for control first. The ride begins when it is granted; the
+ * `startSettled` event says how it ended, and the state's `starting` is true meanwhile.
+ * `control_unavailable`: the trainer cannot be given a target power, or refused the app
+ * control. Only a real trainer causes `starting` and `control_unavailable`.
+ */
 export type StartResult =
-  "started" | "already_riding" | "invalid_setup" | "trainer_not_ready" | "not_in_front";
+  | "started"
+  | "starting"
+  | "already_riding"
+  | "invalid_setup"
+  | "trainer_not_ready"
+  | "control_unavailable"
+  | "not_in_front";
+
+/** How a start that answered `starting` ended. */
+export type SettledResult = "started" | "trainer_not_ready" | "control_unavailable";
+
+/** The kinds of device the rider connects. */
+export type DeviceKind = "trainer" | "heart_rate";
+
+/**
+ * A real device the rider connected, remembered across launches. `id` is its Bluetooth
+ * address, `name` what it advertised (null if nothing).
+ */
+export interface RememberedDevice {
+  id: string;
+  name: string | null;
+  state: LinkState;
+  /**
+   * The trainer only (null for a heart rate monitor): `idle` (not connected, not trying),
+   * `connecting` (an attempt or its setup), `waiting` (between two attempts during a ride),
+   * `ready`.
+   */
+  phase: "idle" | "connecting" | "waiting" | "ready" | null;
+  /**
+   * Why the last attempt failed or the connection went; null if nothing did. Trainer:
+   * `cannot_connect` (Bluetooth off, no permission), `no_answer`, `lost`, `not_a_trainer`.
+   * Heart rate monitor: `cannot_connect`, `no_answer`, `lost`, `no_heart_rate`, among others.
+   */
+  problem: string | null;
+}
+
+/** The devices, as the engine sees them (R0.3 slice 7). */
+export interface Devices {
+  /** Whether this build connects real devices at all: debug builds, until the loss states work. */
+  available: boolean;
+  /**
+   * Whether rides use the simulated trainer and heart rate: no real trainer is remembered.
+   * Rides are then recorded with the source `simulated`. Once a trainer is remembered, rides
+   * use only it: a start without it connected is refused, never ridden on the simulated one.
+   */
+  simulated: boolean;
+  trainer: RememberedDevice | null;
+  heartRate: RememberedDevice | null;
+}
 
 /** Everything the interface needs to draw a ride, at one moment. Times in milliseconds. */
 export interface EngineState {
@@ -67,6 +121,10 @@ export interface EngineState {
   missedSeconds: number;
   /** Rows and events that could not be written. The ride went on. */
   writeErrors: number;
+  /** A start waits for the trainer to grant control (`starting`): there is no ride yet. */
+  starting: boolean;
+  /** The devices. */
+  devices: Devices;
   /**
    * How the last ride ended, or null if none has ended since the app started. The same as
    * the last `rideEnded` event: a view that missed the event finds it here.
@@ -122,6 +180,23 @@ export type StartRequest =
 
 export interface StartAnswer {
   result: StartResult;
+  state: EngineState;
+}
+
+/** A start that is over: it began, or was refused. Never `starting`. */
+export interface SettledStartAnswer {
+  result: Exclude<StartResult, "starting">;
+  state: EngineState;
+}
+
+/** How a start that answered `starting` ended: once per such start, after its answer. */
+export interface StartSettled {
+  result: SettledResult;
+  /**
+   * The start it is about: the ride id its `starting` answer gave. Not the state's: the
+   * state is the one of now, where a later start may already wait or ride.
+   */
+  rideId: string | null;
   state: EngineState;
 }
 
@@ -237,6 +312,28 @@ export interface WattFrameEnginePlugin {
    */
   setBlockAlerts(request: { on: boolean }): Promise<CommandAnswer>;
   /**
+   * The rider's Connect. With `id` (the address from the device search, and its `name`), that
+   * device, which is then remembered in place of the one of its kind; without, the remembered
+   * one again, with no search. A trainer takes the simulated one's place. `done` is false if
+   * nothing could be connected: no real devices in this build, nothing remembered, or a
+   * change of trainer while a ride exists or a start waits. Nothing connects by itself.
+   */
+  connectDevice(request: {
+    kind: DeviceKind;
+    id?: string;
+    name?: string | null;
+  }): Promise<CommandAnswer>;
+  /**
+   * The rider's Disconnect: the connection goes, nothing is tried again, the device stays
+   * remembered. During a ride, a disconnected trainer holds the ride.
+   */
+  disconnectDevice(request: { kind: DeviceKind }): Promise<CommandAnswer>;
+  /**
+   * The rider's Forget: disconnects the device and forgets it. Forgetting the trainer brings
+   * the simulated one back; refused (`done` false) while a ride exists or a start waits.
+   */
+  forgetDevice(request: { kind: DeviceKind }): Promise<CommandAnswer>;
+  /**
    * The completed rides, newest first: each ended properly and was not discarded. The ride
    * being recorded is never listed, nor one that did not end properly.
    */
@@ -291,6 +388,14 @@ export interface WattFrameEnginePlugin {
     event: "rideEnded",
     listener: (ended: RideEnded) => void,
   ): Promise<PluginListenerHandle>;
+  /**
+   * A start that answered `starting` began or was refused. Not kept for a later listener, and
+   * lost while the web view is paused: `startAndSettle` also reads the state.
+   */
+  addListener(
+    event: "startSettled",
+    listener: (settled: StartSettled) => void,
+  ): Promise<PluginListenerHandle>;
 }
 
 /**
@@ -304,6 +409,68 @@ let standIn: Promise<WattFrameEnginePlugin> | null = null;
 export const engine = registerPlugin<WattFrameEnginePlugin>("WattFrameEngine", {
   web: () => (standIn ??= import("./engineStandIn").then((module) => new module.EngineStandIn())),
 });
+
+/** How often `startAndSettle` reads the state while a start waits for the trainer. */
+export const SETTLE_POLL_MS = 1_000;
+
+/**
+ * Starts a ride and answers once it has begun or was refused. A start that answered
+ * `starting` (the trainer is asked for control first, R0.3) is waited for: the answer is then
+ * `started`, `trainer_not_ready` or `control_unavailable`. The engine settles such a start
+ * within a few seconds (its 3 s answer timeout). The `startSettled` event ends the wait; the
+ * state, read every second meanwhile, ends it too if the event was lost (the web view was
+ * paused): a start that is no longer waiting began if its ride exists or has ended. One that
+ * was refused waits one more read for the event, which says why (the engine sends it a turn
+ * after the state changed); without it, the answer is `trainer_not_ready`. Only the event of
+ * this start counts, by its ride id: an earlier start's may still come.
+ */
+export async function startAndSettle(request: StartRequest): Promise<SettledStartAnswer> {
+  const events: StartSettled[] = [];
+  let wake: (() => void) | null = null;
+  const handle = engine.addListener("startSettled", (event) => {
+    events.push(event);
+    wake?.();
+  });
+  // Without the listener the reads of the state still settle the start.
+  handle.catch(() => undefined);
+  try {
+    const answer = await engine.startRide(request);
+    if (answer.result !== "starting") return { result: answer.result, state: answer.state };
+    const rideId = answer.state.rideId;
+    const settled = () =>
+      rideId === null ? undefined : events.find((event) => event.rideId === rideId);
+    const pause = () => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      return new Promise<void>((resolve) => {
+        wake = resolve;
+        timer = setTimeout(resolve, SETTLE_POLL_MS);
+      }).finally(() => {
+        wake = null;
+        clearTimeout(timer);
+      });
+    };
+    let refusedOnce = false;
+    for (;;) {
+      if (settled() === undefined) await pause();
+      const before = settled();
+      if (before) return { result: before.result, state: before.state };
+      const state = await engine.getState();
+      // The event may have come during the read.
+      const during = settled();
+      if (during) return { result: during.result, state: during.state };
+      const began =
+        rideId !== null &&
+        ((state.rideId === rideId && state.state !== "none") || state.lastEnded?.rideId === rideId);
+      if (began) return { result: "started", state };
+      // Still this start that waits; another start waiting by now means this one is over.
+      if (state.starting && state.rideId === rideId) continue;
+      if (refusedOnce) return { result: "trainer_not_ready", state };
+      refusedOnce = true;
+    }
+  } finally {
+    handle.then((h) => h.remove()).catch(() => undefined);
+  }
+}
 
 /**
  * Calls [onState] with the engine's state: now, at every update, and every time the app
