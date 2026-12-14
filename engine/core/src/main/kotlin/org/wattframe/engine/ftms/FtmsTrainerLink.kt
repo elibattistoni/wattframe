@@ -186,6 +186,8 @@ class FtmsTrainerLink(
     fun connect(address: String) {
         if (wanted && address == this.address && phase != Phase.IDLE) return
         close()
+        // Another trainer: what the last one said or sent of cadence is not its.
+        if (address != this.address) cadenceKnownFor = null
         this.address = address
         wanted = true
         retrying = false

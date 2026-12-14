@@ -112,6 +112,10 @@ class FtmsTrainerLinkTest {
         // Another trainer that says nothing of cadence.
         readyAt("C4:00:00:00:00:03", Packets.FEATURE_ERG_NO_CADENCE)
         assertFalse(link.sendsCadence)
+
+        // Back to the trainer that said it has cadence, which now says it has none: forgotten.
+        readyAt("C4:00:00:00:00:02", Packets.FEATURE_ERG_NO_CADENCE)
+        assertFalse(link.sendsCadence)
     }
 
     /** The rider connects the trainer at [address]; it answers every step of the setup. */
