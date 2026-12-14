@@ -850,9 +850,9 @@ and 11.
 
 The real cadence sensor link (R0.3 slice 6): a sensor's Cycling Speed and Cadence service
 (CSC, 0x1816) over the Bluetooth layer, for a trainer that sends no cadence. It is in
-`engine/core/cadence/`, with no Android code. Nothing creates it yet: whichever of slice 6
-(WF-20) and slice 7 (WF-21) merges second creates it in `EngineHost` and passes it to the
-engine, as for the heart rate monitor.
+`engine/core/cadence/`, with no Android code. Nothing creates it yet: slice 6 (WF-20) merged
+first, so slice 7 (WF-21) creates it in `EngineHost`, passes it to the engine and adds it to
+"Device connections", in a PR that follows the first one (Elisa, 14 Dec 2026).
 
 | File                         | What it holds                                                               |
 | ---------------------------- | --------------------------------------------------------------------------- |
@@ -1092,8 +1092,9 @@ Rules, each with a test:
   devices (`devices.available` false), refuses Connect, Disconnect and Forget, and does not
   read `devices.csv`: real riding stays in the owner's test build until the loss states work
   (WF-24).
-- **The cadence sensor** (WF-20) is not wired: this slice uses the trainer's own cadence. It
-  joins `Connections` with whichever of the two slices merges second.
+- **The cadence sensor** (WF-20, see "Cadence sensor") is not wired yet: rides use the
+  trainer's own cadence. A second WF-21 PR adds it to `Connections` as a third kind of
+  device (Elisa, 14 Dec 2026).
 - **In a browser** the stand-in follows the same rules in a simple form: a device is ready a
   second after Connect, and a start with a real trainer waits a second for control
   (`starting`, then `startSettled`). The remembered devices are in local storage
