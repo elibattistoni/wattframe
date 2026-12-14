@@ -2309,7 +2309,10 @@ notifications are off (board 23, "Notifications blocked").
   depend on it). From the first tap until its answer (reading Android, the sheet, Android's
   dialog after Continue) every other tap gets `false`, checked before the quick path, since
   Continue already marks the sheet as asked. A view that goes meanwhile gets `false`: no ride
-  starts from a screen the rider left. `RideAlertsSheet.test.tsx` covers these.
+  starts from a screen the rider left. The Ride ready view holds one gate for both tabs and
+  draws the sheet above them: a start on its way in one tab blocks Start in the other, and a
+  tab switch while Android is read never opens the sheet inside the hidden tab.
+  `RideAlertsSheet.test.tsx` and `RideReadyView.alerts.test.tsx` cover these.
 - **Profile** ("While riding"): when alerts can't reach the rider (`permission` not granted, or
   `enabled` false), in a build with real devices, it shows "Alerts over other apps are off ·
   Notifications are blocked in Android settings" with Open settings

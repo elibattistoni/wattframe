@@ -8,7 +8,7 @@ import { Message } from "../../ui/Message";
 import { ZoneFill } from "../../ui/ZoneBadge";
 import { EditFtpSheet } from "../profile/EditFtpSheet";
 import { PlannedPanel, type PlannedPanelProps } from "./PlannedPanel";
-import { useRideAlertsGate } from "./RideAlertsSheet";
+import { useRideAlertsGate, type BeforeStart } from "./RideAlertsSheet";
 import { freeRideInfo, freeTarget, WARM_UP, warmUpWatts, type FreeStart } from "./freeStart";
 import { START_REFUSED, startFailed } from "./planStart";
 import { PlayIcon, WarmUpShape } from "./rideIcons";
@@ -48,6 +48,11 @@ interface RideReadyViewProps {
 export function RideReadyView({ saved = null, onStart, plan }: RideReadyViewProps) {
   const id = useId();
   const { settings, chooseMode } = useRideSettings();
+  const { state } = useEngine();
+  // One Ride alerts gate for both tabs, its sheet above them: a start on its way in one tab
+  // blocks Start in the other, and a sheet never opens inside the hidden tab.
+  // Until the state is read, the simulated trainer, as on a phone without a real one.
+  const rideAlerts = useRideAlertsGate(state?.devices.simulated ?? true);
   const mode = settings.mode;
   const tabRefs = useRef(new Map<RideReadyMode, HTMLButtonElement>());
 
@@ -104,22 +109,32 @@ export function RideReadyView({ saved = null, onStart, plan }: RideReadyViewProp
         >
           {/* What the view says about the last ride is said once, on the tab shown. */}
           {item === "free" ? (
-            <FreeRidePanel saved={item === mode ? saved : null} onStart={onStart} />
+            <FreeRidePanel
+              saved={item === mode ? saved : null}
+              onStart={onStart}
+              beforeStart={rideAlerts.beforeStart}
+            />
           ) : (
             <PlannedPanel
               {...plan}
               saved={item === mode ? saved : null}
               onStart={onStart}
+              beforeStart={rideAlerts.beforeStart}
               shown={item === mode}
             />
           )}
         </div>
       ))}
+      {rideAlerts.sheet}
     </>
   );
 }
 
-function FreeRidePanel({ saved, onStart }: Pick<RideReadyViewProps, "saved" | "onStart">) {
+function FreeRidePanel({
+  saved,
+  onStart,
+  beforeStart,
+}: Pick<RideReadyViewProps, "saved" | "onStart"> & { beforeStart: BeforeStart }) {
   const name = useId();
   const { profile, saveFtp } = useProfile();
   const { state, refresh, startRide, starting } = useEngine();
@@ -136,7 +151,6 @@ function FreeRidePanel({ saved, onStart }: Pick<RideReadyViewProps, "saved" | "o
   const simulated = state?.devices.simulated ?? true;
   const ranges = ftp === null ? null : zoneRanges(ftp);
   const warmUp = ftp === null ? null : warmUpWatts(ftp);
-  const rideAlerts = useRideAlertsGate(simulated);
 
   function choose(next: FreeStart) {
     setChoice(next);
@@ -153,7 +167,7 @@ function FreeRidePanel({ saved, onStart }: Pick<RideReadyViewProps, "saved" | "o
     }
     setProblem(null);
     // Before the first ride on a real trainer, the Ride alerts sheet (Android 13 and later).
-    const allowed = rideAlerts.beforeStart();
+    const allowed = beforeStart();
     if (allowed !== true && !(await allowed)) return;
     onStart?.();
     try {
@@ -281,7 +295,6 @@ function FreeRidePanel({ saved, onStart }: Pick<RideReadyViewProps, "saved" | "o
       {settingFtp ? (
         <EditFtpSheet current={null} onSave={saveFtp} onClose={() => setSettingFtp(false)} />
       ) : null}
-      {rideAlerts.sheet}
     </>
   );
 }

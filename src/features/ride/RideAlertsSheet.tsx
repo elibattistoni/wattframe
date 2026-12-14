@@ -69,10 +69,13 @@ export function RideAlertsSheet({ onContinue, onNotNow, onClose }: RideAlertsShe
   );
 }
 
+/** Whether a ride may start: `true` at once, or after the sheet and Android's dialog. */
+export type BeforeStart = () => boolean | Promise<boolean>;
+
 /**
  * The Ride alerts sheet before a start: `beforeStart` answers whether the ride may start,
  * after the sheet when it comes (see `asksBeforeStart`); `sheet` is the sheet to draw. Each
- * start view holds one.
+ * Ride ready view holds one, for both tabs, and draws the sheet above them.
  *
  * With nothing to ask (a simulated ride, or the sheet had its turn) it answers `true` at
  * once, so the start goes out in the same tap. While it asks Android, shows the sheet or
@@ -80,7 +83,7 @@ export function RideAlertsSheet({ onContinue, onNotNow, onClose }: RideAlertsShe
  * meanwhile (the rider left the Ride screen) gets `false`: no ride starts from it.
  */
 export function useRideAlertsGate(simulated: boolean): {
-  beforeStart: () => boolean | Promise<boolean>;
+  beforeStart: BeforeStart;
   sheet: React.ReactNode;
 } {
   const { settings, markRideAlertsAsked } = useRideSettings();
@@ -106,7 +109,7 @@ export function useRideAlertsGate(simulated: boolean): {
     answer?.(start);
   }
 
-  function beforeStart(): boolean | Promise<boolean> {
+  function beforeStart(): ReturnType<BeforeStart> {
     if (checking.current) return false;
     if (settings.rideAlertsAsked || simulated) return true;
     checking.current = true;
