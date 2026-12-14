@@ -866,17 +866,23 @@ the crank's turns so far and the time of the last turn (in 1/1024 s), about once
   turn came for 3 s. Before that the last cadence stays: at 30 rpm a turn comes every 2 s.
 - **Missing is a sensor that sends nothing:** the engine counts a cadence older than 3 s as
   missing, as for the trainer and the heart rate.
-- **Nothing made up:** the first reading of a connection, and the first after more than 3 s
-  without any, give no cadence. The first turn more than 3 s after the last (pedalling again
-  after a stop, a crank still for longer than the sensor's clock wraps) starts counting
-  afresh, so one turn over a long time never shows a cadence the rider did not pedal. More
-  than 250 rpm, or turns without time, are skipped. A packet without crank data is skipped.
+- **Counting needs a known start.** The first reading of a connection, and the first after
+  more than 3 s without any, hold a turn of unknown age: the crank may have stood still for
+  longer than the sensor's clock takes to wrap (64 s), and one turn after it could then look
+  like a cadence. So the first new turn only sets the start; the cadence comes from the next.
+- **A reading that is not a cadence gives nothing, and drops the one before** (Codex review
+  round 1): a turn without time, a time without a turn, more than 250 rpm, or the first turn
+  more than 3 s after the last (pedalling again after a stop, a crank still for longer than
+  the sensor's clock wraps). The link passes nothing on, so the engine lets the last cadence
+  age out after 3 s instead of taking it as new: a sensor whose time is stuck never keeps an
+  old cadence on screen. Counting starts afresh from it. A packet without crank data is
+  skipped.
 
 **Which cadence the engine uses** (`SessionEngine`, `CadenceSource`):
 
 - **The trainer's, if it sends one; the sensor's only if it does not.** The source is chosen
-  when the trainer is READY, by `TrainerLink.sendsCadence`, and becomes the trainer when a
-  trainer packet carries a cadence. With a trainer that sends cadence the sensor is never
+  when the trainer is READY (or when the engine starts, if it already is), by
+  `TrainerLink.sendsCadence`, and becomes the trainer when a trainer packet carries a cadence. With a trainer that sends cadence the sensor is never
   used, also when the trainer says 0 rpm.
 - **A gap never changes the source.** A trainer lost, silent or older than 3 s leaves the
   cadence missing; the sensor does not fill in.
@@ -975,10 +981,10 @@ trainer).
   power) does not fit is skipped, and the split reading it ended with it; fields after the
   power are not checked. The trainer's cadence is the one slice 7 uses (14 Dec 2026).
 - **Does it send cadence?** `sendsCadence`: the trainer says so (bit 1, "Cadence Supported",
-  of Fitness Machine Feature's first field), or it has sent a cadence. A cadence sent counts
-  for that trainer's address across its connections, so a trainer whose feature bits are
-  wrong does not lose its cadence to a sensor at each reconnect; connecting another trainer
-  forgets it. The `ready` event says it (`cadence=true|false`). The engine uses a cadence
+  of Fitness Machine Feature's first field), or it has sent a cadence. Either counts for that
+  trainer's address across its connections, so neither a reconnect whose features cannot be
+  read nor a trainer whose feature bits are wrong hands its cadence to a sensor; connecting
+  another trainer forgets it. The `ready` event says it (`cadence=true|false`). The engine uses a cadence
   sensor only when it is false (see "Cadence sensor").
 - **Recording.** The link reports what happens through `observer` (`connect_attempt`,
   `ready` with features and range, `cp_write`, `cp_response`, `release_failed`,
