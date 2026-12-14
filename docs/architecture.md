@@ -516,11 +516,12 @@ says there is no ride.
   `control_unavailable` (in `engine.ts`); its view on the Ride screen comes with the R0.3
   device states.
 - **The app leaving the front puts a running ride on hold** (`handleOnStop`, which also runs
-  when the screen is turned off). Without a foreground service nothing keeps the engine
-  running in the background, so only the rider's Resume continues, and only once the app is
-  in front again (`handleOnStart`): a Start or a Resume still on its way when the app left is
-  refused (`not_in_front`, or `done: false`). **The screen stays on**
-  while a ride exists (`FLAG_KEEP_SCREEN_ON`).
+  when the screen is turned off), unless the foreground service runs it (a ride on a real
+  trainer, see "Riding in the background"). Otherwise nothing keeps the engine running in
+  the background, so only the rider's Resume continues, and only once the app is in front
+  again (`handleOnStart`): a Start or a Resume still on its way when the app left is refused
+  (`not_in_front`, or `done: false`). **The screen stays on** while a ride exists
+  (`FLAG_KEEP_SCREEN_ON`).
 - **In a browser there is no engine.** `engineStandIn.ts` takes its place: it keeps the
   engine's outward rules in a simple form (one second at a time, Pause and hold stop the
   workout clock, a plan ends by itself, a free ramp holds its last power), refuses the same
@@ -606,15 +607,15 @@ Decisions:
   checking requests, the start of a ride and its folder, turning the state into plain maps.
   The plugin only moves calls to the engine's thread and converts maps to JSON. Reason: it is
   tested on the computer, in about a second.
-- **No foreground service in R0.2.** A simulated ride does not need to run in the
-  background. From Android 14 the service type `connectedDevice` needs
+- **No foreground service for a simulated ride.** A simulated ride does not need to run in
+  the background. From Android 14 the service type `connectedDevice` needs
   `FOREGROUND_SERVICE_CONNECTED_DEVICE` plus one more permission (a Bluetooth one granted at
-  run time, a USB one, or one declared in the manifest only); the service and its
-  notification come with real Bluetooth in R0.3.
+  run time, a USB one, or one declared in the manifest only). The service runs rides on a
+  real trainer since R0.3 slice 11: see "Riding in the background".
 
-Not built yet: connecting to real devices, the foreground service and its notification,
-riding in the background (R0.3). The search for devices is built: see "Device search". `Handler` timers count only the time the phone is awake; with the app in
-front the phone does not sleep, and riding in the background has to revisit them.
+The devices are built: see "Device search" and "Device connections". `Handler` timers count
+only the time the phone is awake: with the app in front the phone does not sleep, and a ride
+in the background holds a partial wake lock (see "Riding in the background").
 
 ## Device search
 
@@ -1150,6 +1151,72 @@ a remembered address without a search, Forget across a restart, no attempts whil
 after a ride, the `ftms` source and the trainer's cadence in a real ride, and the first
 resistance check (after slice 8 in an owner build that clearly shows the real trainer,
 otherwise after slice 9).
+
+## Riding in the background
+
+R0.3 slice 11 (WF-25), first part: a ride on a real trainer keeps running while the app is out
+of the front (another app, the home screen, the screen off). The Ride alerts permission
+(notifications, Android 13+) is the second part.
+
+```
+Controller ──wanted(rideId | null)──▶ RideService.Rides ──main thread──▶ RideService (foreground service)
+     ▲                                                                        │
+     └──────────── backgroundStarted(rideId) / backgroundStopped(rideId) ─────┘
+```
+
+| File                      | What it holds                                                                       |
+| ------------------------- | ----------------------------------------------------------------------------------- |
+| `bridge/Controller.kt`    | Which ride may run in the background, and what leaving the front does to it         |
+| `android/RideService.kt`  | The foreground service, its notification and wake lock; `Rides` starts and stops it |
+| `engine/android` manifest | The service (not exported, type `connectedDevice`) and its permissions              |
+
+- **Which ride.** The ride being recorded, once it has begun (not while its start waits for
+  control), and only if its source is a real trainer (`ftms`). The controller tells its
+  `Background` on every change (`wanted`), and the host answers once the service runs
+  (`backgroundStarted`) or if it could not start or stopped (`backgroundStopped`). A
+  simulated ride, and every ride of a release build (no real devices there yet), holds when
+  the app leaves, as in R0.2.
+- **Leaving the front.** While the service runs the ride (`backgroundStarted` for this ride),
+  `appLeftFront` changes nothing: recording, the workout clock, targets and Pause or a
+  Resume already on its way go on. Every hold rule of the engine stays (Elisa, 14 Dec 2026):
+  a lost, silent or refused trainer and a 3 s stall of the engine still hold the ride, and
+  `interrupted` and `trainer_silent` holds still release the resistance (see "Trainer link"
+  and WF-34). Resume still needs the app in front; Resume from the notification is slice 12.
+  A start that waits for control is still given up when the app leaves.
+- **When the service is gone.** `backgroundStopped` out of the front puts a running ride on
+  hold (`interrupted`), as if the app had just left; in front nothing changes until it
+  leaves. The service is not asked again for that ride.
+- **End, Discard, a refused or cancelled start** tell the host `wanted(null)`: the service
+  stops and its notification goes. The trainer's retries stop as before (the engine's
+  `setRideActive(false)`); the new paths never call `setRideActive`.
+- **The service** (`RideService`): started with `startForegroundService` when the ride
+  begins, which is always with the app in front. It calls `startForeground` first thing,
+  also for a start no longer wanted, which then stops at once: Android ends an app whose
+  service does not call it in time. Android 14 and later start a `connectedDevice` service
+  only with a device permission granted, here Nearby devices (`BLUETOOTH_CONNECT`): without
+  it the service is not started and the ride holds when the app leaves. Not exported, not
+  sticky: after Android stops the app, recovery is slice 14 (WF-28).
+- **Timers with the screen off.** The engine's timers are `Handler` timers, which count only
+  the time the processor is awake. The service holds a partial wake lock (`wattframe:ride`,
+  at most 12 h) while it runs a ride, as the R0.0 feasibility run did, so they keep counting
+  with the screen off. Trainer packets also wake the engine (`pump`). A timer late by more
+  than 3 s all the same puts the ride on hold (the stall rule), so a late wake never replays
+  targets. A wake lock alone does not prove a deep Doze pass: the Doze run with a trainer
+  dropout (R0.0 follow-up) and WF-29 check it.
+- **The notification.** Channel `ride` ("Ride", low importance: no sound, no pop-up), ongoing,
+  opens the app when tapped. Its title and text are placeholders until the designed one of
+  slice 12 (workout name, ride time, block, Pause). It is posted also when notifications are
+  refused; Android 13 and later then show it only in the task manager, until the rider
+  allows notifications (Ride alerts, second part).
+- **No sound from the page out of sight.** The web view may keep counting down while the
+  ride runs in the background, so `playBlockChangeSound` plays nothing while the page is
+  hidden: a sound out of sight is a background alert, which slice 13 plays from the engine,
+  after checking the rider's notification choices.
+
+Not verified without a device (deferred to WF-29): a real ride with app switches and the
+screen locked (recording and targets go on, the app returns to the current state without
+replay), End, Discard and a refused start leaving no service and no retries, the service on
+real Android 12 hardware, and how long the timers stay on time with the screen off.
 
 ## Storage
 
@@ -2002,7 +2069,9 @@ while one exists.
       view is away. The alert over other apps (R0.3) needs the engine to time it, from the
       foreground service: since R0.3 slice 3 the engine times each alert by the same rules
       (5 s, 300 ms, once per change) and sends `blockAlert` (see "The engine plugin"). Until
-      slice 13 nothing plays it, so the web view's sound stays the only one.
+      slice 13 nothing plays it, so the web view's sound stays the only one. Since slice 11 a
+      ride on a real trainer goes on in the background; the page then plays no sound while
+      it is hidden (`playBlockChangeSound`), since a sound out of sight is a background alert.
     - **The sound plays once per change, on time only**: when the 5 s mark passes while
       running, at most 300 ms late. A ride resumed with 4 s left, or a view opened more than
       300 ms after the 5 s mark, gets the pulses still to come but no sound; one opened or
