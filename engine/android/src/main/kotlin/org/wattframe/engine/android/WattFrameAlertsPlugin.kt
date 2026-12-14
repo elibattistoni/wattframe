@@ -1,17 +1,27 @@
 package org.wattframe.engine.android
 
+import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.util.Log
+import androidx.core.app.NotificationManagerCompat
+import com.getcapacitor.JSObject
+import com.getcapacitor.PermissionState
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
+import com.getcapacitor.annotation.Permission
+import com.getcapacitor.annotation.PermissionCallback
 
 /**
  * The alert sounds of a ride, as the interface plays them (`src/platform/alertSound.ts`).
@@ -27,8 +37,20 @@ import com.getcapacitor.annotation.CapacitorPlugin
  *
  * In R0.2 the interface times the countdown and asks for the sound. The alert over other
  * apps (R0.3) will need the engine to time it, from the foreground service.
+ *
+ * The notifications of a ride (R0.3 slice 11, "Ride alerts"): `getNotifications` answers what
+ * Android allows, `askNotifications` opens Android's dialog (Android 13 and later, and only
+ * if Android may still ask) and answers once it closes, `openNotificationSettings` opens the
+ * app's notification page in Android's settings and answers `{ done }`. The state is facts
+ * only: `askable` (Android 13 or later: notifications are a permission there), `permission`
+ * (`granted`, `prompt` while Android may still show its dialog, or `denied`; always `granted`
+ * before Android 13) and `enabled` (the app's notifications are on in Android's settings).
+ * The interface decides from them.
  */
-@CapacitorPlugin(name = "WattFrameAlerts")
+@CapacitorPlugin(
+    name = "WattFrameAlerts",
+    permissions = [Permission(alias = WattFrameAlertsPlugin.NOTIFICATIONS, strings = [Manifest.permission.POST_NOTIFICATIONS])],
+)
 class WattFrameAlertsPlugin : Plugin() {
     /** Everything below runs on the main thread, one call after another. */
     private val main = Handler(Looper.getMainLooper())
@@ -54,6 +76,66 @@ class WattFrameAlertsPlugin : Plugin() {
             }
         }
         call.resolve()
+    }
+
+    @PluginMethod
+    fun getNotifications(call: PluginCall) {
+        call.resolve(notifications())
+    }
+
+    @PluginMethod
+    fun askNotifications(call: PluginCall) {
+        // Before Android 13 there is no dialog; once granted, or refused for good, Android
+        // shows none either.
+        val permission = permission()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || permission != PROMPT) {
+            call.resolve(notifications())
+            return
+        }
+        requestPermissionForAlias(NOTIFICATIONS, call, "notificationsAnswered")
+    }
+
+    @PermissionCallback
+    private fun notificationsAnswered(call: PluginCall?) {
+        call?.resolve(notifications())
+    }
+
+    @PluginMethod
+    fun openNotificationSettings(call: PluginCall) {
+        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        val opened = try {
+            val activity = activity
+            if (activity != null) {
+                activity.startActivity(intent)
+                true
+            } else {
+                false
+            }
+        } catch (e: ActivityNotFoundException) {
+            Log.w(TAG, "Android's notification settings could not be opened", e)
+            false
+        }
+        call.resolve(JSObject().put("done", opened))
+    }
+
+    /** What Android allows now, as the interface reads it. */
+    private fun notifications(): JSObject = JSObject()
+        .put("askable", Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+        .put("permission", permission())
+        .put("enabled", NotificationManagerCompat.from(context).areNotificationsEnabled())
+
+    /**
+     * `granted`, `prompt` (Android may still show its dialog, also after a first refusal) or
+     * `denied` (it shows none any more). Before Android 13 notifications need no permission.
+     */
+    private fun permission(): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return GRANTED
+        return when (getPermissionState(NOTIFICATIONS)) {
+            PermissionState.GRANTED -> GRANTED
+            PermissionState.DENIED -> DENIED
+            else -> PROMPT
+        }
     }
 
     /** Called on the main thread, as every activity callback is. */
@@ -121,10 +203,16 @@ class WattFrameAlertsPlugin : Plugin() {
         }
     }
 
-    private companion object {
-        const val TAG = "WattFrameAlerts"
+    companion object {
+        /** The alias of the notification permission (Android 13 and later). */
+        const val NOTIFICATIONS = "notifications"
+
+        private const val TAG = "WattFrameAlerts"
+        private const val GRANTED = "granted"
+        private const val PROMPT = "prompt"
+        private const val DENIED = "denied"
 
         /** The focus is kept a little past the chime, so its end is not cut by the music. */
-        const val FOCUS_GRACE_MS = 150L
+        private const val FOCUS_GRACE_MS = 150L
     }
 }

@@ -5,6 +5,8 @@
   neverForLocation and no location permission is asked. Android then leaves some beacons out
   of the results; trainers and sensors are not beacons.
   No service yet: rides run with the app in front until the foreground service (R0.3 slice 11).
+  Notifications (Android 13 and later): asked once, before the first ride on a real trainer,
+  after the Ride alerts sheet (R0.3 slice 11).
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
@@ -12,6 +14,8 @@
         android:name="android.permission.BLUETOOTH_SCAN"
         android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Not required: without Bluetooth the app still builds workouts and rides the simulated trainer. -->
     <uses-feature
