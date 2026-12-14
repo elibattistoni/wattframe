@@ -22,6 +22,18 @@ export const PROGRESS = {
 } as const;
 
 const FTP_HEIGHT = PROGRESS.base - PROGRESS.ftp;
+/** Half the width of the longest marker time ("1:09:58"), and a little more. */
+const NOW_TIME_HALF = 28;
+
+/**
+ * Where the marker's time goes: centred over the marker, or lined up with the end of the
+ * drawing when the marker is near it, so that a long time stays inside the drawing.
+ */
+function nowTimePlace(x: number): { x: number; textAnchor: "start" | "middle" | "end" } {
+  if (x < PROGRESS.left + NOW_TIME_HALF) return { x: PROGRESS.left, textAnchor: "start" };
+  if (x > PROGRESS.right - NOW_TIME_HALF) return { x: PROGRESS.right, textAnchor: "end" };
+  return { x, textAnchor: "middle" };
+}
 /** A step is never lower than this, so 0 W can still be seen. */
 const MIN = 1.5;
 /** The plot's width in columns: the power line gets a lowest and a highest value for each. */
@@ -152,13 +164,7 @@ export function RideProgressGraph({
       {line ? <path className={styles.power} d={line} /> : null}
       <line className={styles.now} x1={nowX} x2={nowX} y1={PROGRESS.top} y2={PROGRESS.base} />
       <circle className={styles.nowDot} cx={nowX} cy={PROGRESS.top} r={3} />
-      <text
-        className={styles.nowTime}
-        // Kept inside the drawing at either end.
-        x={Math.min(Math.max(nowX, PROGRESS.left + 12), PROGRESS.right - 12)}
-        y={PROGRESS.top - 4}
-        textAnchor="middle"
-      >
+      <text className={styles.nowTime} {...nowTimePlace(nowX)} y={PROGRESS.top - 4}>
         {formatDuration(Math.floor(nowSeconds))}
       </text>
       <g className={styles.axis}>

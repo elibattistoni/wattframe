@@ -1,7 +1,9 @@
 /* The workout graph of the Ride view in plan mode (board 3 of "Ride v1"). */
 
+/* Visible overflow: the marker's time reaches a little above the drawing, into the padding. */
 .graph {
   display: block;
+  overflow: visible;
 }
 
 /* The part ridden is faded; the power ridden is drawn over it. */
@@ -27,7 +29,7 @@
 
 .nowTime {
   fill: var(--color-now);
-  font-size: 9.5px;
+  font-size: 12.7px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -44,6 +46,6 @@
 
 .axis {
   fill: var(--color-text-muted);
-  font-size: 9px;
+  font-size: 12.2px;
   font-variant-numeric: tabular-nums;
 }
