@@ -267,5 +267,14 @@ for (const size of [
       }),
     );
     expect(spills).toEqual([]);
+    // One value a row under 360 px; from 360 px the design's two columns.
+    const columns = await page
+      .getByText("Workout left", { exact: true })
+      .evaluate(
+        (label) =>
+          getComputedStyle(label.closest("dl") as HTMLElement).gridTemplateColumns.split(" ")
+            .length,
+      );
+    expect(columns).toBe(size.width < 360 ? 1 : 2);
   });
 }
