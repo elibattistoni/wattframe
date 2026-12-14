@@ -7,6 +7,11 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.wattframe.engine.HeartRateListener
 import org.wattframe.engine.LinkState
+import org.wattframe.engine.MemoryLog
+import org.wattframe.engine.RideMode
+import org.wattframe.engine.RideSetup
+import org.wattframe.engine.RideState
+import org.wattframe.engine.SessionEngine
 import org.wattframe.engine.VirtualTime
 import org.wattframe.engine.ble.FakeGattClient
 import org.wattframe.engine.ble.FakeGattConnection
@@ -15,6 +20,8 @@ import org.wattframe.engine.ble.GattConnection
 import org.wattframe.engine.ble.GattId
 import org.wattframe.engine.ble.GattListener
 import org.wattframe.engine.ble.bytes
+import org.wattframe.engine.sim.SimulatedTrainer
+import org.wattframe.engine.steady
 
 class HeartRateConnectionTest {
 
@@ -379,7 +386,56 @@ class HeartRateConnectionTest {
         r.accept()
         assertEquals(LinkState.IDLE, r.link.state)
         assertTrue(r.gatt.last.closed)
-        assertEquals(listOf(LinkState.RECONNECTING, LinkState.IDLE), r.states)
+        // The listener heard READY before the event: the link was ready when it said so.
+        assertEquals(listOf(LinkState.RECONNECTING, LinkState.READY, LinkState.IDLE), r.states)
+    }
+
+    @Test
+    fun `a ride started from the loss event does not get the lost strap`() {
+        val time = VirtualTime()
+        val gatt = FakeGattClient()
+        val link = HeartRateConnection(time, gatt)
+        val trainer = SimulatedTrainer(time, time)
+        val engine = SessionEngine(time, time, trainer, link)
+        val log = MemoryLog()
+        trainer.connect()
+        link.connect(strap)
+        gatt.last.connected()
+        gatt.last.discovered(measurement)
+        gatt.last.answer()
+        gatt.last.notify(measurement, bytes("0078"))
+        assertEquals(120, engine.snapshot().heartRateBpm)
+
+        // Lost before any ride; the recording's callback starts one on hearing it.
+        link.onEvent = { type, _ ->
+            if (type == "hr_failed") engine.start(RideSetup(RideMode.PLAN, listOf(steady(60, 100))), log)
+        }
+        gatt.last.disconnected(8)
+        assertEquals(RideState.RUNNING, engine.snapshot().state)
+        assertNull(log.rows.first().heartRateBpm)
+        assertEquals(LinkState.IDLE, link.state)
+        time.advance(120_000)
+        assertEquals(1, gatt.connections.size, "a strap lost before the ride is not tried again")
+    }
+
+    @Test
+    fun `a connection returned for an attempt that was replaced meanwhile is closed`() {
+        val time = VirtualTime()
+        val fake = FakeGattClient()
+        var returned: GattConnection? = null
+        // A layer that calls back before connect returns, against the contract.
+        val client = GattClient { address, auto, listener ->
+            fake.connect(address, auto, listener).also {
+                listener.onDisconnected(133)
+                returned = it
+            }
+        }
+        val link = HeartRateConnection(time, client)
+        link.connect(strap)
+        assertEquals(LinkState.IDLE, link.state)
+        assertTrue((returned as FakeGattConnection).closed)
+        time.advance(120_000)
+        assertEquals(1, fake.connections.size)
     }
 
     @Test

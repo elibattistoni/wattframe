@@ -50,9 +50,11 @@ enum class HeartRateProblem(val wire: String) {
  *
  * States: IDLE (not connected, not trying), RECONNECTING (trying: the rider's connection or one
  * that was lost), READY (connected and its notifications on). Everything runs on the engine's
- * thread; the listener is told after the link's own state is set. The listener and [onEvent]
- * may call back into the link (end the ride, connect another strap): the step that called
- * them then stops, so nothing it was about to do outlives the change.
+ * thread. A step does its own work first (closing, deciding whether to try again), then tells
+ * the listener the new state, then [onEvent] what happened. Both may call back into the link
+ * (end the ride, connect another strap): the step that called them then stops, so nothing it
+ * was about to do outlives the change. The [GattClient] must call back only after `connect`
+ * returned, as Android does (on the engine's thread, later).
  */
 class HeartRateConnection(
     private val scheduler: Scheduler,
@@ -118,8 +120,7 @@ class HeartRateConnection(
         // The ride ended while the link was trying: no more attempts.
         wanted = false
         stopAll()
-        if (!calm { event("hr_stopped", "reason=ride_ended") }) return
-        setState(LinkState.IDLE)
+        announce(LinkState.IDLE, "hr_stopped", "reason=ride_ended")
     }
 
     private fun startAttempt() {
@@ -131,6 +132,12 @@ class HeartRateConnection(
         generation++
         if (!calm { event("hr_connect_attempt", "n=$attempts auto=$auto") }) return
         val connection = client.connect(to, auto, attempt)
+        // The layer calls back only after connect returned. If it did not, and the attempt
+        // was replaced meanwhile, its connection must not stay open.
+        if (current !== attempt) {
+            connection?.close()
+            return
+        }
         if (connection == null) {
             if (current === attempt) failed(HeartRateProblem.CANNOT_START, "", CANNOT_START_RETRY_MS)
             return
@@ -147,17 +154,18 @@ class HeartRateConnection(
     private fun failed(why: HeartRateProblem, detail: String, delayMs: Long = RETRY_MS) {
         stopAll()
         problem = why
-        if (!calm { event("hr_failed", "problem=${why.wire}$detail") }) return
-        if (wanted && rideActive) {
+        // Decided now, by the ride as it is: a ride that a callback starts later does not
+        // take over a strap lost before it.
+        val retry = wanted && rideActive
+        if (retry) {
             retryTimer = scheduler.schedule(delayMs) {
                 retryTimer = null
                 if (wanted && rideActive && current == null) startAttempt()
             }
-            setState(LinkState.RECONNECTING)
         } else {
             wanted = false
-            setState(LinkState.IDLE)
         }
+        announce(if (retry) LinkState.RECONNECTING else LinkState.IDLE, "hr_failed", "problem=${why.wire}$detail")
     }
 
     /** The device can never be a heart rate monitor: not tried again, ride or no ride. */
@@ -165,16 +173,25 @@ class HeartRateConnection(
         wanted = false
         stopAll()
         problem = why
-        if (!calm { event("hr_given_up", "problem=${why.wire}") }) return
-        setState(LinkState.IDLE)
+        announce(LinkState.IDLE, "hr_given_up", "problem=${why.wire}")
     }
 
     private fun ready() {
         current?.unwatch()
         attempts = 0
         problem = null
-        if (!calm { event("hr_ready", "") }) return
-        setState(LinkState.READY)
+        announce(LinkState.READY, "hr_ready", "")
+    }
+
+    /**
+     * The end of a step, once the link's own work is done: the listener hears the new state
+     * first (so the engine drops a heart rate that is gone before anything else can happen),
+     * then [onEvent] hears what happened, unless the listener changed the link meanwhile.
+     * Nothing follows.
+     */
+    private fun announce(next: LinkState, type: String, detail: String) {
+        if (!calm { setState(next) }) return
+        event(type, detail)
     }
 
     /** Closes the attempt or connection and cancels the next one. Calls nothing back. */

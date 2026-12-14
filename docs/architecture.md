@@ -787,7 +787,10 @@ heart rate to the engine. Nothing else is ever written to the strap. Rules, each
   is missing (empty in `rows.csv`), and a strap that comes back is used again without Resume.
 - **What happens is told as events** (`onEvent`: `hr_connect_attempt n=… auto=…`,
   `hr_connected`, `hr_ready`, `hr_failed problem=… step=…|status=…`, `hr_given_up`,
-  `hr_stopped`), for slice 7 to write into the ride's recording.
+  `hr_stopped`), for slice 7 to write into the ride's recording. A step does its own work
+  first, then tells the engine the new state, then the event: the engine drops a heart rate
+  that is gone before anything a callback does. The Bluetooth layer must call back only after
+  `connect` returned; a connection returned for an attempt replaced meanwhile is closed.
 - **The states:** IDLE (not connected, not trying), RECONNECTING (trying: the rider's
   connection or one that was lost), READY (connected, notifications on). There is no separate
   "connecting": the engine only tells READY from the rest, and `LinkState` stays as the
