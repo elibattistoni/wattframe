@@ -19,8 +19,10 @@ package org.wattframe.engine
  *
  * The gap rule: if the trainer disconnects, sends nothing for [NO_DATA_MS], or this engine
  * itself did not run for [STALL_MS], the ride goes on HOLD. On hold the recording goes on,
- * the workout clock stands still and nothing is sent to the trainer. Only the rider's
- * Resume continues, and it applies again the target that is due at that moment.
+ * the workout clock stands still and no target is sent to the trainer. A trainer that may
+ * still hold the app's target (the engine stalled, the app was interrupted, the trainer went
+ * silent) is released, as on Pause. Only the rider's Resume continues, and it applies
+ * again the target that is due at that moment.
  *
  * Requests go to the trainer one at a time, a target or a request for control: the next one
  * waits until the last one is answered. A request without an answer after
@@ -1092,6 +1094,13 @@ class SessionEngine(
         return if (ride === before && before.state == RideState.RUNNING) before else null
     }
 
+    /**
+     * A running ride stops until the rider's Resume. When the trainer may still hold the app's
+     * target (the app was interrupted, or the trainer went silent on a connection that is
+     * still up), the resistance is released, as on Pause: nobody may be there to ride it. A
+     * lost trainer has nothing to release, and a lost control ([holdForControl]) belongs to
+     * someone else now.
+     */
     private fun hold(r: Ride, reason: HoldReason) {
         if (r.state != RideState.RUNNING) return
         r.state = RideState.HOLD
@@ -1099,6 +1108,11 @@ class SessionEngine(
         dropAlerts(r)
         abandonRequest()
         event(r, Events.HOLD, "reason=$reason step=${r.stepIndex} target_w=${targetNow(r)} trainer=${trainer.state}")
+        if (reason == HoldReason.INTERRUPTED || reason == HoldReason.TRAINER_SILENT) {
+            r.settledW = null
+            r.appliedW = null
+            release(r)
+        }
     }
 
     /**
@@ -1138,6 +1152,11 @@ class SessionEngine(
         linkCall(r, "invalidate") { trainer.invalidate(reconnect) }
     }
 
+    /**
+     * Gives the resistance back to the trainer. Whether that needs a write is the link's
+     * business: the FTMS link resets the trainer only while the app holds control
+     * ([org.wattframe.engine.ftms.FtmsTrainerLink.release]).
+     */
     private fun release(r: Ride) {
         if (trainer.state != LinkState.READY) return
         event(r, Events.RELEASE, "")

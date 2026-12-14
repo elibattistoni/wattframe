@@ -38,6 +38,15 @@ class FtmsRideTest {
         assertEquals(LinkState.READY, link.state)
     }
 
+    /** Time passes in small steps until [hex] reaches the control point. */
+    private fun untilWritten(hex: String) {
+        repeat(2_000) {
+            if (hex in trainer.writes()) return
+            time.advance(50)
+        }
+        error("$hex was never written: ${trainer.writes()}")
+    }
+
     private fun plan(vararg watts: Int): StartResult =
         engine.start(RideSetup(RideMode.PLAN, watts.map { steady(60, it) }), log)
 
@@ -72,6 +81,129 @@ class FtmsRideTest {
         assertEquals(RideState.RUNNING, engine.snapshot().state)
         assertEquals(listOf("00", "056400", "01", "00", "056400"), trainer.writes())
         assertEquals(100, engine.snapshot().appliedW)
+    }
+
+    @Test
+    fun `a hold after an interruption resets the trainer once, and End sends no second Reset`() {
+        connected()
+        plan(100, 150)
+        time.advance(10_000)
+        engine.holdForInterruption()
+        time.advance(5_000)
+        assertNull(trainer.holdingW, "nobody may be on the bike: the resistance went back to the trainer")
+        assertEquals(listOf("00", "056400", "01"), trainer.writes())
+
+        engine.end()
+        time.advance(5_000)
+        assertEquals(listOf("00", "056400", "01"), trainer.writes())
+        assertEquals(LinkState.READY, link.state, "the trainer stays connected for the next ride")
+    }
+
+    @Test
+    fun `End after Pause sends no second Reset, and the trainer stays connected`() {
+        connected()
+        plan(100)
+        time.advance(5_000)
+        engine.pause()
+        time.advance(1_000)
+        engine.end()
+        time.advance(5_000)
+
+        assertEquals(listOf("00", "056400", "01"), trainer.writes())
+        assertEquals(0, trainer.resetsRefused)
+        assertEquals(LinkState.READY, link.state)
+    }
+
+    @Test
+    fun `End after a Resume the trainer refused control for sends no Reset`() {
+        connected()
+        plan(100)
+        time.advance(5_000)
+        engine.holdForInterruption()
+        time.advance(1_000)
+        trainer.refuseControl = true
+        engine.resume()
+        time.advance(1_000)
+        assertEquals(HoldReason.CONTROL_UNAVAILABLE, engine.snapshot().holdReason)
+        engine.end()
+        time.advance(5_000)
+
+        assertEquals(listOf("00", "056400", "01", "00"), trainer.writes())
+        assertEquals(0, trainer.resetsRefused)
+        assertEquals(LinkState.READY, link.state)
+    }
+
+    @Test
+    fun `End on a trainer that came back without control sends no Reset`() {
+        connected()
+        plan(100)
+        time.advance(5_000)
+        val first = trainer.connection
+        first.disconnected()
+        time.advance(5_000)
+        assertEquals(LinkState.READY, link.state, "a ride reconnects by itself")
+        assertEquals(HoldReason.TRAINER_DISCONNECTED, engine.snapshot().holdReason)
+        engine.end()
+        time.advance(5_000)
+
+        assertEquals(emptyList(), trainer.writes(), "nothing on the new connection")
+        assertEquals(0, trainer.resetsRefused)
+        assertEquals(LinkState.READY, link.state)
+    }
+
+    @Test
+    fun `a Reset queued behind a target the trainer refuses for lack of control is not written`() {
+        trainer.replyMs = 400
+        connected()
+        plan(100, 150)
+        time.advance(30_000)
+        trainer.revokeControl() // another app took it, and the trainer did not say so
+        untilWritten("059600") // the 150 W target is out; its answer comes in 0.4 s
+        engine.holdForInterruption() // the Reset waits behind it
+        engine.end()
+        time.advance(5_000)
+
+        assertEquals(listOf("00", "056400", "059600"), trainer.writes())
+        assertEquals(0, trainer.resetsRefused)
+        assertEquals(LinkState.READY, link.state)
+    }
+
+    @Test
+    fun `a stall while a target goes unanswered drops the connection before the Reset is written`() {
+        connected()
+        plan(100, 150)
+        time.advance(30_000)
+        trainer.dropNextTarget = true
+        untilWritten("059600") // the 150 W target is out and is never answered
+        val first = trainer.connection
+        time.freeze(4_000) // Android stops the engine past the target's 3 s
+        time.runDue()
+        time.advance(1_000)
+
+        assertEquals(HoldReason.INTERRUPTED, engine.snapshot().holdReason)
+        // The Reset waited behind the target; the timeout dropped the connection first. What
+        // the trainer does with its resistance after that is to check on the KICKR (WF-29).
+        assertEquals(listOf("00", "056400", "059600"), trainer.writes(first))
+        assertTrue(first.closed)
+    }
+
+    @Test
+    fun `a trainer gone silent is reset, and Resume asks for control before the target`() {
+        connected()
+        plan(100, 150)
+        time.advance(10_000)
+        trainer.silent = true
+        time.advance(7_000)
+        assertEquals(HoldReason.TRAINER_SILENT, engine.snapshot().holdReason)
+        assertNull(trainer.holdingW)
+        assertEquals(listOf("00", "056400", "01"), trainer.writes())
+
+        trainer.silent = false
+        time.advance(1_000)
+        engine.resume()
+        time.advance(1_000)
+        assertEquals(RideState.RUNNING, engine.snapshot().state)
+        assertEquals(listOf("00", "056400", "01", "00", "056400"), trainer.writes())
     }
 
     @Test
