@@ -60,6 +60,8 @@ const noRide: EngineState = {
   heartRateBpm: null,
   trainer: "ready",
   heartRate: "ready",
+  cadenceSensor: null,
+  cadenceSource: null,
   rows: 0,
   missedSeconds: 0,
   writeErrors: 0,

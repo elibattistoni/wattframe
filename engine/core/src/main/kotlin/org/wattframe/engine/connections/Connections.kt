@@ -3,6 +3,7 @@ package org.wattframe.engine.connections
 import org.wattframe.engine.Cancellable
 import org.wattframe.engine.LinkState
 import org.wattframe.engine.Scheduler
+import org.wattframe.engine.cadence.CadenceSensorConnection
 import org.wattframe.engine.ftms.FtmsTrainerLink
 import org.wattframe.engine.heartrate.HeartRateConnection
 import org.wattframe.engine.sim.SimulatedHeartRate
@@ -13,7 +14,7 @@ data class DeviceStatus(
     val id: String,
     val name: String?,
     val state: LinkState,
-    /** The trainer's [FtmsTrainerLink.Phase], lower case; null for a heart rate monitor. */
+    /** The trainer's [FtmsTrainerLink.Phase], lower case; null for a heart rate monitor or cadence sensor. */
     val phase: String?,
     /** Why the last attempt failed or the connection went, lower case; null if nothing did. */
     val problem: String?,
@@ -38,6 +39,7 @@ data class DevicesStatus(
     val simulated: Boolean,
     val trainer: DeviceStatus?,
     val heartRate: DeviceStatus?,
+    val cadence: DeviceStatus?,
 )
 
 /**
@@ -54,15 +56,22 @@ data class DevicesStatus(
  * **Only the rider connects.** Nothing connects by itself: not at launch, not when the app
  * comes back, not after a ride. Connect (a new device, which is then remembered, or the
  * remembered one again), Disconnect and Forget are the rider's. Once a ride exists, a lost
- * trainer or strap is tried again by itself until the ride ends (the engine's ride signal,
- * [org.wattframe.engine.TrainerLink.setRideActive]); after it, nothing is tried again.
+ * trainer, strap or cadence sensor is tried again by itself until the ride ends (the engine's
+ * ride signal, [org.wattframe.engine.TrainerLink.setRideActive]); after it, nothing is tried
+ * again.
+ *
+ * **The cadence sensor** (WF-20) follows the strap: it rides with the real trainer only, and
+ * the engine uses its cadence only for a trainer that sends none. While the simulated trainer
+ * rides, a connected sensor stays connected but unused ([cadence] holds none).
  *
  * **Recording.** What the real links report goes to [onEvent], for the ride's events: the
  * trainer's with the prefix `ftms_`, the strap's as they are (`hr_...`). Only the links in
  * use are heard. Their observers only record: nothing here calls back into a link from them.
+ * The sensor's events already carry their prefix (`cadence_...`).
  *
  * In a build without real devices ([real] null) Connect, Disconnect and Forget do nothing and
- * answer false, and what a debug build remembered is not read.
+ * answer false, what a debug build remembered is not read, and there is no cadence sensor
+ * ([cadence] null).
  */
 class Connections(
     private val scheduler: Scheduler,
@@ -72,7 +81,11 @@ class Connections(
     private val real: RealLinks?,
 ) {
     /** The real links, on the Bluetooth layer. */
-    class RealLinks(val trainer: FtmsTrainerLink, val heartRate: HeartRateConnection)
+    class RealLinks(
+        val trainer: FtmsTrainerLink,
+        val heartRate: HeartRateConnection,
+        val cadence: CadenceSensorConnection,
+    )
 
     var remembered: Remembered = if (real == null) Remembered() else memory.read()
         private set
@@ -82,6 +95,13 @@ class Connections(
 
     /** The heart rate monitor the engine rides with. Give it to the engine. */
     val heartRate = HeartRateSlot(if (realInUseAtStart()) real!!.heartRate else simulatedHeartRate)
+
+    /**
+     * The cadence sensor the engine rides with: the real one while the real trainer is in use,
+     * none otherwise. Null in a build without real devices, where rides have no sensor at all.
+     * Give it to the engine.
+     */
+    val cadence: CadenceSlot? = real?.let { CadenceSlot(if (realInUseAtStart()) it.cadence else null) }
 
     /** Whether a ride exists or a start waits: the trainer in use may not change then. */
     var busy: () -> Boolean = { false }
@@ -106,6 +126,10 @@ class Connections(
             }
             links.heartRate.onEvent = { type, detail ->
                 if (heartRate.current === links.heartRate) onEvent?.invoke(type, detail)
+                changed()
+            }
+            links.cadence.onEvent = { type, detail ->
+                if (cadence?.current === links.cadence) onEvent?.invoke(type, detail)
                 changed()
             }
         }
@@ -150,6 +174,7 @@ class Connections(
                 links.trainer.connect(target.id)
             }
             DeviceKind.HEART_RATE -> links.heartRate.connect(target.id)
+            DeviceKind.CADENCE -> links.cadence.connect(target.id)
         }
         changed()
         return true
@@ -166,6 +191,7 @@ class Connections(
         when (kind) {
             DeviceKind.TRAINER -> links.trainer.disconnect()
             DeviceKind.HEART_RATE -> links.heartRate.disconnect()
+            DeviceKind.CADENCE -> links.cadence.disconnect()
         }
         changed()
         return true
@@ -189,6 +215,7 @@ class Connections(
                 useSimulated()
             }
             DeviceKind.HEART_RATE -> links.heartRate.disconnect()
+            DeviceKind.CADENCE -> links.cadence.disconnect()
         }
         changed()
         return true
@@ -198,6 +225,7 @@ class Connections(
         val links = real
         val t = remembered.trainer
         val h = remembered.heartRate
+        val c = remembered.cadence
         return DevicesStatus(
             available = links != null,
             simulated = simulated,
@@ -213,6 +241,9 @@ class Connections(
             heartRate = if (links == null || h == null) null else DeviceStatus(
                 h.id, h.name, links.heartRate.state, null, links.heartRate.problem?.wire,
             ),
+            cadence = if (links == null || c == null) null else DeviceStatus(
+                c.id, c.name, links.cadence.state, null, links.cadence.problem?.wire,
+            ),
         )
     }
 
@@ -227,12 +258,14 @@ class Connections(
         simulatedHeartRate.disconnect()
         trainer.use(links.trainer)
         heartRate.use(links.heartRate)
+        cadence?.use(links.cadence)
     }
 
     private fun useSimulated() {
         if (trainer.current === simulatedTrainer) return
         trainer.use(simulatedTrainer)
         heartRate.use(simulatedHeartRate)
+        cadence?.use(null)
         simulatedTrainer.connect()
         simulatedHeartRate.connect()
     }

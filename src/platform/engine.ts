@@ -48,7 +48,10 @@ export type StartResult =
 export type SettledResult = "started" | "trainer_not_ready" | "control_unavailable";
 
 /** The kinds of device the rider connects. */
-export type DeviceKind = "trainer" | "heart_rate";
+export type DeviceKind = "trainer" | "heart_rate" | "cadence";
+
+/** Where the ride's cadence comes from: the trainer's own, or a sensor's for a trainer that sends none. */
+export type CadenceSource = "trainer" | "sensor";
 
 /**
  * A real device the rider connected, remembered across launches. `id` is its Bluetooth
@@ -59,7 +62,7 @@ export interface RememberedDevice {
   name: string | null;
   state: LinkState;
   /**
-   * The trainer only (null for a heart rate monitor): `idle` (not connected, not trying),
+   * The trainer only (null for a heart rate monitor or cadence sensor): `idle` (not connected, not trying),
    * `connecting` (an attempt or its setup), `waiting` (between two attempts during a ride),
    * `ready`.
    */
@@ -68,11 +71,12 @@ export interface RememberedDevice {
    * Why the last attempt failed or the connection went; null if nothing did. Trainer:
    * `cannot_connect` (Bluetooth off, no permission), `no_answer`, `lost`, `not_a_trainer`.
    * Heart rate monitor: `cannot_connect`, `no_answer`, `lost`, `no_heart_rate`, among others.
+   * Cadence sensor: `cannot_start`, `timeout`, `lost`, `no_cadence` (it measures no crank).
    */
   problem: string | null;
   /**
    * The trainer only, while it is ready: whether it sends cadence. Null otherwise (not
-   * connected, or a heart rate monitor): what a trainer can do is read on each connection.
+   * connected, or another kind): what a trainer can do is read on each connection.
    */
   sendsCadence: boolean | null;
   /**
@@ -94,6 +98,11 @@ export interface Devices {
   simulated: boolean;
   trainer: RememberedDevice | null;
   heartRate: RememberedDevice | null;
+  /**
+   * The cadence sensor (WF-20). Its cadence is used only for a trainer that sends none, and
+   * only with the real trainer: while the simulated one rides, a connected sensor is unused.
+   */
+  cadence: RememberedDevice | null;
 }
 
 /** Everything the interface needs to draw a ride, at one moment. Times in milliseconds. */
@@ -126,6 +135,13 @@ export interface EngineState {
   heartRateBpm: number | null;
   trainer: LinkState;
   heartRate: LinkState | null;
+  /**
+   * The cadence sensor the ride uses: `idle` when there is none in use (none remembered, or
+   * the simulated trainer rides). Null in a build without real devices.
+   */
+  cadenceSensor: LinkState | null;
+  /** Where `cadenceRpm` comes from; null until the trainer was first ready. */
+  cadenceSource: CadenceSource | null;
   /** Seconds recorded, and seconds the engine did not run (not filled in). */
   rows: number;
   missedSeconds: number;
