@@ -150,6 +150,29 @@ class GattQueueTest {
     }
 
     @Test
+    fun `a done that asks for more and then closes starts nothing that was waiting`() {
+        queue.read(c) {
+            queue.read(a) { done.add("asked inside") }
+            queue.close()
+        }
+        queue.write(b, bytes("00")) { done.add("waiting write") }
+        connection.answer(value = bytes("01"))
+        assertEquals(listOf("read 1826/2acc"), connection.started.map { it.toString() })
+        assertTrue(done.isEmpty())
+    }
+
+    @Test
+    fun `a done that asks for more runs the waiting ones first, in order`() {
+        queue.read(c) { queue.read(a) { done.add("asked inside") } }
+        queue.write(b, bytes("00")) { done.add("waiting write") }
+        connection.answer(value = bytes("01"))
+        assertEquals("write 1826/2ad9 00", connection.started.last().toString())
+        connection.answer()
+        connection.answer(value = bytes("02"))
+        assertEquals(listOf("waiting write", "asked inside"), done)
+    }
+
+    @Test
     fun `the written value is copied when asked for`() {
         val value = bytes("05c800")
         queue.read(c) {}

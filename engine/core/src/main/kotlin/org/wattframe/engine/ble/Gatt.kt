@@ -40,8 +40,13 @@ fun interface GattClient {
 
 /**
  * One connection, from the attempt to [close]. Each operation returns false if it could not be
- * started (then no callback follows); otherwise its result arrives once through the listener.
- * Only one operation may run at a time: use [GattQueue].
+ * started (then no callback follows); otherwise its result arrives once through the listener,
+ * and never before the call that started it returned. Only one operation may run at a time:
+ * use [GattQueue].
+ *
+ * Nothing here has a time limit of its own, not the attempt, not the discovery: on Android 12
+ * a returned connection may even never call back (the system refused it quietly). The link
+ * that owns the connection bounds every step and drops it when one takes too long.
  */
 interface GattConnection {
     /** Asks the device for its services; [GattListener.onServicesDiscovered] follows. */

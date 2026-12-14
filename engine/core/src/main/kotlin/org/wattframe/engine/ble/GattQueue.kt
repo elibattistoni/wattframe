@@ -7,9 +7,16 @@ import org.wattframe.engine.Scheduler
  * Runs the operations of one [GattConnection] one at a time, in the order they were asked
  * for: the phone refuses a second one while the first has no result yet.
  *
- * The owner passes the connection's results on ([notificationsEnabled], [read], [written]);
- * a result that is not the one of the running operation is ignored, so a stray callback never
- * completes the wrong operation.
+ * The owner passes the connection's results on ([notificationsEnabled], [read], [written]).
+ * A result completes the running operation only if it is of the same kind and for the same
+ * characteristic; any other is ignored. That is all the queue can tell: two writes to one
+ * characteristic look the same. So the connection must deliver each result once, and only
+ * after the call that started its operation returned ([GattConnection] promises both; on
+ * Android the engine's `Handler` delivers it later).
+ *
+ * A `done` runs with the queue held: what it asks for waits behind what was already waiting,
+ * and nothing starts until it returns, so a `done` that closes the queue leaves nothing
+ * started.
  *
  * An operation without a result after [timeoutMs] stops the queue: nothing else runs, and
  * [onTimeout] tells the owner, which should drop the connection. A result that arrives after
@@ -76,13 +83,28 @@ class GattQueue(
         running = null
         timer?.cancel()
         timer = null
-        op.done(ok, value)
+        deliver { op.done(ok, value) }
         drain()
         return true
     }
 
+    /**
+     * Runs a `done` with the queue held: what it asks for waits behind what was already
+     * waiting, and nothing starts until it has returned, so a `done` that closes the queue
+     * leaves nothing started.
+     */
+    private inline fun deliver(done: () -> Unit) {
+        val was = draining
+        draining = true
+        try {
+            done()
+        } finally {
+            draining = was
+        }
+    }
+
     private fun drain() {
-        // A `done` may ask for the next operation: the loop below starts it.
+        // A `done` may ask for the next operation: the loop below starts it once it returned.
         if (draining) return
         draining = true
         try {
