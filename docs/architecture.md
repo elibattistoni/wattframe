@@ -1397,7 +1397,10 @@ recreated, and the ride comes back on hold) and when the app was closed during a
 Interrupted ride sheet). Checked on an API 37 emulator: in both cases the outline showed
 before the fix and is gone after it; a hardware key brings it back. Android's system back
 reaches the page as no key at all. Other focus marks follow a control that the rider
-focused (Tab or a tap) and keep the browser's own `:focus-visible`.
+focused (Tab or a tap) and keep the browser's own `:focus-visible`. Known limit: after a
+tap, Enter on a hardware keyboard in a text field (e.g. the workout name, which saves and
+changes the view) leaves the next view without its mark; the page cannot tell it from the
+on-screen keyboard's Enter, which must not count. Any other key brings the mark back.
 
 The app is locked to portrait (`android:screenOrientation="portrait"` in the manifest): the
 design has no landscape layout for phones. Android draws the app behind its status bar and
