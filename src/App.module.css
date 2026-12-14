@@ -19,9 +19,11 @@
 
 /*
  * After a change of view the focus is on the view's title, which only screen readers see.
- * With a keyboard, the view itself shows the focus mark until Tab moves on.
+ * With a keyboard, the view itself shows the focus mark until Tab moves on. Only after a
+ * key (src/ui/inputMode.ts): the browser also counts the title's focus as keyboard focus
+ * when the page has just loaded, e.g. with a ride already on.
  */
-.view:has(h1:focus-visible) {
+:global([data-input="keyboard"]) .view:has(h1:focus-visible) {
   outline: 2px solid var(--color-focus);
   outline-offset: -2px;
 }

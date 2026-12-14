@@ -135,7 +135,7 @@ object Requests {
         return info
     }
 
-    /** `{ kind }`: `trainer` or `heart_rate`. */
+    /** `{ kind }`: `trainer`, `heart_rate` or `cadence`. */
     fun deviceKind(request: Map<String, Any?>): DeviceKind {
         val kind = request["kind"] ?: throw BadRequest("kind is missing")
         return DeviceKind.of(kind as? String ?: throw BadRequest("kind is not text"))

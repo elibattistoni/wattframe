@@ -4,10 +4,13 @@ import java.io.File
 import org.wattframe.engine.recording.Disk
 import org.wattframe.engine.recording.Format
 
-/** The kinds of device the rider connects. A cadence sensor joins with WF-20. */
+/** The kinds of device the rider connects. */
 enum class DeviceKind(val wire: String) {
     TRAINER("trainer"),
     HEART_RATE("heart_rate"),
+
+    /** A cadence sensor (WF-20): used only for a trainer that sends no cadence. */
+    CADENCE("cadence"),
     ;
 
     companion object {
@@ -19,15 +22,21 @@ enum class DeviceKind(val wire: String) {
 data class Device(val id: String, val name: String?)
 
 /** The devices the rider connected, at most one of each kind, kept across launches. */
-data class Remembered(val trainer: Device? = null, val heartRate: Device? = null) {
+data class Remembered(
+    val trainer: Device? = null,
+    val heartRate: Device? = null,
+    val cadence: Device? = null,
+) {
     operator fun get(kind: DeviceKind): Device? = when (kind) {
         DeviceKind.TRAINER -> trainer
         DeviceKind.HEART_RATE -> heartRate
+        DeviceKind.CADENCE -> cadence
     }
 
     fun with(kind: DeviceKind, device: Device?): Remembered = when (kind) {
         DeviceKind.TRAINER -> copy(trainer = device)
         DeviceKind.HEART_RATE -> copy(heartRate = device)
+        DeviceKind.CADENCE -> copy(cadence = device)
     }
 }
 
@@ -47,6 +56,7 @@ interface DeviceMemory {
  * kind,id,name
  * trainer,C4:7E:12:34:56:78,KICKR CORE 5A1B
  * heart_rate,F0:11:22:33:44:55,
+ * cadence,D0:11:22:33:77:D1,
  * ```
  *
  * The name is the last field, escaped as in the recording, and empty when the device

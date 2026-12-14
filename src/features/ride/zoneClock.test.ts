@@ -26,6 +26,8 @@ const state = (changes: Partial<EngineState>): EngineState => ({
   heartRateBpm: 130,
   trainer: "ready",
   heartRate: "ready",
+  cadenceSensor: null,
+  cadenceSource: null,
   rows: 0,
   missedSeconds: 0,
   writeErrors: 0,

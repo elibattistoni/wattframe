@@ -224,8 +224,9 @@ class RequestsTest {
         assertEquals(DeviceKind.HEART_RATE to Device(kickr, null), Requests.device(mapOf("kind" to "heart_rate", "id" to kickr, "name" to "")))
         assertEquals(DeviceKind.TRAINER to null, Requests.device(mapOf("kind" to "trainer")))
         assertEquals(DeviceKind.TRAINER, Requests.deviceKind(mapOf("kind" to "trainer")))
+        assertEquals(DeviceKind.CADENCE to Device(kickr, null), Requests.device(mapOf("kind" to "cadence", "id" to kickr)))
         for (bad in listOf(
-            mapOf("kind" to "cadence"),
+            mapOf("kind" to "speed"),
             mapOf("kind" to null),
             mapOf("kind" to 1),
             mapOf("kind" to "trainer", "id" to "c4:7c:8d:6a:4f:2a"),

@@ -6,4 +6,5 @@ export const simulatedDevices: Devices = {
   simulated: true,
   trainer: null,
   heartRate: null,
+  cadence: null,
 };

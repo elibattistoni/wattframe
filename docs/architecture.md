@@ -864,9 +864,9 @@ and 11.
 
 The real cadence sensor link (R0.3 slice 6): a sensor's Cycling Speed and Cadence service
 (CSC, 0x1816) over the Bluetooth layer, for a trainer that sends no cadence. It is in
-`engine/core/cadence/`, with no Android code. Nothing creates it yet: slice 6 (WF-20) merged
-first, so slice 7 (WF-21) creates it in `EngineHost`, passes it to the engine and adds it to
-"Device connections", in a PR that follows the first one (Elisa, 14 Dec 2026).
+`engine/core/cadence/`, with no Android code. `EngineHost` creates it in debug builds, and
+`Connections` gives it to the engine through a `CadenceSlot` (second WF-21 PR, see "Device
+connections").
 
 | File                         | What it holds                                                               |
 | ---------------------------- | --------------------------------------------------------------------------- |
@@ -927,9 +927,12 @@ the crank's turns so far and the time of the last turn (in 1/1024 s), about once
   cadence. With a sensor link, the ride's events say the source at the start
   (`cadence_source source=trainer|sensor|unknown`), each change (`... reason=trainer_ready|trainer_cadence`)
   and the sensor's state (`cadence_link state=…`). Without a sensor link nothing of this is
-  written, and the cadence is the trainer's as before.
-- **The snapshot** gives `cadenceSource` and `cadenceSensor` (the link's state). The bridge
-  does not pass them to the interface yet: the screens that show them come with slices 8 and 9.
+  written, and the cadence is the trainer's as before. A debug build always has one (the
+  `CadenceSlot`, see "Device connections"), so its rides have `cadence_source` even with no
+  sensor in use; a release build has none.
+- **The snapshot** gives `cadenceSource` and `cadenceSensor` (the link's state); the bridge
+  passes both to the interface (`EngineState`). No view shows them yet: Device details reads
+  the trainer's `sendsCadence` instead, and the device status pill comes with slice 9.
 
 Decisions (14 Dec 2026):
 
@@ -1060,8 +1063,8 @@ known limit above).
 
 ## Device connections
 
-R0.3 slice 7: the real trainer and heart rate monitor, connected by the rider and used for
-rides. One owner, `Connections` (`engine/core` `connections/`), on the engine's thread; tested
+R0.3 slice 7: the real trainer, heart rate monitor and cadence sensor, connected by the rider
+and used for rides. One owner, `Connections` (`engine/core` `connections/`), on the engine's thread; tested
 on the computer with the fake trainer (`FakeFtmsTrainer`) and a fake strap
 (`ConnectionsTest`). Profile's Devices rows and the Add device sheet use it (slice 8, see
 "Device screens"); the device status pill comes in slice 9.
@@ -1069,13 +1072,14 @@ on the computer with the fake trainer (`FakeFtmsTrainer`) and a fake strap
 ```
 engine.ts connectDevice … ──▶ Controller ──▶ Connections ──▶ TrainerSlot ──▶ SimulatedTrainer or FtmsTrainerLink
                                                          └─▶ HeartRateSlot ─▶ SimulatedHeartRate or HeartRateConnection
+                                                         └─▶ CadenceSlot ───▶ none or CadenceSensorConnection
                                                          └─▶ DeviceFile (devices.csv)
 ```
 
 | File             | What it holds                                                                    |
 | ---------------- | -------------------------------------------------------------------------------- |
 | `Devices.kt`     | `DeviceKind`, the remembered devices and `devices.csv`                           |
-| `Slots.kt`       | The trainer and heart rate monitor the engine rides with, whichever is in use    |
+| `Slots.kt`       | The trainer, heart rate monitor and cadence sensor the engine rides with         |
 | `Connections.kt` | Connect, Disconnect, Forget, which trainer rides, the source, events for the log |
 
 Rules, each with a test:
@@ -1087,6 +1091,15 @@ Rules, each with a test:
   `trainer_not_ready`, and the simulated trainer never takes its place. Forget brings the
   simulated trainer back. A strap connected while the simulated trainer is in use is
   connected, but rides keep the simulated heart rate (Elisa, 14 Dec 2026).
+- **The cadence sensor rides with the real trainer only.** Its slot (`CadenceSlot`) holds the
+  real sensor while the real trainer is in use, and none while the simulated one is: a sensor
+  connected then stays connected but unused, is not told of the ride (so not tried again
+  after a loss) and is not heard in the recording (Elisa, 14 Dec 2026). The simulated
+  trainer sends its own cadence, so the sensor's would never be used anyway. With the real
+  trainer, the engine uses the sensor's cadence only if the trainer sends none (see "Cadence
+  sensor"); the state's `cadenceSource` says which (`trainer` or `sensor`), and
+  `cadenceSensor` the sensor's link state (`idle` when none is in use). A release build has
+  no slot at all: `cadenceSensor` is null, as before.
 - **The engine keeps one trainer.** It gets the trainer once, when it is made, so a slot
   stands for whichever is in use. The trainer in use changes only while no ride exists and no
   start waits: Connect to another trainer and Forget answer `done: false` then (Connect to the
@@ -1105,14 +1118,15 @@ Rules, each with a test:
   Connect is not a retry: one made during a ride goes on after it ends, as it would outside
   a ride.
 - **Recording.** A ride's header names its source: `simulated` or `ftms`, the version 1 field.
-  The cadence is the trainer's own (Indoor Bike Data). What the real links in use report goes
+  The cadence is the chosen source's (see "Cadence sensor"): the trainer's own (Indoor Bike
+  Data), or the sensor's for a trainer that sends none. What the real links in use report goes
   into the ride's `events.csv` (`ftms_connect_attempt`, `ftms_cp_write`, `ftms_cp_response`,
-  `hr_ready`, ...), from the start of the ride to just before `session_end`, which stays the
+  `hr_ready`, `cadence_ready`, ...), from the start of the ride to just before `session_end`, which stays the
   last event. The links' observers only record: `SessionEngine.linkEvent` writes and changes
   nothing else, so a link may report from inside a call of the engine to it.
 - **What a trainer can do** is in its status while it is ready: `sendsCadence` and
   `targetPower` (whether the app can set its resistance, ERG), for Device details (slice 8).
-  Both are null otherwise, and always for the heart rate monitor: the link reads them again on
+  Both are null otherwise, and always for the heart rate monitor and the cadence sensor: the link reads them again on
   each connection, so a trainer not connected has none to show.
 - **The interface hears more than the link state.** A trainer's phase (connecting, waiting
   between attempts) or a strap's problem can change without a new `LinkState`, so
@@ -1122,7 +1136,7 @@ Rules, each with a test:
   the recording, written whole (temporary file, sync, rename). A file that cannot be read, or
   a line that is not one of these, reads as nothing remembered: the rider connects again, and
   nothing is made up. A line without its line feed is left out.
-- **Requests** (`Requests.device`): `kind` is `trainer` or `heart_rate`; `id` is a Bluetooth
+- **Requests** (`Requests.device`): `kind` is `trainer`, `heart_rate` or `cadence`; `id` is a Bluetooth
   address as Android writes it (six pairs of capital hex digits), so it can never be a path
   or anything else; `name` at most 64 characters without control characters, and only with
   an `id`. The stand-in checks the same.
@@ -1131,9 +1145,10 @@ Rules, each with a test:
   devices (`devices.available` false), refuses Connect, Disconnect and Forget, and does not
   read `devices.csv`: real riding stays in the owner's test build until the loss states work
   (WF-24).
-- **The cadence sensor** (WF-20, see "Cadence sensor") is not wired yet: rides use the
-  trainer's own cadence. A second WF-21 PR adds it to `Connections` as a third kind of
-  device (Elisa, 14 Dec 2026).
+- **`devices.csv` and the cadence sensor.** The sensor is a third `kind` (`cadence`). A file
+  written before it reads as it was. A file with a `cadence` line, read by an app built
+  before this change, reads as nothing remembered (an unknown kind): only debug builds
+  remember devices, so this only matters when an owner build is downgraded.
 - **In a browser** the stand-in follows the same rules in a simple form: a device is ready a
   second after Connect, and a start with a real trainer waits a second for control
   (`starting`, then `startSettled`). The remembered devices are in local storage
@@ -1155,7 +1170,9 @@ Not verified without a device (deferred to WF-29): Connect to the KICKR CORE and
 a remembered address without a search, Forget across a restart, no attempts while idle and
 after a ride, the `ftms` source and the trainer's cadence in a real ride, and the first
 resistance check (after slice 8 in an owner build that clearly shows the real trainer,
-otherwise after slice 9).
+otherwise after slice 9). For the cadence sensor: Connect to a real CSC sensor, and a ride on
+a trainer that sends no cadence taking the sensor's (the KICKR CORE sends its own, so it
+shows only that the sensor is connected but unused).
 
 ## Device screens
 
@@ -1165,7 +1182,7 @@ before, with no Devices section and a one-step welcome.
 
 | File                     | What it is                                                                     |
 | ------------------------ | ------------------------------------------------------------------------------ |
-| `DevicesSection.tsx`     | Profile's Devices: a row for the trainer and one for the heart rate monitor    |
+| `DevicesSection.tsx`     | Profile's Devices: a row each for the trainer, strap and cadence sensor        |
 | `AddDeviceSheet.tsx`     | The search's sheet: what it finds, each with Connect; permission and Bluetooth |
 | `DeviceDetailsSheet.tsx` | A remembered device: what it sends, ERG, Connect or Disconnect, Forget device  |
 | `useDeviceSearch.ts`     | Starts the search when the sheet opens, stops it when it closes                |
@@ -1198,10 +1215,13 @@ before, with no Devices section and a one-step welcome.
 - **Focus.** When Connect disappears because the device is connecting, the focus moves to what
   takes its place (the row's button in Profile, the standing in Add device), and back to
   Connect if the connection fails (`useRowFocus` in `DeviceParts.tsx`).
-- **Only trainers and heart rate monitors are listed.** A device that is only a cadence sensor
-  is left out, and there is no Cadence sensor row: the engine connects cadence sensors from the
-  second WF-21 PR, which adds both (Elisa, 14 Dec 2026). A device that is a trainer and more is
-  connected as a trainer.
+- **Trainers, heart rate monitors and cadence sensors are listed** (the cadence sensor from the
+  second WF-21 PR, Elisa, 14 Dec 2026). A device that is more than one is connected as the
+  first of trainer, heart rate monitor, cadence sensor. The Cadence sensor row says it is
+  optional, for a trainer without cadence; its Device details say whether the ride uses its
+  cadence ("Used for the ride"), from the trainer's `sendsCadence`: no with the simulated
+  trainer or one that sends its own, yes with one that sends none, unknown until the trainer
+  is connected. The design boards have no Cadence sensor row: it follows the strap's.
 - **Names.** A device that advertises no name is named by its kind and the last four hex digits
   of its address ("Trainer 4F2A"), as the design names its devices.
 - **Device details** shows what the trainer sends and whether the app controls its resistance
@@ -1529,6 +1549,24 @@ on the Interrupted ride sheet, where it says "Ride saved · in Completed"). Open
 When the destination changes, the shell moves the focus to the title of the new view (an
 `h1` that only screen readers see, `src/ui/ViewTitle.tsx`), because the control that had the
 focus may be gone. It does not move the focus at the start or when only a tab changes.
+
+**Focus marks only after a key (WF-34).** The view's focus mark (an outline around the
+view while its title has the focus) and a sheet's (it takes the focus itself) show only
+when the page's root element has `data-input="keyboard"`. `src/ui/inputMode.ts` sets it
+on a key press and removes it on any touch, pen or mouse press; `main.tsx` starts it. A key
+that types into a text field does not count (the on-screen keyboard sends keys there too),
+but Tab does. `:focus-visible` alone is not enough here: Chromium counts a focus set by a
+script as keyboard focus when nothing was pressed or touched since the page loaded, and in
+the Android WebView also after a touch on nothing focusable. On Android the page loads again
+with a ride or a sheet already there: after the navigation mode changes (the activity is
+recreated, and the ride comes back on hold) and when the app was closed during a ride (the
+Interrupted ride sheet). Checked on an API 37 emulator: in both cases the outline showed
+before the fix and is gone after it; a hardware key brings it back. Android's system back
+reaches the page as no key at all. Other focus marks follow a control that the rider
+focused (Tab or a tap) and keep the browser's own `:focus-visible`. Known limit: after a
+tap, Enter on a hardware keyboard in a text field (e.g. the workout name, which saves and
+changes the view) leaves the next view without its mark; the page cannot tell it from the
+on-screen keyboard's Enter, which must not count. Any other key brings the mark back.
 
 The app is locked to portrait (`android:screenOrientation="portrait"` in the manifest): the
 design has no landscape layout for phones. Android draws the app behind its status bar and

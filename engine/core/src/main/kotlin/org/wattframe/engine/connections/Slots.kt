@@ -1,5 +1,7 @@
 package org.wattframe.engine.connections
 
+import org.wattframe.engine.CadenceLink
+import org.wattframe.engine.CadenceListener
 import org.wattframe.engine.ControlResult
 import org.wattframe.engine.HeartRateLink
 import org.wattframe.engine.HeartRateListener
@@ -131,4 +133,57 @@ class HeartRateSlot(initial: HeartRateLink) : HeartRateLink {
     override val state: LinkState get() = current.state
 
     override fun setRideActive(active: Boolean) = current.setRideActive(active)
+}
+
+/**
+ * The cadence sensor the engine rides with, as [HeartRateSlot] is the heart rate monitor, but
+ * it may hold none ([current] null): while the simulated trainer rides, the real sensor is not
+ * in use, even when connected (the simulated trainer sends its own cadence). With none it is
+ * IDLE and ride signals go nowhere, so the sensor is neither tried again during a simulated
+ * ride nor heard in it.
+ */
+class CadenceSlot(initial: CadenceLink?) : CadenceLink {
+    var current: CadenceLink? = initial
+        private set
+
+    override var listener: CadenceListener? = null
+
+    private var generation = 0
+
+    init {
+        attach()
+    }
+
+    /** Rides from now on with [link], or with none; the engine hears IDLE, then the new one's state. */
+    fun use(link: CadenceLink?) {
+        if (link === current) return
+        current?.listener = null
+        current = link
+        val mine = attach()
+        val l = listener ?: return
+        l.onLinkState(LinkState.IDLE)
+        if (mine == generation && link != null && link.state != LinkState.IDLE) l.onLinkState(link.state)
+    }
+
+    private fun attach(): Int {
+        val mine = ++generation
+        current?.listener = object : CadenceListener {
+            private fun heard() = if (mine == generation) listener else null
+
+            override fun onLinkState(state: LinkState) {
+                heard()?.onLinkState(state)
+            }
+
+            override fun onCadence(rpm: Double) {
+                heard()?.onCadence(rpm)
+            }
+        }
+        return mine
+    }
+
+    override val state: LinkState get() = current?.state ?: LinkState.IDLE
+
+    override fun setRideActive(active: Boolean) {
+        current?.setRideActive(active)
+    }
 }

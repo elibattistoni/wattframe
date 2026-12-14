@@ -38,6 +38,8 @@ object Results {
         "heartRateBpm" to s.heartRateBpm,
         "trainer" to name(s.trainer),
         "heartRate" to s.heartRate?.let(::name),
+        "cadenceSensor" to s.cadenceSensor?.let(::name),
+        "cadenceSource" to s.cadenceSource?.wire,
         "rows" to s.rows,
         "missedSeconds" to s.missedSeconds,
         "writeErrors" to s.logErrors,
@@ -45,7 +47,7 @@ object Results {
     )
 
     /**
-     * `{ available, simulated, trainer, heartRate }`: whether this build connects real
+     * `{ available, simulated, trainer, heartRate, cadence }`: whether this build connects real
      * devices, whether rides use the simulated trainer, and each remembered real device
      * (`{ id, name, state, phase, problem, sendsCadence, targetPower }`) or null. The last two
      * are the trainer's, while it is ready; null otherwise.
@@ -55,6 +57,7 @@ object Results {
         "simulated" to d.simulated,
         "trainer" to d.trainer?.let(::device),
         "heartRate" to d.heartRate?.let(::device),
+        "cadence" to d.cadence?.let(::device),
     )
 
     private fun device(d: DeviceStatus): Map<String, Any?> = mapOf(
