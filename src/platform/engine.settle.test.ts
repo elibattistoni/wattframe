@@ -7,6 +7,7 @@ const native = vi.hoisted(() => ({
   getState: vi.fn<() => Promise<unknown>>(),
   settled: [] as ((event: unknown) => void)[],
   removed: 0,
+  removeFails: false,
 }));
 
 vi.mock("@capacitor/core", () => ({
@@ -18,6 +19,7 @@ vi.mock("@capacitor/core", () => ({
       if (event === "startSettled") native.settled.push(listener);
       return Promise.resolve({
         remove: () => {
+          if (native.removeFails) return Promise.reject(new Error("gone"));
           native.removed++;
           native.settled = native.settled.filter((l) => l !== listener);
           return Promise.resolve();
@@ -40,6 +42,7 @@ beforeEach(() => {
   native.getState.mockReset();
   native.settled = [];
   native.removed = 0;
+  native.removeFails = false;
 });
 
 afterEach(() => {
@@ -174,4 +177,55 @@ test("an event that came before the start's answer is not about this start", asy
     state: { rideId: RIDE, state: "running" },
   });
   await expect(answer).resolves.toMatchObject({ result: "started" });
+});
+
+test("an event lost, and a later start waiting: this start's ride that ended still began", async () => {
+  native.startRide.mockResolvedValue({ result: "starting", state: waiting });
+  native.getState.mockResolvedValue({
+    rideId: "20261214-120500",
+    state: "none",
+    starting: true,
+    lastEnded: { rideId: RIDE } as EngineState["lastEnded"],
+  });
+  const answer = startAndSettle(free);
+  await vi.advanceTimersByTimeAsync(SETTLE_POLL_MS);
+  await expect(answer).resolves.toMatchObject({ result: "started" });
+});
+
+test("an event lost, and a later start waiting: this one was refused", async () => {
+  native.startRide.mockResolvedValue({ result: "starting", state: waiting });
+  native.getState.mockResolvedValue({
+    rideId: "20261214-120500",
+    state: "none",
+    starting: true,
+    lastEnded: null,
+  });
+  const answer = startAndSettle(free);
+  await vi.advanceTimersByTimeAsync(SETTLE_POLL_MS * 2);
+  await expect(answer).resolves.toMatchObject({ result: "trainer_not_ready" });
+});
+
+test("a start settled by its event leaves no timer behind", async () => {
+  native.startRide.mockResolvedValue({ result: "starting", state: waiting });
+  native.getState.mockResolvedValue(waiting);
+  const answer = startAndSettle(free);
+  await vi.advanceTimersByTimeAsync(SETTLE_POLL_MS / 2);
+  native.settled[0]?.({
+    result: "started",
+    rideId: RIDE,
+    state: { rideId: RIDE, state: "running" },
+  });
+  await expect(answer).resolves.toMatchObject({ result: "started" });
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test("a listener that cannot be removed does not fail the start", async () => {
+  native.removeFails = true;
+  native.startRide.mockResolvedValue({
+    result: "started",
+    state: { rideId: RIDE, state: "running" },
+  });
+  await expect(startAndSettle(free)).resolves.toMatchObject({ result: "started" });
+  // An unhandled rejection here would fail the run.
+  await vi.advanceTimersByTimeAsync(0);
 });

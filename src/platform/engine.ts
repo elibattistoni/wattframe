@@ -431,17 +431,24 @@ export async function startAndSettle(request: StartRequest): Promise<SettledStar
     events.push(event);
     wake?.();
   });
+  // Without the listener the reads of the state still settle the start.
+  handle.catch(() => undefined);
   try {
     const answer = await engine.startRide(request);
     if (answer.result !== "starting") return { result: answer.result, state: answer.state };
     const rideId = answer.state.rideId;
     const settled = () =>
       rideId === null ? undefined : events.find((event) => event.rideId === rideId);
-    const pause = () =>
-      new Promise<void>((resolve) => {
+    const pause = () => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      return new Promise<void>((resolve) => {
         wake = resolve;
-        setTimeout(resolve, SETTLE_POLL_MS);
-      }).finally(() => (wake = null));
+        timer = setTimeout(resolve, SETTLE_POLL_MS);
+      }).finally(() => {
+        wake = null;
+        clearTimeout(timer);
+      });
+    };
     let refusedOnce = false;
     for (;;) {
       if (settled() === undefined) await pause();
@@ -451,16 +458,17 @@ export async function startAndSettle(request: StartRequest): Promise<SettledStar
       // The event may have come during the read.
       const during = settled();
       if (during) return { result: during.result, state: during.state };
-      if (state.starting) continue;
       const began =
         rideId !== null &&
         ((state.rideId === rideId && state.state !== "none") || state.lastEnded?.rideId === rideId);
       if (began) return { result: "started", state };
+      // Still this start that waits; another start waiting by now means this one is over.
+      if (state.starting && state.rideId === rideId) continue;
       if (refusedOnce) return { result: "trainer_not_ready", state };
       refusedOnce = true;
     }
   } finally {
-    void handle.then((h) => h.remove());
+    handle.then((h) => h.remove()).catch(() => undefined);
   }
 }
 
