@@ -35,19 +35,20 @@ import org.wattframe.engine.ble.GattQueue
  * written on and only for the request it names: a reply to Set Target Power answers a target,
  * a reply to Request Control answers a request for control, and anything else is dropped. A
  * release (FTMS Reset) asked for while a target waits goes out after that target's answer;
- * its own answer is used up here and never passed on. A release without an answer in
- * [RELEASE_TIMEOUT_MS] drops the connection, so its late answer cannot be taken for the
- * answer to a later request. Targets and requests for control are timed by the engine.
+ * its own answer is used up here and never passed on. A release refused, or without an answer
+ * in [RELEASE_TIMEOUT_MS], drops the connection: the trainer may still hold the app's last
+ * target, and a late answer cannot be taken for the answer to a later request. Targets and requests for control are timed by the engine.
  *
  * **Control.** A new connection starts without it. A target is sent whatever the link thinks
  * it holds: the trainer's "control not permitted" is the authority. A release costs the app its
  * control (FTMS Reset does), so the engine asks again on Resume. The trainer's own status
- * "control permission lost", or a reset the app did not ask for, is passed on as
- * [TrainerListener.onControlLost].
+ * "control permission lost", or a reset while the app holds control, is passed on as
+ * [TrainerListener.onControlLost]. After its own Reset the app holds none, so the status that
+ * may follow it changes nothing.
  *
  * **Power range.** A target outside the trainer's range is sent at the nearest power it
- * takes, and answered REJECTED even if the trainer accepts it: the app never claims a power
- * it did not ask for.
+ * takes, and answered FITTED if the trainer accepts it: a refusal for the rider (the app never
+ * claims a power it did not ask for), but the trainer no longer holds the previous one.
  *
  * **Data.** Power and cadence from Indoor Bike Data, while READY. A value the trainer does
  * not send is null. A reading split over several packets ("more data") is passed on once,
@@ -157,9 +158,6 @@ class FtmsTrainerLink(
     private var written: Request? = null
     private var releaseTimer: Cancellable? = null
 
-    /** Resets the app asked for whose status may still arrive: they are not a loss of control. */
-    private var ownResets = 0
-
     /** The first packets of a reading split over several ("more data"). */
     private var partial: Ftms.BikeData? = null
 
@@ -219,6 +217,7 @@ class FtmsTrainerLink(
         val mine = ++generation
         setPhase(Phase.CONNECTING)
         event("connect_attempt", "n=$attempts auto=$auto")
+        if (mine != generation) return // the observer dropped or replaced this attempt
         val opened = client.connect(to, auto, Callbacks(mine))
         if (mine != generation) {
             // The listener heard of the phase change and dropped or replaced this attempt.
@@ -255,10 +254,11 @@ class FtmsTrainerLink(
             return
         }
         retrying = true
+        val mine = generation
         setPhase(Phase.WAITING)
+        if (mine != generation || phase != Phase.WAITING) return // the observer moved the link on
         // 0 attempts: a connection that was READY just went. The pause grows with the failures.
         val delay = RETRY_DELAYS_MS[attempts.coerceIn(0, RETRY_DELAYS_MS.size - 1)]
-        val mine = generation
         retryTimer = scheduler.schedule(delay) {
             if (mine == generation && phase == Phase.WAITING) attempt()
         }
@@ -291,7 +291,6 @@ class FtmsTrainerLink(
         connection = null
         requests.clear()
         written = null
-        ownResets = 0
         partial = null
         hasControl = false
         supportsTargetPower = false
@@ -299,25 +298,31 @@ class FtmsTrainerLink(
         powerRange = null
     }
 
+    /**
+     * Moves to [next], then tells the observer and the listener. Either may call back into the
+     * link: a callback that moved it on again has already told the listener, so the move here
+     * is not reported after it.
+     */
     private fun setPhase(next: Phase) {
         val changed = next != phase
-        phase = next
-        if (changed) observer?.onPhase(next, problem)
         val linkState = when (next) {
             Phase.IDLE -> LinkState.IDLE
             Phase.READY -> LinkState.READY
             Phase.CONNECTING, Phase.WAITING -> LinkState.RECONNECTING
         }
-        if (linkState != state) {
-            state = linkState
-            listener?.onLinkState(linkState)
-        }
+        val stateChanged = linkState != state
+        phase = next
+        state = linkState
+        val mine = generation
+        if (changed) observer?.onPhase(next, problem)
+        if (stateChanged && mine == generation && phase == next) listener?.onLinkState(linkState)
     }
 
     // --------------------------------------------------------------- setup
 
     private fun onConnected(mine: Int) {
         event("connected", "")
+        if (mine != generation) return
         setDeadline(mine, SETUP_TIMEOUT_MS, Problem.LOST, "setup")
         if (connection?.discoverServices() != true) lost(Problem.LOST, "setup_failed", "step=discover")
     }
@@ -330,7 +335,9 @@ class FtmsTrainerLink(
             return
         }
         if (!c.has(Ftms.INDOOR_BIKE_DATA) || !c.has(Ftms.CONTROL_POINT)) {
+            val mine = generation
             event("not_a_trainer", "data=${c.has(Ftms.INDOOR_BIKE_DATA)} control_point=${c.has(Ftms.CONTROL_POINT)}")
+            if (mine != generation) return
             giveUp(Problem.NOT_A_TRAINER)
             return
         }
@@ -386,12 +393,13 @@ class FtmsTrainerLink(
         retrying = false
         invalidatedWithReconnect = false
         problem = null
+        val mine = generation
         event(
             "ready",
             "target_power=$supportsTargetPower features=${f?.let { "%08x/%08x".format(it.machine, it.targets) }} " +
                 "range=${range?.let { "${it.minW}..${it.maxW}/${it.stepW}" }}",
         )
-        setPhase(Phase.READY)
+        if (mine == generation) setPhase(Phase.READY)
     }
 
     // ------------------------------------------------------- the trainer's data
@@ -400,6 +408,7 @@ class FtmsTrainerLink(
         if (phase != Phase.READY) return
         val packet = Ftms.bikeData(value)
         if (packet == null) {
+            partial = null // the rest of a split reading is lost with it
             event("data_unreadable", "bytes=${value.size}")
             return
         }
@@ -421,7 +430,8 @@ class FtmsTrainerLink(
         val status = Ftms.machineStatus(value) ?: return
         when (status) {
             Ftms.STATUS_CONTROL_LOST -> controlLost("status=control_lost")
-            Ftms.STATUS_RESET -> if (ownResets > 0) ownResets-- else controlLost("status=reset")
+            // After the app's own Reset it holds no control, so that reset's status changes nothing.
+            Ftms.STATUS_RESET -> controlLost("status=reset")
         }
     }
 
@@ -467,8 +477,8 @@ class FtmsTrainerLink(
         written = next
         val mine = generation
         event("cp_write", describe(next))
+        if (mine != generation) return // the observer dropped the connection
         if (next.kind == Kind.RELEASE) {
-            ownResets++
             releaseTimer = scheduler.schedule(RELEASE_TIMEOUT_MS) {
                 if (mine == generation && written === next) lost(Problem.LOST, "release_timeout", "")
             }
@@ -492,13 +502,20 @@ class FtmsTrainerLink(
     }
 
     private fun answered(request: Request, result: Int, detail: String) {
+        val mine = generation
         written = null
         event("cp_response", "${describe(request)} $detail")
+        if (mine != generation) return // the observer dropped the connection
         when (request.kind) {
             Kind.RELEASE -> {
                 releaseTimer?.cancel()
                 releaseTimer = null
                 hasControl = false
+                if (result != Ftms.RESULT_SUCCESS) {
+                    // The trainer may still hold the app's last target: drop the connection.
+                    lost(Problem.LOST, "release_failed", detail)
+                    return
+                }
             }
             Kind.CONTROL -> {
                 hasControl = result == Ftms.RESULT_SUCCESS
@@ -509,11 +526,10 @@ class FtmsTrainerLink(
         }
         val answer = when (result) {
             Ftms.RESULT_SUCCESS ->
-                if (request.kind == Kind.TARGET && request.fitted != request.watts) ControlResult.REJECTED else ControlResult.SUCCESS
+                if (request.kind == Kind.TARGET && request.fitted != request.watts) ControlResult.FITTED else ControlResult.SUCCESS
             Ftms.RESULT_CONTROL_NOT_PERMITTED -> ControlResult.NOT_PERMITTED
             else -> ControlResult.REJECTED
         }
-        val mine = generation
         when (request.kind) {
             Kind.TARGET -> listener?.onTargetResponse(answer)
             Kind.CONTROL -> listener?.onControlResponse(answer)

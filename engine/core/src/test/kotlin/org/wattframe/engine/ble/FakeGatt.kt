@@ -19,7 +19,8 @@ class FakeGattClient : GattClient {
 class FakeGattConnection(
     val address: String,
     val autoConnect: Boolean,
-    private val listener: GattListener,
+    /** The link's listener: a test can call it directly, as a late callback the fake would drop. */
+    val listener: GattListener,
 ) : GattConnection {
 
     /** An operation the link started and the test has not answered yet. */

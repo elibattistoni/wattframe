@@ -257,7 +257,7 @@ class FtmsTrainerLinkTest {
     }
 
     @Test
-    fun `a target outside the range is sent at the nearest power but never claimed`() {
+    fun `a target outside the range is sent at the nearest power and answered FITTED`() {
         val c = ready(range = Packets.RANGE_50_1000_BY_5)
         link.setTargetPower(20)
         c.reply(Packets.TARGET_OK)
@@ -267,7 +267,7 @@ class FtmsTrainerLinkTest {
         c.reply(Packets.TARGET_OK)
 
         assertEquals(listOf("053200", "05cd00", "05c800"), c.cpWrites(), "50 W, 205 W, 200 W")
-        assertEquals(listOf("target REJECTED", "target REJECTED", "target SUCCESS"), heard)
+        assertEquals(listOf("target FITTED", "target FITTED", "target SUCCESS"), heard)
     }
 
     @Test
@@ -345,6 +345,31 @@ class FtmsTrainerLinkTest {
     }
 
     @Test
+    fun `a release the trainer refuses drops the connection`() {
+        val c = ready()
+        link.requestControl()
+        c.reply(Packets.GRANTED)
+        link.setTargetPower(200)
+        c.reply(Packets.TARGET_OK)
+        heard.clear()
+        link.release()
+        c.reply("800104") // Reset: operation failed
+        assertTrue(c.closed, "the trainer may still hold 200 W")
+        assertEquals(listOf("state IDLE"), heard)
+        assertTrue(events.contains("release_failed result=4"))
+    }
+
+    @Test
+    fun `a release whose write the phone refuses drops the connection`() {
+        val c = ready()
+        link.release()
+        c.answer(ok = false)
+        assertTrue(c.closed)
+        assertEquals(LinkState.IDLE, link.state)
+        assertTrue(events.contains("release_failed write_refused"))
+    }
+
+    @Test
     fun `a release without an answer drops the connection`() {
         val c = ready()
         link.release()
@@ -372,23 +397,38 @@ class FtmsTrainerLinkTest {
     }
 
     @Test
-    fun `a reset the app did not ask for is a loss of control, its own reset is not`() {
+    fun `a reset while the app holds control is a loss of control, the status of its own reset is not`() {
         val c = ready()
         link.requestControl()
         c.reply(Packets.GRANTED)
         link.release()
         c.reply(Packets.RESET_OK)
-        link.requestControl()
-        // The status of the app's own reset arrives after the next grant.
-        c.reply(Packets.GRANTED)
         heard.clear()
+        // The status of the app's own reset, if the trainer sends it: the app holds no control.
         c.notify(Ftms.MACHINE_STATUS, bytes(Packets.STATUS_RESET))
         assertTrue(heard.isEmpty())
-        assertTrue(link.hasControl)
 
+        link.requestControl()
+        c.reply(Packets.GRANTED)
+        heard.clear()
+        // Another app resets the trainer.
         c.notify(Ftms.MACHINE_STATUS, bytes(Packets.STATUS_RESET))
         assertEquals(listOf("control lost"), heard)
         assertFalse(link.hasControl)
+    }
+
+    @Test
+    fun `the app's own reset without a status leaves nothing behind to hide the next loss`() {
+        val c = ready()
+        link.requestControl()
+        c.reply(Packets.GRANTED)
+        link.release()
+        c.reply(Packets.RESET_OK) // no status follows: FTMS sends it to the other apps
+        link.requestControl()
+        c.reply(Packets.GRANTED)
+        heard.clear()
+        c.notify(Ftms.MACHINE_STATUS, bytes(Packets.STATUS_RESET))
+        assertEquals(listOf("control lost"), heard)
     }
 
     @Test
@@ -416,6 +456,15 @@ class FtmsTrainerLinkTest {
         c.notify(Ftms.INDOOR_BIKE_DATA, bytes(Packets.SPLIT_LAST))
         c.notify(Ftms.INDOOR_BIKE_DATA, bytes(Packets.POWER_ONLY))
         assertEquals(listOf("data 200 90.0", "data 200 null"), heard, "the held cadence does not carry over")
+    }
+
+    @Test
+    fun `an unreadable last packet ends a split reading`() {
+        val c = ready()
+        c.notify(Ftms.INDOOR_BIKE_DATA, bytes(Packets.SPLIT_FIRST)) // cadence, more to come
+        c.notify(Ftms.INDOOR_BIKE_DATA, bytes(Packets.TRUNCATED))
+        c.notify(Ftms.INDOOR_BIKE_DATA, bytes(Packets.POWER_ONLY))
+        assertEquals(listOf("data 200 null"), heard, "the held cadence is not passed on as fresh")
     }
 
     @Test
@@ -499,8 +548,6 @@ class FtmsTrainerLinkTest {
         link.setTargetPower(200)
         c.disconnected(8)
         heard.clear()
-        // A late indication of the old connection: the fake drops it, as Android does once closed.
-        c.notify(Ftms.CONTROL_POINT, bytes(Packets.TARGET_OK))
         time.advance(1_000)
         val next = client.last
         next.connected()
@@ -510,6 +557,16 @@ class FtmsTrainerLinkTest {
         )
         assertEquals(listOf("state READY"), heard)
         assertTrue(next.cpWrites().isEmpty(), "the queued target did not move to the new connection")
+
+        // The new connection waits for a target's answer when one of the old connection's
+        // arrives, past the fake (which drops it): the link itself must drop it.
+        link.setTargetPower(150)
+        next.answer()
+        c.listener.onChanged(Ftms.CONTROL_POINT, bytes(Packets.TARGET_OK))
+        c.listener.onChanged(Ftms.MACHINE_STATUS, bytes(Packets.STATUS_CONTROL_LOST))
+        assertEquals(listOf("state READY"), heard)
+        next.notify(Ftms.CONTROL_POINT, bytes(Packets.TARGET_OK))
+        assertEquals(listOf("state READY", "target SUCCESS"), heard)
     }
 
     @Test
@@ -520,8 +577,17 @@ class FtmsTrainerLinkTest {
         assertTrue(c.closed)
         assertEquals(LinkState.RECONNECTING, link.state)
         assertEquals(2, client.connections.size, "with reconnect, the next attempt starts at once")
-        c.notify(Ftms.CONTROL_POINT, bytes(Packets.TARGET_OK))
-        assertEquals(listOf("state RECONNECTING"), heard)
+        val next = client.last
+        next.connected()
+        next.discovered(*allIds)
+        next.answerAll(
+            mapOf(Ftms.FEATURE to bytes(Packets.FEATURE_ERG), Ftms.SUPPORTED_POWER_RANGE to bytes(Packets.RANGE_0_2000)),
+        )
+        link.setTargetPower(200)
+        next.answer()
+        // The dropped connection's answer, past the fake: the waiting target is not answered by it.
+        c.listener.onChanged(Ftms.CONTROL_POINT, bytes(Packets.TARGET_OK))
+        assertEquals(listOf("state RECONNECTING", "state READY"), heard)
     }
 
     @Test
@@ -555,6 +621,34 @@ class FtmsTrainerLinkTest {
         assertNull(link.problem)
         time.advance(120_000)
         assertEquals(1, client.connections.size)
+    }
+
+    @Test
+    fun `an observer that drops the link as it starts connecting opens nothing`() {
+        link.observer = object : FtmsTrainerLink.Observer {
+            override fun onPhase(phase: FtmsTrainerLink.Phase, problem: FtmsTrainerLink.Problem?) {
+                if (phase == FtmsTrainerLink.Phase.CONNECTING) link.disconnect()
+            }
+        }
+        link.connect(trainer)
+        assertTrue(client.connections.isEmpty(), "no Bluetooth attempt was opened")
+        assertEquals(FtmsTrainerLink.Phase.IDLE, link.phase)
+        assertEquals(LinkState.IDLE, link.state)
+        assertFalse("state RECONNECTING" in heard, "a move the observer undid is not reported after it")
+    }
+
+    @Test
+    fun `an observer that drops the link while an answer is reported passes nothing on`() {
+        val c = ready()
+        link.observer = object : FtmsTrainerLink.Observer {
+            override fun onEvent(type: String, detail: String) {
+                if (type == "cp_response") link.disconnect()
+            }
+        }
+        link.requestControl()
+        c.reply(Packets.GRANTED)
+        assertEquals(listOf("state IDLE"), heard)
+        assertFalse(link.hasControl)
     }
 
     @Test

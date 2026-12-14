@@ -35,6 +35,7 @@ class FtmsRideTest {
         var replyMs = 100L
         var dropNextTarget = false
         var refuseControl = false
+        var range = Packets.RANGE_0_2000
 
         /** The power the trainer holds for the app; null: its own resistance. */
         var holdingW: Int? = null
@@ -87,7 +88,7 @@ class FtmsRideTest {
                         Ftms.SUPPORTED_POWER_RANGE,
                     )
                     "read" -> c.answer(
-                        value = bytes(if (op.id == Ftms.FEATURE) Packets.FEATURE_ERG else Packets.RANGE_0_2000),
+                        value = bytes(if (op.id == Ftms.FEATURE) Packets.FEATURE_ERG else range),
                     )
                     "enable" -> c.answer()
                     "write" -> {
@@ -225,6 +226,22 @@ class FtmsRideTest {
         time.advance(1_000)
         assertEquals(listOf("00", "056400", "00", "056400"), trainer.writes())
         assertEquals(RideState.RUNNING, engine.snapshot().state)
+    }
+
+    @Test
+    fun `a target above the trainer's range is held at its top, refused, and nothing is claimed as applied`() {
+        trainer.range = Packets.RANGE_50_1000_BY_5
+        connected()
+        plan(200, 1200)
+        time.advance(30_000)
+        assertEquals(200, engine.snapshot().appliedW)
+
+        time.advance(31_000)
+        assertEquals(listOf("00", "05c800", "05e803"), trainer.writes(), "1,200 W sent as 1,000 W")
+        assertEquals(1000, trainer.holdingW)
+        assertNull(engine.snapshot().appliedW, "neither 200 W nor 1,200 W is what the trainer holds")
+        assertEquals(RideState.RUNNING, engine.snapshot().state)
+        assertTrue(log.eventsOf("target_fail").any { "result=FITTED" in it.detail })
     }
 
     @Test
