@@ -50,7 +50,9 @@ enum class HeartRateProblem(val wire: String) {
  *
  * States: IDLE (not connected, not trying), RECONNECTING (trying: the rider's connection or one
  * that was lost), READY (connected and its notifications on). Everything runs on the engine's
- * thread; the listener is told after the link's own state is set.
+ * thread; the listener is told after the link's own state is set. The listener and [onEvent]
+ * may call back into the link (end the ride, connect another strap): the step that called
+ * them then stops, so nothing it was about to do outlives the change.
  */
 class HeartRateConnection(
     private val scheduler: Scheduler,
@@ -82,6 +84,13 @@ class HeartRateConnection(
     private var current: Attempt? = null
     private var retryTimer: Cancellable? = null
 
+    /**
+     * Goes up at every change of attempt: a new one, or the current one stopped. A callback
+     * out of the link ([onEvent], the listener) may call back into it, e.g. end the ride or
+     * connect another strap; the step that called it goes on only if nothing changed ([calm]).
+     */
+    private var generation = 0L
+
     /** The rider's Connect: drops whatever there was and tries [address]. */
     fun connect(address: String) {
         if (wanted && this.address == address && state != LinkState.IDLE) return
@@ -91,8 +100,8 @@ class HeartRateConnection(
         attempts = 0
         problem = null
         // Trying from here on; an attempt that cannot even start then makes it IDLE again.
-        setState(LinkState.RECONNECTING)
-        if (current == null && wanted) startAttempt()
+        if (!calm { setState(LinkState.RECONNECTING) }) return
+        startAttempt()
     }
 
     /** The rider's Disconnect: the connection goes and nothing is tried again. */
@@ -109,7 +118,7 @@ class HeartRateConnection(
         // The ride ended while the link was trying: no more attempts.
         wanted = false
         stopAll()
-        event("hr_stopped", "reason=ride_ended")
+        if (!calm { event("hr_stopped", "reason=ride_ended") }) return
         setState(LinkState.IDLE)
     }
 
@@ -119,7 +128,8 @@ class HeartRateConnection(
         val auto = attempts % 2 == 0
         val attempt = Attempt()
         current = attempt
-        event("hr_connect_attempt", "n=$attempts auto=$auto")
+        generation++
+        if (!calm { event("hr_connect_attempt", "n=$attempts auto=$auto") }) return
         val connection = client.connect(to, auto, attempt)
         if (connection == null) {
             if (current === attempt) failed(HeartRateProblem.CANNOT_START, "", CANNOT_START_RETRY_MS)
@@ -137,7 +147,7 @@ class HeartRateConnection(
     private fun failed(why: HeartRateProblem, detail: String, delayMs: Long = RETRY_MS) {
         stopAll()
         problem = why
-        event("hr_failed", "problem=${why.wire}$detail")
+        if (!calm { event("hr_failed", "problem=${why.wire}$detail") }) return
         if (wanted && rideActive) {
             retryTimer = scheduler.schedule(delayMs) {
                 retryTimer = null
@@ -155,7 +165,7 @@ class HeartRateConnection(
         wanted = false
         stopAll()
         problem = why
-        event("hr_given_up", "problem=${why.wire}")
+        if (!calm { event("hr_given_up", "problem=${why.wire}") }) return
         setState(LinkState.IDLE)
     }
 
@@ -163,17 +173,25 @@ class HeartRateConnection(
         current?.unwatch()
         attempts = 0
         problem = null
-        event("hr_ready", "")
+        if (!calm { event("hr_ready", "") }) return
         setState(LinkState.READY)
     }
 
     /** Closes the attempt or connection and cancels the next one. Calls nothing back. */
     private fun stopAll() {
+        generation++
         retryTimer?.cancel()
         retryTimer = null
         val attempt = current ?: return
         current = null
         attempt.close()
+    }
+
+    /** Runs [callback], a call out of the link; true if the link did not change meanwhile. */
+    private inline fun calm(callback: () -> Unit): Boolean {
+        val before = generation
+        callback()
+        return generation == before
     }
 
     private fun setState(next: LinkState) {
@@ -218,8 +236,7 @@ class HeartRateConnection(
         }
 
         override fun onConnected() {
-            if (!live) return
-            event("hr_connected", "")
+            if (!live || !calm { event("hr_connected", "") }) return
             watch(SETUP_TIMEOUT_MS, "setup")
             if (connection?.discoverServices() != true) failed(HeartRateProblem.LOST, " step=discover")
         }

@@ -10,7 +10,10 @@ import org.wattframe.engine.LinkState
 import org.wattframe.engine.VirtualTime
 import org.wattframe.engine.ble.FakeGattClient
 import org.wattframe.engine.ble.FakeGattConnection
+import org.wattframe.engine.ble.GattClient
+import org.wattframe.engine.ble.GattConnection
 import org.wattframe.engine.ble.GattId
+import org.wattframe.engine.ble.GattListener
 import org.wattframe.engine.ble.bytes
 
 class HeartRateConnectionTest {
@@ -346,7 +349,124 @@ class HeartRateConnectionTest {
         )
     }
 
+    // ------------------------------------------- callbacks that call back into the link
+
+    @Test
+    fun `a ride that ends inside the attempt's event opens no connection`() {
+        val r = Rig()
+        r.link.setRideActive(true)
+        r.link.connect(strap)
+        r.accept()
+        r.link.onEvent = { type, detail ->
+            r.events.add("$type $detail".trim())
+            if (type == "hr_connect_attempt") r.link.setRideActive(false)
+        }
+        r.gatt.last.disconnected(8)
+        r.time.advance(HeartRateConnection.RETRY_MS)
+        assertEquals(1, r.gatt.connections.size, "the retry opened nothing")
+        assertEquals(LinkState.IDLE, r.link.state)
+        r.time.advance(120_000)
+        assertEquals(1, r.gatt.connections.size)
+        assertTrue(r.gatt.connections.all { it.closed })
+        assertEquals(LinkState.IDLE, r.states.last())
+    }
+
+    @Test
+    fun `a disconnect inside the ready event leaves the link idle`() {
+        val r = Rig()
+        r.link.onEvent = { type, _ -> if (type == "hr_ready") r.link.disconnect() }
+        r.link.connect(strap)
+        r.accept()
+        assertEquals(LinkState.IDLE, r.link.state)
+        assertTrue(r.gatt.last.closed)
+        assertEquals(listOf(LinkState.RECONNECTING, LinkState.IDLE), r.states)
+    }
+
+    @Test
+    fun `another strap connected from inside the state callback is tried once, and again 5 s later`() {
+        val time = VirtualTime()
+        val client = KeepingClient(time)
+        val link = HeartRateConnection(time, client)
+        link.setRideActive(true)
+        var swapped = false
+        link.listener = object : HeartRateListener {
+            override fun onLinkState(state: LinkState) {
+                if (swapped) return
+                swapped = true
+                link.connect(other)
+            }
+
+            override fun onHeartRate(bpm: Int) = Unit
+        }
+        client.fake.refuse = true
+        link.connect(strap)
+        client.fake.refuse = false
+        time.advance(HeartRateConnection.CANNOT_START_RETRY_MS)
+        assertEquals(listOf("$other auto=false at 0", "$other auto=true at 5000"), client.calls)
+    }
+
+    @Test
+    fun `callbacks of a replaced connection reach nothing`() {
+        val time = VirtualTime()
+        val client = KeepingClient(time)
+        val link = HeartRateConnection(time, client)
+        val beats = ArrayList<Int>()
+        link.listener = object : HeartRateListener {
+            override fun onLinkState(state: LinkState) = Unit
+
+            override fun onHeartRate(bpm: Int) {
+                beats.add(bpm)
+            }
+        }
+        link.setRideActive(true)
+        link.connect(strap)
+        val a = client.fake.last
+        a.connected()
+        a.discovered(measurement)
+        a.answer()
+        assertEquals(LinkState.READY, link.state)
+
+        link.connect(other)
+        val b = client.fake.last
+        b.connected()
+        // The first strap's connection is closed, but Android may still have its callbacks on the way.
+        val stale = client.listeners[0]
+        stale.onDisconnected(8)
+        stale.onConnected()
+        stale.onServicesDiscovered(true)
+        stale.onNotificationsEnabled(measurement, true)
+        stale.onChanged(measurement, bytes("0050"))
+        assertEquals(LinkState.RECONNECTING, link.state)
+        assertFalse(b.closed)
+        assertEquals(listOf("discover"), b.started.map { it.toString() })
+        assertEquals(2, client.fake.connections.size)
+
+        b.discovered(measurement)
+        stale.onNotificationsEnabled(measurement, false)
+        b.answer()
+        assertEquals(LinkState.READY, link.state)
+        stale.onChanged(measurement, bytes("0050"))
+        b.notify(measurement, bytes("0048"))
+        assertEquals(listOf(72), beats)
+        assertEquals(other, link.address)
+    }
+
+    /** A client that keeps every listener it was given and when each attempt was made. */
+    private class KeepingClient(private val time: VirtualTime) : GattClient {
+        val fake = FakeGattClient()
+        val calls = ArrayList<String>()
+        val listeners = ArrayList<GattListener>()
+        private val t0 = time.monoMs()
+
+        override fun connect(address: String, autoConnect: Boolean, listener: GattListener): GattConnection? {
+            calls.add("$address auto=$autoConnect at ${time.monoMs() - t0}")
+            listeners.add(listener)
+            return fake.connect(address, autoConnect, listener)
+        }
+    }
+
     private companion object {
         val MEASUREMENT_ID = HeartRateConnection.MEASUREMENT
+        const val other = "C4:00:00:00:00:02"
     }
 }
