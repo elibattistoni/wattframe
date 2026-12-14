@@ -1,4 +1,4 @@
-package org.wattframe.engine.devices
+package org.wattframe.engine.heartrate
 
 /**
  * Reads a Heart Rate Measurement packet (characteristic 0x2A37 of the Heart Rate service), as

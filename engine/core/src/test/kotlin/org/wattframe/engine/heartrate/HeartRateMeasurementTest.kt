@@ -1,4 +1,4 @@
-package org.wattframe.engine.devices
+package org.wattframe.engine.heartrate
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
