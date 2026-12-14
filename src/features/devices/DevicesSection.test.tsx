@@ -437,6 +437,18 @@ test("a connected cadence sensor's details say whether the ride uses its cadence
 
   engineSays(stateWith(real({ trainer: trainer(), cadence: sensor })));
   expect(facts()).toEqual(["Sends: Cadence", "Used for the ride: No: your trainer sends its own"]);
+
+  // Not connected: the ride would have no cadence until it is.
+  engineSays(
+    stateWith(
+      real({ trainer: trainer({ sendsCadence: false }), cadence: { ...sensor, state: "idle" } }),
+    ),
+  );
+  expect(within(sheet).getByText("Not connected")).toBeTruthy();
+  expect(facts()).toEqual([
+    "Sends: Cadence",
+    "Used for the ride: Yes, once connected: your trainer sends none",
+  ]);
 });
 
 test("one command at a time across Profile and its sheets", async () => {

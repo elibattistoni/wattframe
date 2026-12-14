@@ -68,7 +68,12 @@ test("a sensor's cadence is used only with a real trainer that sends none", () =
   expect(sensorUse(devices({ trainer: device({ sendsCadence: true }) }))).toBe(
     "No: your trainer sends its own",
   );
-  expect(sensorUse(devices({ trainer: device({ sendsCadence: false }) }))).toBe(
+  const noCadence = device({ sendsCadence: false });
+  expect(sensorUse(devices({ trainer: noCadence, cadence: device({ state: "ready" }) }))).toBe(
     "Yes: your trainer sends none",
+  );
+  // Not connected: the ride's cadence would be missing, not the sensor's.
+  expect(sensorUse(devices({ trainer: noCadence, cadence: device({ state: "idle" }) }))).toBe(
+    "Yes, once connected: your trainer sends none",
   );
 });

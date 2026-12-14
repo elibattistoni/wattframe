@@ -50,15 +50,17 @@ export function rememberedOf(devices: Devices, kind: DeviceKind): RememberedDevi
 
 /**
  * Whether rides use the cadence sensor's cadence, for its Device details. The engine uses it
- * only with the real trainer, and only if that trainer sends no cadence of its own.
+ * only with the real trainer, only if that trainer sends no cadence of its own, and only while
+ * the sensor is connected: until then the ride's cadence is missing.
  */
 export function sensorUse(devices: Devices): string {
   if (devices.simulated || devices.trainer === null)
     return "No: the simulated trainer sends its own";
   if (devices.trainer.sendsCadence === null) return "Known once the trainer is connected";
-  return devices.trainer.sendsCadence
-    ? "No: your trainer sends its own"
-    : "Yes: your trainer sends none";
+  if (devices.trainer.sendsCadence) return "No: your trainer sends its own";
+  return devices.cadence?.state === "ready"
+    ? "Yes: your trainer sends none"
+    : "Yes, once connected: your trainer sends none";
 }
 
 /**
