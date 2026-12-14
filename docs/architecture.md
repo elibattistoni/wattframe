@@ -167,11 +167,13 @@ Rules the engine keeps. Each one has a test named after it:
   after a silent trainer, as Pause does, and "applied" is cleared. Nobody may be on the bike
   to ride the target. A lost trainer has nothing to release, and `control_unavailable` does
   not reset a trainer another app may control. Resume asks for control again first.
-- **The trainer is released once.** A ride that released it, and sent no target and no
-  request for control since, does not release it again: End after Pause or after a hold
-  sends no second Reset. A Reset without control is refused, and a refused Reset drops the
-  connection after `finish` stopped reconnecting, so the trainer would stay disconnected. A
-  release the link threw on may not have gone out: the next Pause or End tries again.
+- **A release reaches the trainer only if the app holds control** (WF-34). The engine asks
+  for a release on Pause, on such a hold and at the end; the FTMS link writes the Reset only
+  if the trainer granted the app control on this connection and nothing took it away since
+  (see "Release is FTMS Reset" below). So End after Pause or after a hold sends no second
+  Reset, and nor does End after a refused Resume or on a connection that came back. A Reset
+  without control is refused, and a refused Reset drops the connection after `finish`
+  stopped reconnecting: the trainer would stay disconnected after the ride.
 - **A late wake never replays targets.** The engine sends only the target that is due now. A
   wake that is more than 3 s late counts as a gap, and that time is not ridden.
 - **One request at a time** (R0.3 slice 1). A trainer's answer does not say which target it
@@ -993,6 +995,23 @@ trainer).
   almost 3 s, the connection drops and the ride stays paused (or on hold: a hold releases
   too, see WF-34) until the next Resume. To check
   in WF-29 how fast the KICKR answers a reset.
+- **A Reset needs control** (WF-34). The link writes a Reset only if, when its turn comes,
+  the trainer granted the app control on this connection and nothing took it away since:
+  the app's own Reset, a refused request for control, a target answered "control not
+  permitted", or the status "control permission lost". Otherwise it records `reset_skipped`
+  and writes nothing: the trainer would refuse it and the refusal would drop the connection.
+  A Reset that waits behind a request for control goes out after a grant and is skipped
+  after a refusal. Known limits:
+  - When the engine stalls while a target waits for its answer, the Reset waits behind that
+    target and the answer's 3 s timeout drops the connection first: no Reset is written.
+    What the trainer does with its resistance after a dropped connection is to check on the
+    KICKR (WF-29).
+  - A grant that arrives after its Resume was given up (the app left the front meanwhile)
+    leaves the app holding control while the ride is on hold. It sets no power (the trainer
+    was already reset), but another app cannot take control until the ride ends; End then
+    resets the trainer.
+  - A trainer that lost control without saying so gets a Reset, refuses it, and the
+    connection drops.
 - **Control.** A new connection starts without it. A target is sent whatever the link thinks
   it holds: the trainer's "control not permitted" is the authority. The status "control
   permission lost", or a reset while the app holds control, is passed on as `onControlLost`,
