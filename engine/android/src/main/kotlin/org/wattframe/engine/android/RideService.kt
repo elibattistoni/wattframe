@@ -61,12 +61,27 @@ class RideService : Service() {
         } catch (e: Exception) {
             // E.g. the permission was taken away since the check: the ride holds when the app leaves.
             Log.w(TAG, "the ride service could not start", e)
-            intent?.getStringExtra(EXTRA_RIDE)?.let { report(this, it, started = false) }
-            stopSelf()
-            return START_NOT_STICKY
+            return failed(intent, startId)
+        }
+        // Android 14 and later can return without making it a foreground service, e.g. for an
+        // app with restricted battery use that left the front meanwhile: Android asks itself.
+        if (foregroundServiceType and ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE == 0) {
+            Log.w(TAG, "the ride service did not become a foreground service")
+            return failed(intent, startId)
         }
         running = this
         sync()
+        return START_NOT_STICKY
+    }
+
+    /**
+     * This start did not make a foreground service: its ride holds when the app leaves. Only
+     * this start stops: a newer one already on its way still gets its turn.
+     */
+    private fun failed(intent: Intent?, startId: Int): Int {
+        intent?.getStringExtra(EXTRA_RIDE)?.let { report(this, it, started = false) }
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf(startId)
         return START_NOT_STICKY
     }
 
@@ -113,9 +128,22 @@ class RideService : Service() {
         // A limit in case a stop is ever missed; longer than any ride.
         lock.acquire(WAKE_LOCK_LIMIT_MS)
         wakeLock = lock
+        // Android lets the lock go at the limit: the ride then gives up the background rather
+        // than run on without it (a ride left paused overnight), and holds when out of front.
+        main.postDelayed(lockRanOut, WAKE_LOCK_LIMIT_MS)
+    }
+
+    private val main = Handler(Looper.getMainLooper())
+
+    private val lockRanOut = Runnable {
+        val ride = owned ?: return@Runnable
+        Log.w(TAG, "the wake lock ran out: the ride leaves the background")
+        finish()
+        report(this, ride, started = false)
     }
 
     private fun releaseWakeLock() {
+        main.removeCallbacks(lockRanOut)
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
     }

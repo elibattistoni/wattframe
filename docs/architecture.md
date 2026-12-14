@@ -1266,12 +1266,19 @@ Controller ──wanted(rideId | null)──▶ RideService.Rides ──main thr
   also for a start no longer wanted, which then stops at once: Android ends an app whose
   service does not call it in time. Android 14 and later start a `connectedDevice` service
   only with a device permission granted, here Nearby devices (`BLUETOOTH_CONNECT`): without
-  it the service is not started and the ride holds when the app leaves. Not exported, not
-  sticky: after Android stops the app, recovery is slice 14 (WF-28).
+  it the service is not started and the ride holds when the app leaves. Android 14 and
+  later can also return from `startForeground` without making it a foreground service (an
+  app with restricted battery use that left the front meanwhile): the service asks Android
+  (`foregroundServiceType`) and otherwise treats the start as failed. A failed start reports
+  its ride as not running and stops only its own start (`stopSelf(startId)`), so a newer
+  start on its way still gets its turn. Not exported, not sticky: after Android stops the
+  app, recovery is slice 14 (WF-28).
 - **Timers with the screen off.** The engine's timers are `Handler` timers, which count only
   the time the processor is awake. The service holds a partial wake lock (`wattframe:ride`,
   at most 12 h) while it runs a ride, as the R0.0 feasibility run did, so they keep counting
-  with the screen off. Trainer packets also wake the engine (`pump`). A timer late by more
+  with the screen off. When the 12 h run out (a ride left paused overnight), the service
+  gives up the ride rather than run it without the lock: the ride then holds when the app is
+  out of the front, and the service is not started again for it. Trainer packets also wake the engine (`pump`). A timer late by more
   than 3 s all the same puts the ride on hold (the stall rule), so a late wake never replays
   targets. A wake lock alone does not prove a deep Doze pass: the Doze run with a trainer
   dropout (R0.0 follow-up) and WF-29 check it.
