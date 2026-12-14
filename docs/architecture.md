@@ -926,9 +926,12 @@ the crank's turns so far and the time of the last turn (in 1/1024 s), about once
   cadence. With a sensor link, the ride's events say the source at the start
   (`cadence_source source=trainer|sensor|unknown`), each change (`... reason=trainer_ready|trainer_cadence`)
   and the sensor's state (`cadence_link state=…`). Without a sensor link nothing of this is
-  written, and the cadence is the trainer's as before.
-- **The snapshot** gives `cadenceSource` and `cadenceSensor` (the link's state). The bridge
-  does not pass them to the interface yet: the screens that show them come with slices 8 and 9.
+  written, and the cadence is the trainer's as before. A debug build always has one (the
+  `CadenceSlot`, see "Device connections"), so its rides have `cadence_source` even with no
+  sensor in use; a release build has none.
+- **The snapshot** gives `cadenceSource` and `cadenceSensor` (the link's state); the bridge
+  passes both to the interface (`EngineState`). No view shows them yet: Device details reads
+  the trainer's `sendsCadence` instead, and the device status pill comes with slice 9.
 
 Decisions (14 Dec 2026):
 
@@ -1114,7 +1117,8 @@ Rules, each with a test:
   Connect is not a retry: one made during a ride goes on after it ends, as it would outside
   a ride.
 - **Recording.** A ride's header names its source: `simulated` or `ftms`, the version 1 field.
-  The cadence is the trainer's own (Indoor Bike Data). What the real links in use report goes
+  The cadence is the chosen source's (see "Cadence sensor"): the trainer's own (Indoor Bike
+  Data), or the sensor's for a trainer that sends none. What the real links in use report goes
   into the ride's `events.csv` (`ftms_connect_attempt`, `ftms_cp_write`, `ftms_cp_response`,
   `hr_ready`, `cadence_ready`, ...), from the start of the ride to just before `session_end`, which stays the
   last event. The links' observers only record: `SessionEngine.linkEvent` writes and changes
