@@ -10,6 +10,10 @@ import org.wattframe.engine.ble.bytes
  * every control point request after [replyMs], and sends a packet every second with the
  * power it holds and, if it has one, a cadence ([sendsCadence]).
  *
+ * Control is per connection, as the specification says: only a connection that was granted it
+ * may set a target or reset the trainer; anything else is answered "control not permitted".
+ * A Reset ends it. The power it holds is the trainer's own and outlives a connection.
+ *
  * Two kinds of trainer: one with cadence (the default: Fitness Machine Feature says so and
  * every packet carries it, as on the KICKR CORE), and one without ([withoutCadence]: neither).
  */
@@ -37,6 +41,16 @@ class FakeFtmsTrainer(private val time: VirtualTime, private val client: FakeGat
         private set
 
     private val connected = HashSet<FakeGattConnection>()
+
+    /** The connections that hold control. */
+    private val controlling = HashSet<FakeGattConnection>()
+
+    /** Another app took control, without a status that says so. */
+    fun revokeControl() = controlling.clear()
+
+    /** How many Resets it refused for want of control. */
+    var resetsRefused = 0
+        private set
 
     init {
         tick()
@@ -109,12 +123,25 @@ class FakeFtmsTrainer(private val time: VirtualTime, private val client: FakeGat
 
     private fun request(c: FakeGattConnection, value: ByteArray) {
         val reply = when (value[0].toInt()) {
-            Ftms.OP_REQUEST_CONTROL -> if (refuseControl) Packets.CONTROL_REFUSED else Packets.GRANTED
-            Ftms.OP_RESET -> {
+            Ftms.OP_REQUEST_CONTROL -> if (refuseControl) {
+                Packets.CONTROL_REFUSED
+            } else {
+                controlling.add(c)
+                Packets.GRANTED
+            }
+            Ftms.OP_RESET -> if (c !in controlling) {
+                resetsRefused++
+                Packets.RESET_NOT_PERMITTED
+            } else {
+                controlling.remove(c)
                 holdingW = null
                 Packets.RESET_OK
             }
             Ftms.OP_SET_TARGET_POWER -> {
+                if (c !in controlling) {
+                    time.schedule(replyMs) { c.notify(Ftms.CONTROL_POINT, bytes(Packets.TARGET_NOT_PERMITTED)) }
+                    return
+                }
                 if (dropNextTarget) {
                     dropNextTarget = false
                     return

@@ -21,7 +21,7 @@ package org.wattframe.engine
  * itself did not run for [STALL_MS], the ride goes on HOLD. On hold the recording goes on,
  * the workout clock stands still and no target is sent to the trainer. A trainer that may
  * still hold the app's target (the engine stalled, the app was interrupted, the trainer went
- * silent) is released once, as on Pause. Only the rider's Resume continues, and it applies
+ * silent) is released, as on Pause. Only the rider's Resume continues, and it applies
  * again the target that is due at that moment.
  *
  * Requests go to the trainer one at a time, a target or a request for control: the next one
@@ -170,9 +170,6 @@ class SessionEngine(
 
         /** What the trainer last confirmed. */
         var appliedW: Int? = null
-
-        /** The resistance was released, and no target nor control was asked for since ([release]). */
-        var released = false
 
         /**
          * The last step whose change is handled: its alert mark was passed, whether the
@@ -806,7 +803,6 @@ class SessionEngine(
     private fun sendTarget(r: Ride, watts: Int) {
         // From here on the trainer may hold this target or the one before: neither is known.
         r.settledW = null
-        r.released = false
         event(r, Events.TARGET_WRITE, "watts=$watts")
         var sent = false
         linkCall(r, "set_target") { sent = trainer.setTargetPower(watts) }
@@ -831,11 +827,7 @@ class SessionEngine(
             else -> return
         }
         if (!canWrite()) return
-        if (r != null) {
-            event(r, Events.CONTROL_REQUEST, "")
-            // A grant gives the app control again: the end of the ride has to give it back.
-            r.released = false
-        }
+        if (r != null) event(r, Events.CONTROL_REQUEST, "")
         var sent = false
         linkCall(r, "request_control") { sent = trainer.requestControl() }
         if (!sent) {
@@ -1161,18 +1153,14 @@ class SessionEngine(
     }
 
     /**
-     * Gives the resistance back to the trainer, once: a trainer released, and not asked for a
-     * target or for control since, is not released again. FTMS Reset also costs the app its
-     * control, so a second one would be refused, and a refused Reset drops the connection.
-     * A release the link threw on may not have gone out, so the next one is tried.
+     * Gives the resistance back to the trainer. Whether that needs a write is the link's
+     * business: the FTMS link resets the trainer only while the app holds control
+     * ([org.wattframe.engine.ftms.FtmsTrainerLink.release]).
      */
     private fun release(r: Ride) {
-        if (r.released || trainer.state != LinkState.READY) return
+        if (trainer.state != LinkState.READY) return
         event(r, Events.RELEASE, "")
-        linkCall(r, "release") {
-            trainer.release()
-            r.released = true
-        }
+        linkCall(r, "release") { trainer.release() }
     }
 
     /**

@@ -381,46 +381,6 @@ class SessionEngineTest {
     }
 
     @Test
-    fun `End after a hold that released the trainer does not release it again`() {
-        val b = Bench()
-        b.startPlan(steady(60, 100))
-        b.time.advance(5_000)
-        b.engine.holdForInterruption()
-        assertTrue(b.engine.end())
-
-        assertEquals(1, b.trainer.releases)
-        assertEquals(1, b.log.eventsOf(Events.RELEASE).size)
-    }
-
-    @Test
-    fun `End after Pause does not release the trainer again`() {
-        val b = Bench()
-        b.startPlan(steady(60, 100))
-        b.time.advance(5_000)
-        b.engine.pause()
-        assertTrue(b.engine.end())
-
-        assertEquals(1, b.trainer.releases)
-    }
-
-    @Test
-    fun `a target sent after a release makes the next Pause or End release again`() {
-        val b = Bench()
-        b.startPlan(steady(60, 100))
-        b.time.advance(5_000)
-        b.engine.pause()
-        b.engine.resume()
-        b.time.advance(1_000)
-        b.engine.pause()
-        assertEquals(2, b.trainer.releases)
-
-        b.engine.resume()
-        b.time.advance(1_000)
-        assertTrue(b.engine.end())
-        assertEquals(3, b.trainer.releases)
-    }
-
-    @Test
     fun `a lost heart rate monitor never stops the ride`() {
         val b = Bench()
         b.startPlan(steady(60, 100))
