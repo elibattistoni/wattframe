@@ -1,12 +1,19 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useEngine } from "../../app/EngineContext";
 import type { DeviceKind, Devices } from "../../platform/engine";
 import { SmallButton } from "../../ui/Button";
 import { ChevronRightIcon, PlusIcon } from "../../ui/icons";
 import { AddDeviceSheet } from "./AddDeviceSheet";
 import { DeviceDetailsSheet } from "./DeviceDetailsSheet";
-import { DeviceIcon, StandingLabel } from "./DeviceParts";
-import { CONNECTABLE, deviceName, KIND_TITLE, rememberedOf, standing } from "./deviceTexts";
+import { DeviceIcon, focusWasLost, StandingLabel } from "./DeviceParts";
+import {
+  CONNECTABLE,
+  deviceName,
+  KIND_TITLE,
+  problemText,
+  rememberedOf,
+  standing,
+} from "./deviceTexts";
 import { useDeviceCommand } from "./useDeviceCommand";
 import styles from "./DevicesSection.module.css";
 
@@ -61,11 +68,16 @@ export function DevicesSection() {
                 if (!command.busy) void command.connect(kind);
               }}
             />
+            {/* On the page all along, so a failure is announced when it appears. */}
+            <p role="status" className={styles.rowProblem}>
+              {failureOf(devices, kind)}
+            </p>
           </li>
         ))}
       </ul>
 
-      {command.problem ? (
+      {/* While a sheet is open, the sheet tells it: the command is shared. */}
+      {command.problem && !adding && details === null ? (
         <p role="alert" className={styles.problem}>
           {command.problem}
         </p>
@@ -76,12 +88,13 @@ export function DevicesSection() {
         </p>
       ) : null}
 
-      {adding ? <AddDeviceSheet onClose={() => setAdding(false)} /> : null}
+      {adding ? <AddDeviceSheet command={command} onClose={() => setAdding(false)} /> : null}
       {details !== null && detailsDevice !== null ? (
         <DeviceDetailsSheet
           kind={details}
           device={detailsDevice}
           onClose={() => setDetails(null)}
+          command={command}
         />
       ) : null}
     </section>
@@ -97,9 +110,27 @@ interface RowProps {
   onConnect: () => void;
 }
 
+/** Why the remembered device of [kind] is not connected, if its last attempt failed. */
+function failureOf(devices: Devices, kind: DeviceKind): string | null {
+  const device = rememberedOf(devices, kind);
+  if (device === null || standing(device) !== "not_connected") return null;
+  return problemText(device.problem);
+}
+
 function Row({ kind, devices, busy, onAdd, onDetails, onConnect }: RowProps) {
   const device = rememberedOf(devices, kind);
-  if (device === null) {
+  const now = device === null ? null : standing(device);
+  // Connect goes once the device is connecting: if it had the focus, the row that takes its
+  // place gets it, so the focus is not lost.
+  const pressed = useRef(false);
+  const details = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (now === null || now === "not_connected" || !pressed.current) return;
+    pressed.current = false;
+    if (focusWasLost()) details.current?.focus();
+  }, [now]);
+
+  if (device === null || now === null) {
     return (
       <div className={styles.row}>
         <DeviceIcon kind={kind} />
@@ -115,10 +146,14 @@ function Row({ kind, devices, busy, onAdd, onDetails, onConnect }: RowProps) {
   }
 
   const name = deviceName(kind, device);
-  const now = standing(device);
   if (now !== "not_connected") {
     return (
-      <button type="button" className={`${styles.row} ${styles.open}`} onClick={onDetails}>
+      <button
+        ref={details}
+        type="button"
+        className={`${styles.row} ${styles.open}`}
+        onClick={onDetails}
+      >
         <DeviceIcon kind={kind} />
         <span className={styles.texts}>
           <strong className={styles.title}>{KIND_TITLE[kind]}</strong>{" "}
@@ -134,14 +169,27 @@ function Row({ kind, devices, busy, onAdd, onDetails, onConnect }: RowProps) {
 
   return (
     <div className={styles.row}>
-      <button type="button" className={`${styles.open} ${styles.part}`} onClick={onDetails}>
+      <button
+        ref={details}
+        type="button"
+        className={`${styles.open} ${styles.part}`}
+        onClick={onDetails}
+      >
         <DeviceIcon kind={kind} />
         <span className={styles.texts}>
           <strong className={styles.title}>{KIND_TITLE[kind]}</strong>{" "}
           <span className={styles.detail}>{name} · not connected</span>
         </span>
       </button>
-      <SmallButton label={`Connect ${name}`} held={busy} onClick={onConnect}>
+      <SmallButton
+        label={`Connect ${name}`}
+        held={busy}
+        onClick={() => {
+          if (busy) return;
+          pressed.current = true;
+          onConnect();
+        }}
+      >
         Connect
       </SmallButton>
     </div>

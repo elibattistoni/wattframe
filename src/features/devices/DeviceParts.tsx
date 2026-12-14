@@ -19,3 +19,12 @@ export function StandingLabel({ standing }: { standing: Standing }) {
     </span>
   );
 }
+
+/**
+ * Whether the focus went nowhere: the control that had it was removed. True also when it
+ * is on something that is not a control, as after a removal in a dialog.
+ */
+export function focusWasLost(): boolean {
+  const active = document.activeElement;
+  return active === null || !active.matches("button, a, input, select, textarea, [tabindex]");
+}

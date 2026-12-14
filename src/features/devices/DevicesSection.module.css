@@ -29,7 +29,6 @@
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  border-bottom: 1px solid var(--color-border);
 }
 
 /* A row, or the part of one, that opens Device details. */
@@ -92,4 +91,20 @@
 
 .problem {
   color: var(--color-danger-text);
+}
+
+/* Why a remembered device's last connection failed, under its row. Empty while there is none. */
+.rowProblem {
+  font: var(--text-detail);
+  line-height: 1.4;
+  color: var(--color-danger-text);
+}
+
+.rowProblem:not(:empty) {
+  padding: 0 0 10px 52px;
+}
+
+/* The divider is the item's, so a failure line stays with its row. */
+.rows > li {
+  border-bottom: 1px solid var(--color-border);
 }

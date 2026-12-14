@@ -91,3 +91,20 @@
   font-weight: 600;
   color: var(--color-text);
 }
+
+/* Why the last connection failed, under the device's name. Empty while there is none. */
+.rowProblem {
+  display: block;
+  font: var(--text-detail);
+  line-height: 1.4;
+  color: var(--color-danger-text);
+}
+
+.standing {
+  flex: none;
+}
+
+/* Kept on the page while empty, so what it later says is announced; the sheet's gap stays one. */
+.problem:empty {
+  margin-top: -14px;
+}

@@ -161,6 +161,19 @@ function renderSection(devices: Devices | null) {
 const flush = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 const answer = (devices: Devices) => ({ done: true, state: stateWith(devices) });
 const section = () => screen.getByRole("region", { name: "Devices" });
+/** The search's own line, first of the sheet's status lines (each found row has one too). */
+const searchLine = (sheet: HTMLElement) => within(sheet).getAllByRole("status")[0]?.textContent;
+
+/** A promise the test settles when it wants. */
+function later<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  return { promise, resolve, reject };
+}
 
 test("nothing is shown until the engine is read, nor in a build without real devices", () => {
   renderSection(null);
@@ -295,7 +308,7 @@ test("Add device lists the trainers and straps found, connects one and stays ope
       { id: "D0:11:22:33:77:D1", name: null, kinds: ["cadence"] },
     ],
   });
-  expect(within(sheet).getByRole("status").textContent).toBe("Searching nearby… 2 found");
+  expect(searchLine(sheet)).toBe("Searching nearby… 2 found");
   const found = within(sheet).getByRole("list", { name: "Devices found" });
   expect(
     within(found)
@@ -331,7 +344,7 @@ test("a device that gives no name is named by its kind and the end of its addres
   });
   const sheet = screen.getByRole("dialog", { name: "Add device" });
   expect(within(sheet).getByText("Trainer 4F2A")).toBeTruthy();
-  expect(within(sheet).getByRole("status").textContent).toBe("Search finished · 1 found");
+  expect(searchLine(sheet)).toBe("Search finished · 1 found");
   fireEvent.click(within(sheet).getByRole("button", { name: "Search again" }));
   expect(fake.startSearch).toHaveBeenCalledTimes(2);
 });
@@ -396,4 +409,143 @@ test("a connected strap's details say it sends heart rate, with no trainer facts
     .getAllByRole("term")
     .map((term) => `${term.textContent}: ${term.nextElementSibling?.textContent}`);
   expect(facts).toEqual(["Sends: Heart rate"]);
+});
+
+test("one command at a time across Profile and its sheets", async () => {
+  renderSection(real({ trainer: trainer({ state: "idle", phase: "idle" }) }));
+  const connecting = later<ReturnType<typeof answer>>();
+  fake.connectDevice.mockReturnValue(connecting.promise);
+  fireEvent.click(within(section()).getByRole("button", { name: "Connect KICKR CORE 4F2A" }));
+
+  // Its name still opens Device details, but Forget waits for the Connect.
+  fireEvent.click(within(section()).getByRole("button", { name: /Smart trainer KICKR/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Forget device" }));
+  expect(fake.forgetDevice).not.toHaveBeenCalled();
+
+  connecting.resolve(answer(real({ trainer: trainer() })));
+  await flush();
+  fake.forgetDevice.mockResolvedValue(answer(simulatedDevices));
+  fireEvent.click(screen.getByRole("button", { name: "Forget device" }));
+  await flush();
+  expect(fake.forgetDevice).toHaveBeenCalledTimes(1);
+});
+
+test("a Forget that ends after its sheet closed does not close the next one", async () => {
+  renderSection(real({ trainer: trainer(), heartRate: strap() }));
+  const forgetting = later<ReturnType<typeof answer>>();
+  fake.forgetDevice.mockReturnValue(forgetting.promise);
+  fireEvent.click(within(section()).getByRole("button", { name: /Smart trainer KICKR/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Forget device" }));
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+
+  fireEvent.click(within(section()).getByRole("button", { name: /Heart rate monitor HRM-Pro/ }));
+  forgetting.resolve(answer(real({ heartRate: strap() })));
+  await flush();
+  expect(screen.getByRole("dialog", { name: "HRM-Pro 91C0" })).toBeTruthy();
+});
+
+test("a connection that fails after Connect says why, in Add device and in Profile", async () => {
+  renderSection(simulatedDevices);
+  fireEvent.click(within(section()).getByRole("button", { name: "Add device" }));
+  const sheet = screen.getByRole("dialog", { name: "Add device" });
+  searchSays({ devices: [{ ...KICKR, kinds: ["trainer"] }] });
+
+  const connecting = real({ trainer: trainer({ state: "reconnecting", phase: "connecting" }) });
+  fake.connectDevice.mockResolvedValue(answer(connecting));
+  fireEvent.click(within(sheet).getByRole("button", { name: "Connect KICKR CORE 4F2A" }));
+  await flush();
+  engineSays(stateWith(connecting));
+  engineSays(
+    stateWith(real({ trainer: trainer({ state: "idle", phase: "idle", problem: "no_answer" }) })),
+  );
+
+  const row = within(sheet).getAllByRole("listitem")[0] as HTMLElement;
+  expect(within(row).getByRole("status").textContent).toMatch(/It didn’t answer/);
+  expect(within(row).getByRole("button", { name: "Connect KICKR CORE 4F2A" })).toBeTruthy();
+
+  fireEvent.click(within(sheet).getByRole("button", { name: "Close" }));
+  const profileRow = within(section()).getAllByRole("listitem")[0] as HTMLElement;
+  expect(within(profileRow).getByRole("status").textContent).toMatch(/It didn’t answer/);
+});
+
+test("Connect keeps the focus on the row, in Profile and in Add device", async () => {
+  renderSection(real({ trainer: trainer({ state: "idle", phase: "idle" }) }));
+  const connecting = real({ trainer: trainer({ state: "reconnecting", phase: "connecting" }) });
+  fake.connectDevice.mockResolvedValue(answer(connecting));
+
+  const connect = within(section()).getByRole("button", { name: "Connect KICKR CORE 4F2A" });
+  connect.focus();
+  fireEvent.click(connect);
+  await flush();
+  engineSays(stateWith(connecting));
+  expect(document.activeElement).toBe(
+    within(section()).getByRole("button", { name: /Smart trainer KICKR CORE 4F2A Connecting/ }),
+  );
+
+  // Add device: the standing that takes Connect's place takes the focus.
+  engineSays(stateWith(simulatedDevices));
+  fireEvent.click(within(section()).getByRole("button", { name: "Add device" }));
+  const sheet = screen.getByRole("dialog", { name: "Add device" });
+  searchSays({ devices: [{ ...KICKR, kinds: ["trainer"] }] });
+  const add = within(sheet).getByRole("button", { name: "Connect KICKR CORE 4F2A" });
+  add.focus();
+  fireEvent.click(add);
+  await flush();
+  engineSays(stateWith(connecting));
+  expect(document.activeElement?.textContent).toBe("Connecting…");
+  expect(sheet.contains(document.activeElement)).toBe(true);
+});
+
+test("only the latest search start counts", async () => {
+  const first = later<DevicesState>();
+  fake.startSearch.mockReturnValueOnce(first.promise);
+  renderSection(simulatedDevices);
+  fireEvent.click(within(section()).getByRole("button", { name: "Add device" }));
+  const sheet = screen.getByRole("dialog", { name: "Add device" });
+  searchSays({ status: "finished", devices: [{ ...KICKR, kinds: ["trainer"] }] });
+
+  fireEvent.click(within(sheet).getByRole("button", { name: "Search again" }));
+  first.reject(new Error("late"));
+  await flush();
+  expect(within(sheet).queryByText("The search couldn’t start.")).toBeNull();
+  expect(within(sheet).getByText("KICKR CORE 4F2A")).toBeTruthy();
+});
+
+test("a refusal says why from the state the engine answered with", async () => {
+  renderSection(real({ trainer: trainer() }));
+  fireEvent.click(within(section()).getByRole("button", { name: /Smart trainer KICKR/ }));
+  // The screen has not heard of the waiting start yet; the engine's answer has.
+  fake.forgetDevice.mockResolvedValue({
+    done: false,
+    state: stateWith(real({ trainer: trainer() }), { starting: true }),
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Forget device" }));
+  await flush();
+  expect(screen.getByRole("alert").textContent).toBe(
+    "The trainer can be forgotten once the ride is over.",
+  );
+});
+
+test("Open Android settings that cannot open says so and keeps the instructions", async () => {
+  fake.openSettings.mockResolvedValue({
+    done: false,
+    state: {
+      version: 2,
+      permission: "refused",
+      bluetooth: "on",
+      status: "needs_permission",
+      failure: null,
+      devices: [],
+    },
+  });
+  renderSection(simulatedDevices);
+  fireEvent.click(within(section()).getByRole("button", { name: "Add device" }));
+  searchSays({ permission: "refused", status: "needs_permission" });
+  const sheet = screen.getByRole("dialog", { name: "Add device" });
+  fireEvent.click(within(sheet).getByRole("button", { name: "Open Android settings" }));
+  await flush();
+  expect(within(sheet).getByRole("alert").textContent).toMatch(/Couldn’t open Android settings/);
+  expect(
+    within(sheet).getByText("In settings: Permissions › Nearby devices › Allow."),
+  ).toBeTruthy();
 });

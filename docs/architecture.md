@@ -1149,7 +1149,19 @@ before, with no Devices section and a one-step welcome.
   caller of `startSearch` besides the wrapper (`devices.permission.test.ts`). The sheet stays
   open after a Connect, so a trainer and a strap are added in one go; a device found that is
   the remembered one of its kind shows its standing instead of Connect. Closing the sheet
-  stops the search.
+  stops the search. Only the latest start counts: the answer or failure of an earlier one
+  (before a Search again, or after the sheet closed) changes nothing.
+- **One command at a time, everywhere.** Profile's Devices makes one `useDeviceCommand` and
+  hands it to both sheets, so a Connect still on its way blocks a Forget in Device details,
+  also after a sheet was closed and opened again. A refusal says why from the state the engine
+  answered with, not from what the screen had heard. A Forget that ends after its sheet was
+  closed closes nothing.
+- **A connection that fails later says why.** The engine accepts a Connect at once and the
+  link fails afterwards (e.g. `no_answer`): the reason then shows under the device's row, in
+  Add device and in Profile, in a status line that is on the page all along so it is
+  announced.
+- **Focus.** When Connect disappears because the device is connecting, the focus moves to what
+  takes its place: the row's button in Profile, the standing in Add device.
 - **Only trainers and heart rate monitors are listed.** A device that is only a cadence sensor
   is left out, and there is no Cadence sensor row: the engine connects cadence sensors from the
   second WF-21 PR, which adds both (Elisa, 14 Dec 2026). A device that is a trainer and more is
@@ -1162,7 +1174,8 @@ before, with no Devices section and a one-step welcome.
   the engine has neither (Elisa, 14 Dec 2026). Forget closes the sheet. During a ride the
   engine refuses to change or forget the trainer, and the sheet says so.
 - **Permission refused and Bluetooth off** follow the boards A-Perm-NearbyDenied and
-  A-Sheet-BluetoothOff. Bluetooth off leaves out the board's "devices reconnect by themselves":
+  A-Sheet-BluetoothOff. If Android's settings or its Bluetooth dialog cannot open, the sheet
+  says so and keeps its instructions. Bluetooth off leaves out the board's "devices reconnect by themselves":
   only the rider connects (slice 7).
 - **First launch.** The welcome's second step, "Connect your trainer", opens the same sheet.
   The welcome still stays until the FTP is set: a trainer is not needed to build workouts.
@@ -1172,7 +1185,8 @@ Tested with the engine and the search faked (`DevicesSection.test.tsx`, `FirstLa
 and in the browser on the stand-ins (`e2e/devices.spec.ts`): a trainer and a strap in one open
 sheet, a restart (remembered, not connected), Disconnect and Forget across a restart, the
 settings route after a refusal, Bluetooth off, a release build, and the last control of each
-sheet above Android's buttons at 360 × 728 with no bounce.
+sheet above Android's buttons at 360 × 728 with no bounce, and a 64-character name in one word
+wrapping at 320 px (sheet title and first-launch step).
 
 ## Storage
 

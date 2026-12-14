@@ -1,24 +1,27 @@
+import { useEffect, useRef } from "react";
 import { useEngine } from "../../app/EngineContext";
 import type { DevicesState, FoundDevice } from "../../platform/devices";
-import type { DeviceKind } from "../../platform/engine";
+import type { DeviceKind, RememberedDevice } from "../../platform/engine";
 import { PrimaryButton, SecondaryButton, SmallButton } from "../../ui/Button";
 import { BluetoothIcon } from "../../ui/icons";
 import { Sheet } from "../../ui/Sheet";
-import { DeviceIcon, StandingLabel } from "./DeviceParts";
+import { DeviceIcon, focusWasLost, StandingLabel } from "./DeviceParts";
 import {
   connectAs,
   deviceName,
   KIND_TITLE,
+  problemText,
   rememberedOf,
   standing,
-  type Standing,
 } from "./deviceTexts";
-import { useDeviceCommand } from "./useDeviceCommand";
+import { useDeviceCommand, type DeviceCommand } from "./useDeviceCommand";
 import { useDeviceSearch } from "./useDeviceSearch";
 import styles from "./AddDeviceSheet.module.css";
 
 interface AddDeviceSheetProps {
   onClose: () => void;
+  /** The commands of the view that opened the sheet, so one runs at a time across both. */
+  command?: DeviceCommand;
 }
 
 /**
@@ -28,18 +31,13 @@ interface AddDeviceSheetProps {
  * Bluetooth off offers Android's own dialog. In either case the search starts by itself once
  * the way is clear (`DeviceSearch`).
  */
-export function AddDeviceSheet({ onClose }: AddDeviceSheetProps) {
+export function AddDeviceSheet({ onClose, command: given }: AddDeviceSheetProps) {
   const search = useDeviceSearch();
-  const command = useDeviceCommand();
+  const own = useDeviceCommand();
+  const command = given ?? own;
   const { state: engineState } = useEngine();
   const devices = engineState?.devices ?? null;
   const state = search.state;
-
-  /** Where a found device stands, if it is the remembered one of its kind. */
-  function standingOf(kind: DeviceKind, found: FoundDevice): Standing | null {
-    const remembered = devices === null ? null : rememberedOf(devices, kind);
-    return remembered !== null && remembered.id === found.id ? standing(remembered) : null;
-  }
 
   const listed = (state?.devices ?? []).flatMap((found) => {
     const kind = connectAs(found);
@@ -69,6 +67,7 @@ export function AddDeviceSheet({ onClose }: AddDeviceSheetProps) {
             Bluetooth devices. WattFrame uses it only for your trainer and sensors.
           </Note>
           <PrimaryButton onClick={search.openSettings}>Open Android settings</PrimaryButton>
+          <ActionProblem text={search.actionProblem} />
           <SecondaryButton onClick={onClose}>Not now</SecondaryButton>
           <p className={styles.hint}>In settings: Permissions › Nearby devices › Allow.</p>
         </>
@@ -78,6 +77,7 @@ export function AddDeviceSheet({ onClose }: AddDeviceSheetProps) {
             WattFrame needs it to reach your trainer and sensors.
           </Note>
           <PrimaryButton onClick={search.turnOnBluetooth}>Turn on Bluetooth</PrimaryButton>
+          <ActionProblem text={search.actionProblem} />
           <p className={styles.hint}>Android asks you to confirm.</p>
         </>
       ) : state?.status === "unavailable" ? (
@@ -95,32 +95,15 @@ export function AddDeviceSheet({ onClose }: AddDeviceSheetProps) {
         <>
           {listed.length === 0 ? null : (
             <ul aria-label="Devices found" className={styles.list}>
-              {listed.map(({ found, kind }) => {
-                const name = deviceName(kind, found);
-                const now = standingOf(kind, found);
-                return (
-                  <li key={found.id} className={styles.row}>
-                    <DeviceIcon kind={kind} />
-                    <span className={styles.texts}>
-                      <strong className={styles.name}>{name}</strong>
-                      <span className={styles.detail}>{KIND_TITLE[kind]}</span>
-                    </span>
-                    {now === null || now === "not_connected" ? (
-                      <SmallButton
-                        label={`Connect ${name}`}
-                        held={command.busy}
-                        onClick={() => {
-                          if (!command.busy) void command.connect(kind, found);
-                        }}
-                      >
-                        Connect
-                      </SmallButton>
-                    ) : (
-                      <StandingLabel standing={now} />
-                    )}
-                  </li>
-                );
-              })}
+              {listed.map(({ found, kind }) => (
+                <FoundRow
+                  key={found.id}
+                  found={found}
+                  kind={kind}
+                  remembered={devices === null ? null : rememberedOf(devices, kind)}
+                  command={command}
+                />
+              ))}
             </ul>
           )}
           {command.problem ? (
@@ -174,5 +157,73 @@ function Note({ title, children }: { title: string; children: React.ReactNode })
         <strong className={styles.noteTitle}>{title}</strong> {children}
       </p>
     </div>
+  );
+}
+
+interface FoundRowProps {
+  found: FoundDevice;
+  kind: DeviceKind;
+  /** The remembered device of [kind], whichever it is. */
+  remembered: RememberedDevice | null;
+  command: DeviceCommand;
+}
+
+/**
+ * A device the search found. Once it is the remembered one and connecting or connected, its
+ * standing takes Connect's place; if Connect had the focus, the standing takes it, so the
+ * focus is not lost. If the connection then fails, the reason shows under its name.
+ */
+function FoundRow({ found, kind, remembered, command }: FoundRowProps) {
+  const name = deviceName(kind, found);
+  const mine = remembered !== null && remembered.id === found.id ? remembered : null;
+  const now = mine === null ? null : standing(mine);
+  const connectShown = now === null || now === "not_connected";
+  const problem = mine !== null && now === "not_connected" ? problemText(mine.problem) : null;
+  const pressed = useRef(false);
+  const standingRef = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    if (connectShown || !pressed.current) return;
+    pressed.current = false;
+    if (focusWasLost()) standingRef.current?.focus();
+  }, [connectShown]);
+
+  return (
+    <li className={styles.row}>
+      <DeviceIcon kind={kind} />
+      <span className={styles.texts}>
+        <strong className={styles.name}>{name}</strong>
+        <span className={styles.detail}>{KIND_TITLE[kind]}</span>
+        <span role="status" className={styles.rowProblem}>
+          {problem}
+        </span>
+      </span>
+      {connectShown || now === null ? (
+        <SmallButton
+          label={`Connect ${name}`}
+          held={command.busy}
+          onClick={() => {
+            if (command.busy) return;
+            pressed.current = true;
+            void command.connect(kind, found);
+          }}
+        >
+          Connect
+        </SmallButton>
+      ) : (
+        <span ref={standingRef} tabIndex={-1} className={styles.standing}>
+          <StandingLabel standing={now} />
+        </span>
+      )}
+    </li>
+  );
+}
+
+/** What Open Android settings or Turn on Bluetooth could not do, told as it happens. */
+function ActionProblem({ text }: { text: string | null }) {
+  return (
+    <p role="alert" className={styles.problem}>
+      {text}
+    </p>
   );
 }

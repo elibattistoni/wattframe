@@ -1,24 +1,35 @@
 import { useRef, useState } from "react";
 import { useEngine } from "../../app/EngineContext";
-import { engine, type CommandAnswer, type DeviceKind } from "../../platform/engine";
+import {
+  engine,
+  type CommandAnswer,
+  type DeviceKind,
+  type EngineState,
+} from "../../platform/engine";
+
+export type DeviceCommand = ReturnType<typeof useDeviceCommand>;
+
+/** Whether a ride exists or a start waits: the trainer cannot change then. */
+const riding = (state: EngineState) => state.rideId !== null || state.starting;
 
 /**
  * The rider's Connect, Disconnect and Forget, one at a time: a tap while one is on its way does
  * nothing. After each answer the engine's state is read again, so the screen shows the device
  * as the command left it. What went wrong is said until the next command.
+ *
+ * Profile's Devices makes one and hands it to the sheets it opens, so a command started in one
+ * place blocks the others too, also after a sheet was closed and opened again.
  */
 export function useDeviceCommand() {
-  const { state, refresh } = useEngine();
+  const { refresh } = useEngine();
   const running = useRef(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
-  /** Whether a ride exists or a start waits: the trainer cannot change then. */
-  const riding = state !== null && (state.rideId !== null || state.starting);
-
   async function run(
     command: () => Promise<CommandAnswer>,
-    refused: string,
+    /** What a refusal says, from the state the engine answered with. */
+    refused: (state: EngineState) => string,
     failed: string,
   ): Promise<boolean> {
     if (running.current) return false;
@@ -27,7 +38,7 @@ export function useDeviceCommand() {
     setProblem(null);
     try {
       const answer = await command();
-      if (!answer.done) setProblem(refused);
+      if (!answer.done) setProblem(refused(answer.state));
       return answer.done;
     } catch {
       setProblem(failed);
@@ -46,23 +57,25 @@ export function useDeviceCommand() {
     connect: (kind: DeviceKind, found?: { id: string; name: string | null }) =>
       run(
         () => engine.connectDevice(found ? { kind, id: found.id, name: found.name } : { kind }),
-        kind === "trainer" && riding
-          ? "The trainer can change once the ride is over."
-          : "Couldn’t connect it.",
+        (state) =>
+          kind === "trainer" && riding(state)
+            ? "The trainer can change once the ride is over."
+            : "Couldn’t connect it.",
         "Couldn’t connect it. Try again.",
       ),
     disconnect: (kind: DeviceKind) =>
       run(
         () => engine.disconnectDevice({ kind }),
-        "Couldn’t disconnect it.",
+        () => "Couldn’t disconnect it.",
         "Couldn’t disconnect it. Try again.",
       ),
     forget: (kind: DeviceKind) =>
       run(
         () => engine.forgetDevice({ kind }),
-        kind === "trainer" && riding
-          ? "The trainer can be forgotten once the ride is over."
-          : "Couldn’t forget it.",
+        (state) =>
+          kind === "trainer" && riding(state)
+            ? "The trainer can be forgotten once the ride is over."
+            : "Couldn’t forget it.",
         "Couldn’t forget it. Try again.",
       ),
   };
