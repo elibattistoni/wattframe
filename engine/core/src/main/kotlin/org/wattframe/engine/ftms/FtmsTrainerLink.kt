@@ -35,7 +35,9 @@ import org.wattframe.engine.ble.GattQueue
  * written on and only for the request it names: a reply to Set Target Power answers a target,
  * a reply to Request Control answers a request for control, and anything else is dropped. A
  * release (FTMS Reset) asked for while a target waits goes out after that target's answer;
- * its own answer is used up here and never passed on. A release refused, or without an answer
+ * its own answer is used up here and never passed on. A release reaches the trainer only if
+ * the app holds control when its turn comes; otherwise it is skipped (`reset_skipped`), since
+ * the trainer would refuse it (WF-34). A release refused, or without an answer
  * in [RELEASE_TIMEOUT_MS], drops the connection: the trainer may still hold the app's last
  * target, and a late answer cannot be taken for the answer to a later request. Targets and requests for control are timed by the engine.
  *
@@ -109,6 +111,14 @@ class FtmsTrainerLink(
         private set
     override var hasControl = false
         private set
+
+    /**
+     * The trainer granted the app control on this connection, and nothing took it away since:
+     * the app's own Reset, a "not permitted", a refused request, the trainer's status. Unlike
+     * [hasControl], which already counts a Reset that still waits in the queue, it says whether
+     * a Reset written now would be accepted.
+     */
+    private var owns = false
 
     var phase = Phase.IDLE
         private set
@@ -319,6 +329,7 @@ class FtmsTrainerLink(
         written = null
         partial = null
         hasControl = false
+        owns = false
         supportsTargetPower = false
         features = null
         powerRange = null
@@ -416,6 +427,7 @@ class FtmsTrainerLink(
         supportsTargetPower = f?.takesTargetPower == true && range != null
         if (f?.measuresCadence == true) cadenceKnownFor = address
         hasControl = false
+        owns = false
         attempts = 0
         retrying = false
         invalidatedWithReconnect = false
@@ -465,6 +477,7 @@ class FtmsTrainerLink(
 
     private fun controlLost(detail: String) {
         event("control_lost", detail)
+        owns = false
         if (!hasControl) return
         hasControl = false
         listener?.onControlLost()
@@ -485,9 +498,15 @@ class FtmsTrainerLink(
         return true
     }
 
+    /**
+     * FTMS Reset: it gives the resistance back to the trainer and costs the app its control.
+     * It is written only if the app still holds control when its turn comes ([owns]): the
+     * trainer refuses a Reset from an app without control, and a refused Reset drops the
+     * connection. A second release, one after a refused request or a "not permitted", one on
+     * a new connection: none is written.
+     */
     override fun release() {
         if (phase != Phase.READY) return
-        // FTMS Reset gives the resistance back to the trainer and costs the app its control.
         hasControl = false
         send(Request(Kind.RELEASE, Ftms.OP_RESET, Ftms.reset()))
     }
@@ -501,9 +520,15 @@ class FtmsTrainerLink(
     private fun writeNext() {
         if (written != null) return
         val q = queue ?: return
-        val next = requests.removeFirstOrNull() ?: return
-        written = next
         val mine = generation
+        var next = requests.removeFirstOrNull() ?: return
+        while (next.kind == Kind.RELEASE && !owns) {
+            // The trainer would refuse it: the app has no control to give back.
+            event("reset_skipped", "reason=no_control")
+            if (mine != generation) return // the observer dropped the connection
+            next = requests.removeFirstOrNull() ?: return
+        }
+        written = next
         event("cp_write", describe(next))
         if (mine != generation) return // the observer dropped the connection
         if (next.kind == Kind.RELEASE) {
@@ -539,6 +564,7 @@ class FtmsTrainerLink(
                 releaseTimer?.cancel()
                 releaseTimer = null
                 hasControl = false
+                owns = false
                 if (result != Ftms.RESULT_SUCCESS) {
                     // The trainer may still hold the app's last target: drop the connection.
                     lost(Problem.LOST, "release_failed", detail)
@@ -549,9 +575,14 @@ class FtmsTrainerLink(
                 // A reset queued after this request takes the control away again: a grant
                 // that arrives before it does not count.
                 hasControl = result == Ftms.RESULT_SUCCESS && requests.none { it.kind == Kind.RELEASE }
+                // ...but a reset that waits needs it: it is written only if this was granted.
+                owns = result == Ftms.RESULT_SUCCESS
             }
             Kind.TARGET -> {
-                if (result == Ftms.RESULT_CONTROL_NOT_PERMITTED) hasControl = false
+                if (result == Ftms.RESULT_CONTROL_NOT_PERMITTED) {
+                    hasControl = false
+                    owns = false
+                }
             }
         }
         val answer = when (result) {

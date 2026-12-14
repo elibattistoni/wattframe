@@ -984,6 +984,9 @@ test("a ride on hold after an interruption says why, and offers Resume and End a
 
   expect(screen.getByText("Ride paused at 1:05")).toBeTruthy();
   expect(screen.getByText("WattFrame was interrupted · Resume when you are ready")).toBeTruthy();
+  // The engine released the trainer: the target is what Resume will apply.
+  expect(screen.getByText("after Resume", { exact: false }).textContent).toBe("170 W after Resume");
+  expect(screen.queryByText("Target", { exact: false })).toBeNull();
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.queryByRole("button", { name: "Pause" })).toBeNull();
   expect(screen.queryByRole("button", { name: /Increase target/ })).toBeNull();

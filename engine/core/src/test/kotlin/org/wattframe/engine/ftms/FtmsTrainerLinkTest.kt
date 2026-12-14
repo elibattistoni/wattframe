@@ -71,6 +71,15 @@ class FtmsTrainerLinkTest {
         return c
     }
 
+    /** Ready, and the trainer granted the app control. */
+    private fun controlled(): FakeGattConnection {
+        val c = ready()
+        link.requestControl()
+        c.reply(Packets.GRANTED)
+        heard.clear()
+        return c
+    }
+
     /** The control point writes so far, as hex. */
     private fun FakeGattConnection.cpWrites(): List<String> =
         started.filter { it.kind == "write" && it.id == Ftms.CONTROL_POINT }.map { it.toString().substringAfterLast(' ') }
@@ -378,16 +387,86 @@ class FtmsTrainerLinkTest {
 
     @Test
     fun `a request for control after a release goes out after the reset's answer`() {
-        val c = ready()
+        val c = controlled()
         link.release()
         link.requestControl()
-        assertEquals(listOf("01"), c.cpWrites())
+        assertEquals(listOf("00", "01"), c.cpWrites())
         c.reply(Packets.RESET_OK)
         assertTrue(heard.isEmpty(), "the reset's answer is not the control's")
-        assertEquals(listOf("01", "00"), c.cpWrites())
+        assertEquals(listOf("00", "01", "00"), c.cpWrites())
         c.reply(Packets.GRANTED)
         assertEquals(listOf("control SUCCESS"), heard)
         assertTrue(link.hasControl)
+    }
+
+    // ------------------------------------------------- a Reset needs control (WF-34)
+
+    @Test
+    fun `a release without control is not written`() {
+        val c = ready()
+        link.release()
+        assertEquals(emptyList(), c.cpWrites())
+        assertTrue(events.contains("reset_skipped reason=no_control"))
+        assertEquals(LinkState.READY, link.state)
+    }
+
+    @Test
+    fun `a second release is not written, because the first one cost the control`() {
+        val c = controlled()
+        link.release()
+        c.reply(Packets.RESET_OK)
+        link.release()
+        assertEquals(listOf("00", "01"), c.cpWrites())
+        assertEquals(LinkState.READY, link.state)
+    }
+
+    @Test
+    fun `a release that waits behind a request for control is written after a grant`() {
+        val c = ready()
+        link.requestControl()
+        link.release()
+        assertFalse(link.hasControl, "the reset that waits takes it away again")
+        c.reply(Packets.GRANTED)
+        assertEquals(listOf("00", "01"), c.cpWrites())
+        c.reply(Packets.RESET_OK)
+        assertFalse(link.hasControl)
+    }
+
+    @Test
+    fun `a release that waits behind a refused request for control is not written`() {
+        val c = ready()
+        link.requestControl()
+        link.release()
+        c.reply(Packets.CONTROL_REFUSED)
+        assertEquals(listOf("00"), c.cpWrites())
+        assertEquals(LinkState.READY, link.state)
+    }
+
+    @Test
+    fun `a release that waits behind a target refused for lack of control is not written`() {
+        val c = controlled()
+        link.setTargetPower(200)
+        link.release()
+        c.reply(Packets.TARGET_NOT_PERMITTED)
+        assertEquals(listOf("00", "05c800"), c.cpWrites())
+        assertEquals(LinkState.READY, link.state)
+    }
+
+    @Test
+    fun `a release after the trainer said the control was lost is not written`() {
+        val c = controlled()
+        c.notify(Ftms.MACHINE_STATUS, bytes(Packets.STATUS_CONTROL_LOST))
+        link.release()
+        assertEquals(listOf("00"), c.cpWrites())
+    }
+
+    @Test
+    fun `a release on a new connection is not written, because control does not outlive one`() {
+        val c = controlled()
+        c.disconnected(8)
+        val again = readyAt(trainer, Packets.FEATURE_ERG)
+        link.release()
+        assertEquals(emptyList(), again.cpWrites())
     }
 
     @Test
@@ -407,7 +486,7 @@ class FtmsTrainerLinkTest {
 
     @Test
     fun `a release whose write the phone refuses drops the connection`() {
-        val c = ready()
+        val c = controlled()
         link.release()
         c.answer(ok = false)
         assertTrue(c.closed)
@@ -417,7 +496,7 @@ class FtmsTrainerLinkTest {
 
     @Test
     fun `a release without an answer drops the connection`() {
-        val c = ready()
+        val c = controlled()
         link.release()
         c.answer()
         time.advance(FtmsTrainerLink.RELEASE_TIMEOUT_MS - 1)
@@ -726,7 +805,8 @@ class FtmsTrainerLinkTest {
 
     @Test
     fun `a listener that drops the link from inside a callback ends that connection cleanly`() {
-        val c = ready()
+        // With control, so the reset would be written if the queue went on too early.
+        val c = controlled()
         link.listener = object : TrainerListener {
             override fun onLinkState(state: LinkState) {}
 
@@ -741,7 +821,7 @@ class FtmsTrainerLinkTest {
         link.setTargetPower(200)
         link.release()
         c.reply(Packets.TARGET_OK)
-        assertEquals(listOf("05c800"), c.cpWrites(), "the reset did not go to a dropped connection")
+        assertEquals(listOf("00", "05c800"), c.cpWrites(), "the reset did not go to a dropped connection")
         assertEquals(LinkState.IDLE, link.state)
     }
 }

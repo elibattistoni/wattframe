@@ -51,6 +51,7 @@ object Packets {
     const val TARGET_NOT_PERMITTED = "800505"
     const val TARGET_INVALID = "800503"
     const val RESET_OK = "800101"
+    const val RESET_NOT_PERMITTED = "800105"
     const val STATUS_CONTROL_LOST = "ff"
     const val STATUS_RESET = "01"
 }
