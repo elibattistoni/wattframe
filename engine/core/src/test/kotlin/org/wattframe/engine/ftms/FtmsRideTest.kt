@@ -75,6 +75,41 @@ class FtmsRideTest {
     }
 
     @Test
+    fun `a hold after an interruption resets the trainer once, and End sends no second Reset`() {
+        connected()
+        plan(100, 150)
+        time.advance(10_000)
+        engine.holdForInterruption()
+        time.advance(5_000)
+        assertNull(trainer.holdingW, "nobody may be on the bike: the resistance went back to the trainer")
+        assertEquals(listOf("00", "056400", "01"), trainer.writes())
+
+        engine.end()
+        time.advance(5_000)
+        assertEquals(listOf("00", "056400", "01"), trainer.writes())
+        assertEquals(LinkState.READY, link.state, "the trainer stays connected for the next ride")
+    }
+
+    @Test
+    fun `a trainer gone silent is reset, and Resume asks for control before the target`() {
+        connected()
+        plan(100, 150)
+        time.advance(10_000)
+        trainer.silent = true
+        time.advance(7_000)
+        assertEquals(HoldReason.TRAINER_SILENT, engine.snapshot().holdReason)
+        assertNull(trainer.holdingW)
+        assertEquals(listOf("00", "056400", "01"), trainer.writes())
+
+        trainer.silent = false
+        time.advance(1_000)
+        engine.resume()
+        time.advance(1_000)
+        assertEquals(RideState.RUNNING, engine.snapshot().state)
+        assertEquals(listOf("00", "056400", "01", "00", "056400"), trainer.writes())
+    }
+
+    @Test
     fun `a quick Pause and Resume while a target waits keeps every request in order`() {
         connected()
         trainer.replyMs = 400

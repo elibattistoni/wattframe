@@ -286,8 +286,138 @@ class SessionEngineTest {
         b.time.advance(120_000)
         assertEquals(5_000, b.snap.workoutMs)
         assertEquals(listOf(100), b.trainer.targetsReceived)
-        assertEquals(0, b.trainer.releases)
+        assertEquals(1, b.trainer.releases)
         assertFalse(b.engine.holdForInterruption())
+    }
+
+    // ------------------------------------------- what a hold does to the resistance
+
+    @Test
+    fun `a hold after an interruption releases the resistance, as Pause does`() {
+        val b = Bench()
+        b.startPlan(steady(60, 100), steady(60, 150))
+        b.time.advance(5_000)
+        assertEquals(100, b.snap.appliedW)
+        assertTrue(b.engine.holdForInterruption())
+
+        assertEquals(1, b.trainer.releases)
+        // The trainer no longer holds the target: nothing claims it does.
+        assertNull(b.snap.appliedW)
+        assertEquals(100, b.snap.targetW)
+        val events = b.log.events.map { it.type }
+        assertTrue(events.indexOf(Events.HOLD) < events.indexOf(Events.RELEASE))
+    }
+
+    @Test
+    fun `a hold after the engine did not run releases the resistance`() {
+        val b = Bench()
+        b.startPlan(steady(60, 100))
+        b.time.advance(5_000)
+        b.time.freeze(4_000)
+        b.time.runDue()
+
+        assertEquals(HoldReason.INTERRUPTED, b.snap.holdReason)
+        assertEquals(1, b.trainer.releases)
+        assertNull(b.snap.appliedW)
+    }
+
+    @Test
+    fun `a hold after the trainer went silent releases the resistance`() {
+        val b = Bench()
+        b.startPlan(steady(60, 100))
+        b.time.advance(10_000)
+        b.trainer.silent = true
+        b.time.advance(6_000)
+
+        assertEquals(HoldReason.TRAINER_SILENT, b.snap.holdReason)
+        assertEquals(1, b.trainer.releases)
+        assertNull(b.snap.appliedW)
+        // Released once: the hold sends nothing more, however long it lasts.
+        b.time.advance(60_000)
+        assertEquals(1, b.trainer.releases)
+        assertEquals(listOf(100), b.trainer.targetsReceived)
+    }
+
+    @Test
+    fun `a hold after the trainer was lost sends nothing to it, also once it is back`() {
+        val b = Bench()
+        b.startPlan(steady(60, 100))
+        b.time.advance(5_000)
+        b.trainer.disconnect()
+        b.trainer.reconnect()
+        b.time.advance(10_000)
+
+        assertEquals(HoldReason.TRAINER_DISCONNECTED, b.snap.holdReason)
+        assertEquals(0, b.trainer.releases)
+    }
+
+    @Test
+    fun `a hold for lost control does not release a trainer another app may control`() {
+        val b = Bench()
+        b.startPlan(steady(60, 100))
+        b.time.advance(5_000)
+        b.trainer.loseControl()
+
+        assertEquals(HoldReason.CONTROL_UNAVAILABLE, b.snap.holdReason)
+        assertEquals(0, b.trainer.releases)
+    }
+
+    @Test
+    fun `Resume after a hold that released the trainer asks for control, then applies the target`() {
+        val b = Bench()
+        b.trainer.releaseDropsControl = true
+        b.startPlan(steady(60, 100), steady(60, 150))
+        b.time.advance(5_000)
+        b.engine.holdForInterruption()
+        assertFalse(b.trainer.hasControl)
+
+        assertTrue(b.engine.resume())
+        assertEquals(1, b.trainer.controlRequests)
+        b.time.advance(200)
+        assertEquals(RideState.RUNNING, b.snap.state)
+        assertEquals(listOf(100, 100), b.trainer.targetsReceived)
+        assertEquals(100, b.snap.appliedW)
+        assertEquals(5_000, b.log.eventsOf(Events.RESUME).single().workoutMs)
+    }
+
+    @Test
+    fun `End after a hold that released the trainer does not release it again`() {
+        val b = Bench()
+        b.startPlan(steady(60, 100))
+        b.time.advance(5_000)
+        b.engine.holdForInterruption()
+        assertTrue(b.engine.end())
+
+        assertEquals(1, b.trainer.releases)
+        assertEquals(1, b.log.eventsOf(Events.RELEASE).size)
+    }
+
+    @Test
+    fun `End after Pause does not release the trainer again`() {
+        val b = Bench()
+        b.startPlan(steady(60, 100))
+        b.time.advance(5_000)
+        b.engine.pause()
+        assertTrue(b.engine.end())
+
+        assertEquals(1, b.trainer.releases)
+    }
+
+    @Test
+    fun `a target sent after a release makes the next Pause or End release again`() {
+        val b = Bench()
+        b.startPlan(steady(60, 100))
+        b.time.advance(5_000)
+        b.engine.pause()
+        b.engine.resume()
+        b.time.advance(1_000)
+        b.engine.pause()
+        assertEquals(2, b.trainer.releases)
+
+        b.engine.resume()
+        b.time.advance(1_000)
+        assertTrue(b.engine.end())
+        assertEquals(3, b.trainer.releases)
     }
 
     @Test
