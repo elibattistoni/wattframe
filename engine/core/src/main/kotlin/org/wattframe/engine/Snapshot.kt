@@ -40,6 +40,10 @@ data class Snapshot(
      * ride yet: it begins when control is granted, or never.
      */
     val starting: Boolean = false,
+    /** The cadence sensor's connection; null when there is no sensor link. */
+    val cadenceSensor: LinkState? = null,
+    /** Where [cadenceRpm] comes from; null until the trainer was first READY. */
+    val cadenceSource: CadenceSource? = null,
 )
 
 /** How a ride ended, handed to the listener once. */

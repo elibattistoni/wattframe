@@ -15,7 +15,6 @@ import org.wattframe.engine.SessionEngine
 import org.wattframe.engine.StartResult
 import org.wattframe.engine.VirtualTime
 import org.wattframe.engine.ble.FakeGattClient
-import org.wattframe.engine.ble.FakeGattConnection
 import org.wattframe.engine.ble.bytes
 import org.wattframe.engine.steady
 

@@ -846,6 +846,96 @@ long a real strap takes to come back after a dropout and after the screen is loc
 no attempt follows the end of a ride. Deferred to the phone checks of WF-29, after slices 10
 and 11.
 
+## Cadence sensor
+
+The real cadence sensor link (R0.3 slice 6): a sensor's Cycling Speed and Cadence service
+(CSC, 0x1816) over the Bluetooth layer, for a trainer that sends no cadence. It is in
+`engine/core/cadence/`, with no Android code. Nothing creates it yet: whichever of slice 6
+(WF-20) and slice 7 (WF-21) merges second creates it in `EngineHost` and passes it to the
+engine, as for the heart rate monitor.
+
+| File                         | What it holds                                                               |
+| ---------------------------- | --------------------------------------------------------------------------- |
+| `CscMeasurement.kt`          | Reading CSC Measurement (0x2A5B) and CSC Feature (0x2A5C); `CrankCadence`   |
+| `CadenceSensorConnection.kt` | The `CadenceLink`: connect, read what it measures, notifications, try again |
+
+**The connection** follows the heart rate monitor's rules above, unchanged: the rider
+connects and disconnects it, it connects again by itself only during a ride
+(`CadenceLink.setRideActive`, from the engine's `begin` and `finish`), attempts alternate
+direct and background, every step has a time limit, and a step does its own work, then tells
+the listener, then the event, with the same `generation` guard. It is a copy of
+`HeartRateConnection` with a different service, not a shared base class: that code went
+through two review rounds and is untouched. A fix to one of the two belongs in both. What
+differs:
+
+- **It reads CSC Feature** before switching on notifications. A sensor that measures only
+  the wheel (a speed sensor), or a device without the service, is given up (`no_cadence`),
+  ride or no ride. A sensor without CSC Feature (the standard requires it) is used all the
+  same; a failed read counts as a lost connection.
+- **Events** are `cadence_connect_attempt`, `cadence_connected`, `cadence_ready`,
+  `cadence_failed`, `cadence_given_up`, `cadence_stopped`.
+
+**The cadence** (`CrankCadence`, one per connection). A sensor sends counters, not a cadence:
+the crank's turns so far and the time of the last turn (in 1/1024 s), about once a second.
+
+- **A new turn gives the cadence:** the turns since the last reading over the time between
+  them, both modulo 2^16 (the counters wrap around).
+- **0 rpm is a crank standing still:** the sensor keeps sending the same reading, and no new
+  turn came for 3 s. Before that the last cadence stays: at 30 rpm a turn comes every 2 s.
+- **Missing is a sensor that sends nothing:** the engine counts a cadence older than 3 s as
+  missing, as for the trainer and the heart rate.
+- **Counting needs a known start.** The first reading of a connection, and the first after
+  more than 3 s without any, hold a turn of unknown age: the crank may have stood still for
+  longer than the sensor's clock takes to wrap (64 s), and one turn after it could then look
+  like a cadence. So the first new turn only sets the start; the cadence comes from the next.
+- **A reading that is not a cadence gives nothing, and drops the one before** (Codex review
+  round 1): a turn without time, a time without a turn, more than 250 rpm, or the first turn
+  more than 3 s after the last (pedalling again after a stop, a crank still for longer than
+  the sensor's clock wraps). The link passes nothing on, so the engine lets the last cadence
+  age out after 3 s instead of taking it as new: a sensor whose time is stuck never keeps an
+  old cadence on screen. Counting starts afresh from it. A packet without crank data is
+  skipped.
+
+**Which cadence the engine uses** (`SessionEngine`, `CadenceSource`):
+
+- **The trainer's, if it sends one; the sensor's only if it does not.** The source is chosen
+  when the trainer is READY (or when the engine starts, if it already is), by
+  `TrainerLink.sendsCadence`, and becomes the trainer when a trainer packet carries a cadence. With a trainer that sends cadence the sensor is never
+  used, also when the trainer says 0 rpm.
+- **A gap never changes the source.** A trainer lost, silent or older than 3 s leaves the
+  cadence missing; the sensor does not fill in.
+- **The sensor never hides a silent trainer.** Its readings are not trainer data: the gap
+  rule (`NO_DATA_MS`), the hold and Resume look at trainer packets only. During a hold on a
+  trainer without cadence the sensor's cadence is still shown: it is the rider's.
+- **A sensor that drops out changes only the cadence**, as for the heart rate: missing once
+  its value is older than 3 s, or at once when the link is not READY; the ride goes on.
+- **Recording**, unchanged format (version 1): `cadence_rpm` holds the chosen source's
+  cadence. With a sensor link, the ride's events say the source at the start
+  (`cadence_source source=trainer|sensor|unknown`), each change (`... reason=trainer_ready|trainer_cadence`)
+  and the sensor's state (`cadence_link state=…`). Without a sensor link nothing of this is
+  written, and the cadence is the trainer's as before.
+- **The snapshot** gives `cadenceSource` and `cadenceSensor` (the link's state). The bridge
+  does not pass them to the interface yet: the screens that show them come with slices 8 and 9.
+
+Decisions (14 Dec 2026):
+
+- **The choice of source is in the engine, in this slice** (Elisa), not in slice 7 as planned
+  on 13 Dec: that plan avoided WF-18's trainer changes, merged now, and the rule "the sensor
+  never overwrites the trainer" can only be tested where the choice is made.
+- **The trainer's word first, its packets second.** Fitness Machine Feature says before any
+  packet whether cadence comes, so the source does not flip at the first packet; a packet
+  with a cadence overrides a wrong feature bit.
+- **0 rpm only after 3 s of the same reading while the sensor sends**, never from silence:
+  "no invented values".
+- **A copy of the heart rate link, not a shared base class**, so that reviewed code stays as
+  it is; to merge into one when a third read-only sensor comes.
+
+Not verified without a device: whether the KICKR CORE sets "Cadence Supported" (it sends a
+cadence, so it is the source either way); a real sensor's packets, how often it sends while
+the crank stands still and whether it stops sending; a sensor that is speed and cadence in
+one; a trainer without cadence with a sensor in a real ride. Deferred to the phone checks of
+WF-29.
+
 ## Trainer link (FTMS)
 
 The real trainer (R0.3 slice 4): `engine/core` `ftms/`, on the Bluetooth layer above. It
@@ -908,8 +998,13 @@ trainer).
   not carry is null. A reading split over several packets (the "more data" flag) is passed on
   once, when its last packet arrives. A packet in which a field WattFrame reads (cadence,
   power) does not fit is skipped, and the split reading it ended with it; fields after the
-  power are not checked. The
-  trainer's cadence is the one slice 7 uses (14 Dec 2026).
+  power are not checked. The trainer's cadence is the one slice 7 uses (14 Dec 2026).
+- **Does it send cadence?** `sendsCadence`: the trainer says so (bit 1, "Cadence Supported",
+  of Fitness Machine Feature's first field), or it has sent a cadence. Either counts for that
+  trainer's address across its connections, so neither a reconnect whose features cannot be
+  read nor a trainer whose feature bits are wrong hands its cadence to a sensor; connecting
+  another trainer forgets it. The `ready` event says it (`cadence=true|false`). The engine uses a cadence
+  sensor only when it is false (see "Cadence sensor").
 - **Recording.** The link reports what happens through `observer` (`connect_attempt`,
   `ready` with features and range, `cp_write`, `cp_response`, `release_failed`,
   `control_lost`, ...), written into the ride's events with the prefix `ftms_` by
@@ -1755,7 +1850,10 @@ while one exists.
   large ("—" when missing, never 0), "Target 170 W" and the zone of the target ("Z3
   Tempo", `ZoneTag`, from the Profile FTP); "In zone" and the values the rider chose (see
   "Shown while riding" below); the full-width Pause; in free mode "Ride in" (the ±5 W
-  stepper and the zone tiles) and "This ride so far" (boards 2, 2b, 2c). In plan mode `PlannedRide` takes the place of
+  stepper and the zone tiles) and "This ride so far" (boards 2, 2b, 2c). Under 360 px the
+  target's watts always take a line of their own under "Target" (or above "after Resume"):
+  beside a three-digit power, "Target 155 W" on one line does not fit 320 px, and a target
+  that wrapped only for some values moved Pause (WF-31). In plan mode `PlannedRide` takes the place of
   the title, the power and the values (below), with board 3's own and the same sliders icon
   (`ShownWhileRidingButton`); the buttons, the notices and the sheets are the same in both
   modes.
@@ -1800,7 +1898,8 @@ while one exists.
     one line), "Block ends in" (the step's `stepRemainingMs`; on hold "Left in block"),
     the values chosen in "Shown while riding" (Workout left is `totalMs − workoutMs`, In
     block the step's `stepElapsedMs`; Energy comes from `RidingView`'s totals); the graph
-    below.
+    below. Under 360 px those values take one column, one a row: two columns are 69 px each
+    at 320 px, and a time over an hour ("1:09:58") needs 88 (WF-31).
   - **The block list** (`planProgress.ts`) has **one row for each step**, as the board
     shows them: an intervals block is a row for every work and every recovery, the work
     marked "189 W · 2/3". The rounds are counted from the steps that share a block index
@@ -2086,7 +2185,8 @@ together with the font sizes. `e2e/text-size.spec.ts` checks all of this on the 
 running into another, also for graphs at the limit (two interval blocks side by side, a
 2:04:30 workout, a ride with a sprint). Where 13 px text did not fit under 360 px, the layout
 gives way, not the size: the zone lists use 30 px badges and narrower gaps, and at 320 px the
-"Ride in" hint takes two lines.
+"Ride in" hint takes two lines, the free ride's target puts its watts on their own line
+and the planned ride's values take one column.
 
 The background colour is repeated in three places that are read before any CSS loads:
 `index.html` (theme colour), `capacitor.config.json` (web view background) and

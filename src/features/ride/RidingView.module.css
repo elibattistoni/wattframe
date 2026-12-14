@@ -118,6 +118,17 @@
   color: var(--color-text);
 }
 
+/*
+ * Under 360 px a three-digit power and "Target 155 W" do not fit side by side (293 px for
+ * 288 at 320 px): the target would wrap only for some values and move Pause (WF-31). There
+ * the watts always take their own line, so the row has one height whatever the numbers.
+ */
+@media (max-width: 359px) {
+  .target strong {
+    display: block;
+  }
+}
+
 .metrics {
   margin: var(--space-4) var(--gutter) 0;
   padding-top: var(--space-3);

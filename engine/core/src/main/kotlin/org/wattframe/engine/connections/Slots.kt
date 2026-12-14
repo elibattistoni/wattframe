@@ -74,6 +74,7 @@ class TrainerSlot(initial: TrainerLink) : TrainerLink {
 
     override val state: LinkState get() = current.state
     override val supportsTargetPower: Boolean get() = current.supportsTargetPower
+    override val sendsCadence: Boolean get() = current.sendsCadence
     override val hasControl: Boolean get() = current.hasControl
 
     override fun requestControl(): Boolean = current.requestControl()

@@ -8,13 +8,26 @@ import org.wattframe.engine.ble.bytes
 /**
  * A trainer as the FTMS specification describes it. It answers every setup step at once,
  * every control point request after [replyMs], and sends a packet every second with the
- * power it holds and a cadence.
+ * power it holds and, if it has one, a cadence ([sendsCadence]).
+ *
+ * Two kinds of trainer: one with cadence (the default: Fitness Machine Feature says so and
+ * every packet carries it, as on the KICKR CORE), and one without ([withoutCadence]: neither).
  */
 class FakeFtmsTrainer(private val time: VirtualTime, private val client: FakeGattClient) {
     var replyMs = 100L
     var dropNextTarget = false
     var refuseControl = false
     var range = Packets.RANGE_0_2000
+
+    /** What it answers to a read of Fitness Machine Feature. */
+    var feature = Packets.FEATURE_ERG
+
+    /** Whether its packets carry a cadence, and which. */
+    var sendsCadence = true
+    var cadenceRpm = 90.0
+
+    /** While true it sends no packets: a trainer gone silent on a connection that stays. */
+    var silent = false
 
     /** False: the trainer is off or out of reach, so no attempt to connect gets an answer. */
     var present = true
@@ -28,6 +41,13 @@ class FakeFtmsTrainer(private val time: VirtualTime, private val client: FakeGat
     init {
         tick()
         packets()
+    }
+
+    /** A trainer that neither says it measures cadence nor sends one. */
+    fun withoutCadence(): FakeFtmsTrainer {
+        feature = Packets.FEATURE_ERG_NO_CADENCE
+        sendsCadence = false
+        return this
     }
 
     val connection: FakeGattConnection get() = client.last
@@ -47,12 +67,18 @@ class FakeFtmsTrainer(private val time: VirtualTime, private val client: FakeGat
     private fun packets() {
         time.schedule(1_000) {
             val c = client.connections.lastOrNull()
-            if (c != null && !c.closed && c in connected) {
-                val w = holdingW ?: 0
-                c.notify(Ftms.INDOOR_BIKE_DATA, bytes("4400 280a b400") + byteArrayOf(w.toByte(), (w shr 8).toByte()))
-            }
+            if (c != null && !c.closed && c in connected && !silent) c.notify(Ftms.INDOOR_BIKE_DATA, packet())
             packets()
         }
+    }
+
+    /** Indoor Bike Data: speed, the cadence if it sends one (in half rpm), then the power. */
+    private fun packet(): ByteArray {
+        val w = holdingW ?: 0
+        val power = byteArrayOf(w.toByte(), (w shr 8).toByte())
+        if (!sendsCadence) return bytes("4000 280a") + power
+        val half = (cadenceRpm * 2).toInt()
+        return bytes("4400 280a") + byteArrayOf(half.toByte(), (half shr 8).toByte()) + power
     }
 
     private fun serve() {
@@ -70,7 +96,7 @@ class FakeFtmsTrainer(private val time: VirtualTime, private val client: FakeGat
                     Ftms.SUPPORTED_POWER_RANGE,
                 )
                 "read" -> c.answer(
-                    value = bytes(if (op.id == Ftms.FEATURE) Packets.FEATURE_ERG else range),
+                    value = bytes(if (op.id == Ftms.FEATURE) feature else range),
                 )
                 "enable" -> c.answer()
                 "write" -> {
