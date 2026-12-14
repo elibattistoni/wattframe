@@ -8,6 +8,7 @@ import android.util.Log
 import java.io.File
 import org.wattframe.engine.SessionEngine
 import org.wattframe.engine.bridge.Controller
+import org.wattframe.engine.cadence.CadenceSensorConnection
 import org.wattframe.engine.connections.Connections
 import org.wattframe.engine.connections.DeviceFile
 import org.wattframe.engine.ftms.FtmsTrainerLink
@@ -25,8 +26,8 @@ import org.wattframe.engine.sim.SimulatedTrainer
  *
  * The devices (R0.3 slice 7): [Connections] owns them. With no real trainer remembered, rides
  * use the simulated trainer and heart rate, connected at once. A debug build also has the real
- * trainer and heart rate links, on Android's Bluetooth: the rider connects them, and they are
- * remembered in `devices.csv`. A release build has no real devices until the loss states work
+ * trainer, heart rate and cadence sensor links, on Android's Bluetooth: the rider connects
+ * them, and they are remembered in `devices.csv`. A release build has no real devices until the loss states work
  * (WF-24): real riding stays in the owner's test build.
  */
 class EngineHost private constructor(context: Context) {
@@ -46,12 +47,16 @@ class EngineHost private constructor(context: Context) {
             val heartRate = SimulatedHeartRate(time, time, trainer, DEFAULT_FTP_W, seed + 1)
             val real = if (realDevices) {
                 val gatt = AndroidGattClient(context, handler)
-                Connections.RealLinks(FtmsTrainerLink(gatt, time), HeartRateConnection(time, gatt))
+                Connections.RealLinks(
+                    FtmsTrainerLink(gatt, time),
+                    HeartRateConnection(time, gatt),
+                    CadenceSensorConnection(time, time, gatt),
+                )
             } else {
                 null
             }
             val connections = Connections(time, DeviceFile(File(filesDir, DEVICES_FILE)), trainer, heartRate, real)
-            val engine = SessionEngine(time, time, connections.trainer, connections.heartRate)
+            val engine = SessionEngine(time, time, connections.trainer, connections.heartRate, connections.cadence)
             engine.onListenerFailure = { e -> Log.w(TAG, "the plugin failed to take an update", e) }
             val store = SessionStore(File(filesDir, SESSIONS_FOLDER))
             controller = Controller(engine, store, time, Connections.SOURCE_SIMULATED, connections) { ftp ->

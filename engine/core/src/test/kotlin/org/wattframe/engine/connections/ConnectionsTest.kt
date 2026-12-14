@@ -15,7 +15,10 @@ import org.wattframe.engine.LinkState
 import org.wattframe.engine.SessionEngine
 import org.wattframe.engine.VirtualTime
 import org.wattframe.engine.ble.FakeGattClient
+import org.wattframe.engine.ble.bytes
 import org.wattframe.engine.bridge.Controller
+import org.wattframe.engine.cadence.CadenceSensorConnection
+import org.wattframe.engine.cadence.CscPackets
 import org.wattframe.engine.ftms.FakeFtmsTrainer
 import org.wattframe.engine.ftms.FtmsTrainerLink
 import org.wattframe.engine.heartrate.HeartRateConnection
@@ -34,6 +37,7 @@ class ConnectionsTest {
     private val kickr = Device("C4:7C:8D:6A:4F:2A", "KICKR CORE 5A1B")
     private val other = Device("D0:11:22:33:44:55", "Other trainer")
     private val strap = Device("F0:11:22:33:44:55", "HRM-Pro")
+    private val sensor = Device("D0:11:22:33:77:D1", null)
 
     /** Remembered devices kept in memory, with a write that can fail. */
     private class MemoryDevices(var kept: Remembered = Remembered()) : DeviceMemory {
@@ -51,7 +55,7 @@ class ConnectionsTest {
         }
     }
 
-    /** The app's engine, controller and connections, on a fake trainer and strap. */
+    /** The app's engine, controller and connections, on a fake trainer, strap and cadence sensor. */
     private inner class Rig(
         val memory: MemoryDevices = MemoryDevices(),
         realDevices: Boolean = true,
@@ -59,16 +63,18 @@ class ConnectionsTest {
         val time = VirtualTime()
         val trainerGatt = FakeGattClient()
         val strapGatt = FakeGattClient()
+        val sensorGatt = FakeGattClient()
         val fakeTrainer = FakeFtmsTrainer(time, trainerGatt)
         val simTrainer = SimulatedTrainer(time, time, 1L)
         val simHeartRate = SimulatedHeartRate(time, time, simTrainer, 200, 2L)
         val ftms = FtmsTrainerLink(trainerGatt, time)
         val hr = HeartRateConnection(time, strapGatt)
+        val csc = CadenceSensorConnection(time, time, sensorGatt)
         val connections = Connections(
             time, memory, simTrainer, simHeartRate,
-            if (realDevices) Connections.RealLinks(ftms, hr) else null,
+            if (realDevices) Connections.RealLinks(ftms, hr, csc) else null,
         )
-        val engine = SessionEngine(time, time, connections.trainer, connections.heartRate)
+        val engine = SessionEngine(time, time, connections.trainer, connections.heartRate, connections.cadence)
         val store = SessionStore(File(folder, "sessions"))
         val controller = Controller(engine, store, time, "simulated", connections)
         val updates = ArrayList<Map<String, Any?>>()
@@ -91,6 +97,29 @@ class ConnectionsTest {
 
         @Suppress("UNCHECKED_CAST")
         fun trainerStatus(): Map<String, Any?>? = devices()["trainer"] as Map<String, Any?>?
+
+        @Suppress("UNCHECKED_CAST")
+        fun sensorStatus(): Map<String, Any?>? = devices()["cadence"] as Map<String, Any?>?
+
+        /** The sensor accepts the connection that waits: it measures the crank. */
+        fun acceptSensor() {
+            val c = sensorGatt.last
+            c.connected()
+            c.discovered(CadenceSensorConnection.MEASUREMENT, CadenceSensorConnection.FEATURE)
+            c.answer(value = bytes(CscPackets.FEATURE_CRANK))
+            c.answer()
+        }
+
+        /** [seconds] of pedalling at 60 rpm: one crank turn and one sensor reading a second. */
+        fun pedal(seconds: Int) {
+            repeat(seconds) {
+                time.advance(1_000)
+                turns++
+                sensorGatt.last.notify(CadenceSensorConnection.MEASUREMENT, CscPackets.crank(turns, turns * 1024))
+            }
+        }
+
+        private var turns = 0
 
         /** The strap accepts the connection that waits and switches its heart rate on. */
         fun acceptStrap() {
@@ -416,6 +445,127 @@ class ConnectionsTest {
         assertEquals(true, r.controller.handle("disconnectDevice", mapOf("kind" to "trainer")).body["done"])
         assertEquals(true, r.controller.handle("forgetDevice", mapOf("kind" to "trainer")).body["done"])
         assertTrue(r.connections.simulated)
+        assertEquals(true, r.controller.handle("connectDevice", mapOf("kind" to "cadence", "id" to sensor.id)).body["done"])
+        assertEquals(sensor, r.memory.kept.cadence)
+    }
+
+    @Test
+    fun `a cadence sensor gives the cadence of a real trainer that sends none, and its events are recorded`() {
+        val r = Rig()
+        r.fakeTrainer.withoutCadence()
+        r.connections.connect(DeviceKind.TRAINER, kickr)
+        assertTrue(r.connections.connect(DeviceKind.CADENCE, sensor))
+        assertEquals(sensor, r.memory.kept.cadence)
+        assertEquals("reconnecting", r.sensorStatus()!!["state"])
+        r.acceptSensor()
+        r.time.advance(200)
+        assertEquals("ready", r.sensorStatus()!!["state"])
+        assertNull(r.sensorStatus()!!["phase"])
+        assertNull(r.sensorStatus()!!["sendsCadence"])
+        assertEquals("starting", r.startFree())
+        r.pedal(6)
+        val state = r.controller.state()
+        assertEquals("running", state["state"])
+        assertEquals("ready", state["cadenceSensor"])
+        assertEquals("sensor", state["cadenceSource"])
+        assertEquals(60.0, state["cadenceRpm"])
+        r.controller.end()
+        val ride = r.store.read(r.store.ids().single())!!
+        assertEquals("ftms", ride.header.source)
+        assertTrue(ride.rows.any { it.cadenceRpm == 60.0 }, "the sensor's cadence")
+        val events = ride.events.map { "${it.type} ${it.detail}".trim() }
+        assertTrue("cadence_source source=sensor" in events, "events: $events")
+    }
+
+    @Test
+    fun `with a trainer that sends cadence, a connected sensor's cadence is not used`() {
+        val r = Rig()
+        r.connections.connect(DeviceKind.TRAINER, kickr)
+        r.connections.connect(DeviceKind.CADENCE, sensor)
+        r.acceptSensor()
+        r.time.advance(200)
+        r.startFree()
+        r.pedal(6)
+        val state = r.controller.state()
+        assertEquals("trainer", state["cadenceSource"])
+        assertEquals(90.0, state["cadenceRpm"], "the trainer's own")
+    }
+
+    @Test
+    fun `with the simulated trainer, a connected sensor stays connected but unused and is not heard`() {
+        val r = Rig()
+        r.connections.connect(DeviceKind.CADENCE, sensor)
+        r.acceptSensor()
+        assertTrue(r.connections.simulated)
+        assertNull(r.connections.cadence!!.current)
+        assertEquals(LinkState.IDLE, r.engine.snapshot().cadenceSensor)
+        assertEquals("ready", r.sensorStatus()!!["state"])
+        assertEquals("started", r.startFree())
+        // A sensor lost during a simulated ride is not tried again: the ride does not use it.
+        r.sensorGatt.last.disconnected(8)
+        r.time.advance(10_000)
+        assertEquals(1, r.sensorGatt.connections.size)
+        r.controller.end()
+        val ride = r.store.read(r.store.ids().single())!!
+        assertEquals("simulated", ride.header.source)
+        val sensorEvents = ride.events.map { it.type }.filter { it.startsWith("cadence_") && it != "cadence_source" }
+        assertTrue(sensorEvents.isEmpty(), "nothing of the sensor in a simulated ride: $sensorEvents")
+    }
+
+    @Test
+    fun `the real trainer brings the sensor into use, and Forget of the trainer takes it out`() {
+        val r = Rig()
+        r.connections.connect(DeviceKind.CADENCE, sensor)
+        r.acceptSensor()
+        r.connections.connect(DeviceKind.TRAINER, kickr)
+        assertTrue(r.connections.cadence!!.current === r.csc)
+        assertEquals(LinkState.READY, r.engine.snapshot().cadenceSensor)
+        assertTrue(r.connections.forget(DeviceKind.TRAINER))
+        assertNull(r.connections.cadence!!.current)
+        assertEquals(LinkState.IDLE, r.engine.snapshot().cadenceSensor)
+        assertEquals(sensor, r.memory.kept.cadence, "the sensor stays remembered")
+        assertEquals(LinkState.READY, r.csc.state, "and connected")
+    }
+
+    @Test
+    fun `a sensor remembered with the trainer is in use at launch, but nothing connects until the rider's Connect`() {
+        val r = Rig(MemoryDevices(Remembered(trainer = kickr, cadence = sensor)))
+        assertTrue(r.connections.cadence!!.current === r.csc)
+        r.time.advance(10 * 60_000)
+        assertTrue(r.sensorGatt.connections.isEmpty())
+        assertEquals("idle", r.sensorStatus()!!["state"])
+        assertTrue(r.connections.connect(DeviceKind.CADENCE, null))
+        assertEquals(sensor.id, r.sensorGatt.last.address)
+    }
+
+    @Test
+    fun `the sensor is disconnected and forgotten by the rider, also during a ride`() {
+        val r = Rig()
+        r.connections.connect(DeviceKind.TRAINER, kickr)
+        r.connections.connect(DeviceKind.CADENCE, sensor)
+        r.acceptSensor()
+        r.time.advance(200)
+        r.startFree()
+        r.time.advance(5_000)
+        assertTrue(r.connections.disconnect(DeviceKind.CADENCE))
+        assertEquals("idle", r.sensorStatus()!!["state"])
+        assertEquals(sensor, r.memory.kept.cadence)
+        r.time.advance(10_000)
+        assertEquals(1, r.sensorGatt.connections.size, "the rider's Disconnect is not undone by the ride")
+        assertTrue(r.connections.forget(DeviceKind.CADENCE))
+        assertNull(r.memory.kept.cadence)
+        assertNull(r.sensorStatus())
+        assertEquals("running", r.controller.state()["state"], "the ride goes on")
+    }
+
+    @Test
+    fun `a build without real devices has no cadence sensor`() {
+        val r = Rig(MemoryDevices(Remembered(cadence = sensor)), realDevices = false)
+        assertNull(r.connections.cadence)
+        assertNull(r.engine.snapshot().cadenceSensor)
+        assertFalse(r.connections.connect(DeviceKind.CADENCE, sensor))
+        assertNull(r.devices()["cadence"])
+        assertNull(r.controller.state()["cadenceSensor"])
     }
 }
 
@@ -438,10 +588,23 @@ class DeviceFileTest {
         val kept = Remembered(
             trainer = Device("C4:7C:8D:6A:4F:2A", "KICKR, CORE\nwith \\ a"),
             heartRate = Device("F0:11:22:33:44:55", null),
+            cadence = Device("D0:11:22:33:77:D1", "CAD 77D1"),
         )
         DeviceFile(file).write(kept)
         assertEquals(kept, DeviceFile(file).read())
-        assertEquals(Remembered(heartRate = kept.heartRate), DeviceFile(file).apply { write(kept.with(DeviceKind.TRAINER, null)) }.read())
+        assertEquals(
+            Remembered(heartRate = kept.heartRate, cadence = kept.cadence),
+            DeviceFile(file).apply { write(kept.with(DeviceKind.TRAINER, null)) }.read(),
+        )
+    }
+
+    @Test
+    fun `a file written before the cadence sensor reads as it was`() {
+        file.writeText("kind,id,name\ntrainer,C4:7C:8D:6A:4F:2A,KICKR\nheart_rate,F0:11:22:33:44:55,\n")
+        assertEquals(
+            Remembered(trainer = Device("C4:7C:8D:6A:4F:2A", "KICKR"), heartRate = Device("F0:11:22:33:44:55", null)),
+            DeviceFile(file).read(),
+        )
     }
 
     @Test
@@ -450,7 +613,7 @@ class DeviceFileTest {
         assertEquals(Remembered(), DeviceFile(file).read())
         file.writeText("something else\n")
         assertEquals(Remembered(), DeviceFile(file).read())
-        file.writeText("kind,id,name\ncadence,C4:7C:8D:6A:4F:2A,X\n")
+        file.writeText("kind,id,name\nspeed,C4:7C:8D:6A:4F:2A,X\n")
         assertEquals(Remembered(), DeviceFile(file).read())
         file.writeText("kind,id,name\ntrainer,C4:7C:8D:6A:4F:2A,KICKR\nheart_rate,F0:11:22:33:4")
         assertEquals(Remembered(trainer = Device("C4:7C:8D:6A:4F:2A", "KICKR")), DeviceFile(file).read())
@@ -523,5 +686,34 @@ class SlotsTest {
         slot.setRideActive(true)
         assertTrue(b.rideActive)
         assertFalse(a.rideActive)
+    }
+
+    @Test
+    fun `the cadence slot hears only the sensor in use, and with none it is IDLE and signals go nowhere`() {
+        val gatt = FakeGattClient()
+        val a = CadenceSensorConnection(time, time, gatt)
+        val slot = CadenceSlot(a)
+        val heard = ArrayList<LinkState>()
+        slot.listener = object : org.wattframe.engine.CadenceListener {
+            override fun onLinkState(state: LinkState) {
+                heard.add(state)
+            }
+
+            override fun onCadence(rpm: Double) {}
+        }
+        a.connect("D0:11:22:33:77:D1")
+        assertEquals(listOf(LinkState.RECONNECTING), heard)
+        slot.use(null)
+        assertEquals(listOf(LinkState.RECONNECTING, LinkState.IDLE), heard)
+        assertEquals(LinkState.IDLE, slot.state)
+        a.disconnect()
+        assertEquals(2, heard.size, "the sensor no longer in use is not heard")
+        slot.setRideActive(true)
+        a.connect("D0:11:22:33:77:D1")
+        gatt.last.disconnected(8)
+        time.advance(10_000)
+        assertEquals(LinkState.IDLE, a.state, "not told of the ride: not tried again")
+        slot.use(a)
+        assertTrue(slot.current === a)
     }
 }
