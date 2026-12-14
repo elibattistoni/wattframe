@@ -96,6 +96,9 @@ class CrankCadence {
         }
         // A turn without a time, or a time without a turn: the sensor's counters disagree.
         if (turns == 0 || ticks == 0) return restart(crank, nowMono, known = false)
+        // Checked first: a reading out of order or garbled is never a start to count from.
+        val value = turns * 60.0 * TICKS_PER_S / ticks
+        if (value > MAX_RPM) return restart(crank, nowMono, known = false)
         // The first turn seen happening: its time is recent, the one before it was not.
         if (!lastKnown) return restart(crank, nowMono, known = true)
         val gapMs = ticks * 1000L / TICKS_PER_S
@@ -103,8 +106,6 @@ class CrankCadence {
         if (gapMs > MAX_TURN_MS || nowMono - lastTurnMono > MAX_TURN_MS + STOP_MS) {
             return restart(crank, nowMono, known = true)
         }
-        val value = turns * 60.0 * TICKS_PER_S / ticks
-        if (value > MAX_RPM) return restart(crank, nowMono, known = false)
         last = crank
         lastTurnMono = nowMono
         rpm = value

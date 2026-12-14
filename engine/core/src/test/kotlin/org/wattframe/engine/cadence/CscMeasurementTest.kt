@@ -157,6 +157,17 @@ class CrankCadenceTest {
     }
 
     @Test
+    fun `a reading out of order is not a start to count from`() {
+        feed(100, 0)
+        feed(101, 1024)
+        assertEquals(60.0, feed(102, 2048))
+        // Counters that went back: 65,534 turns in 62 s, not a stop.
+        assertNull(feed(100, 0, afterMs = 2_000))
+        assertNull(feed(102, 2048, afterMs = 1_001), "the next good reading only sets the start")
+        assertEquals(60.0, feed(103, 3072))
+    }
+
+    @Test
     fun `a sensor whose time is stuck never passes on its last cadence again`() {
         feed(100, 0)
         feed(101, 1024)
