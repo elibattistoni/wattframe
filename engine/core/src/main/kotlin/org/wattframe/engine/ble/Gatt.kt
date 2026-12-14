@@ -33,7 +33,7 @@ fun interface GattClient {
      * devices permission not given, an address that is not one). Nothing is called back then.
      *
      * Each connection has its own [listener]: callbacks of a connection that was closed never
-     * reach the listener of a newer one.
+     * reach the listener of a newer one. Nothing reaches [listener] before this call has returned.
      */
     fun connect(address: String, autoConnect: Boolean, listener: GattListener): GattConnection?
 }

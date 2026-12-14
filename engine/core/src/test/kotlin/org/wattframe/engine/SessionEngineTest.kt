@@ -1550,6 +1550,80 @@ class SessionEngineTest {
     }
 
     @Test
+    fun `control lost during a ride holds it, and only Resume asks for control again`() {
+        val b = Bench()
+        b.startPlan(steady(60, 100), steady(60, 150))
+        b.time.advance(2_000)
+        assertEquals(100, b.snap.appliedW)
+
+        b.trainer.loseControl()
+        assertEquals(RideState.HOLD, b.snap.state)
+        assertEquals(HoldReason.CONTROL_UNAVAILABLE, b.snap.holdReason)
+        assertNull(b.snap.appliedW)
+        assertEquals(listOf("state=RUNNING"), b.log.eventsOf(Events.CONTROL_LOST).map { it.detail })
+
+        // Nothing is sent and nothing is asked for while the ride waits for the rider.
+        b.time.advance(70_000)
+        assertEquals(2_000, b.snap.workoutMs)
+        assertEquals(listOf(100), b.trainer.targetsReceived)
+        assertEquals(0, b.trainer.controlRequests)
+        assertEquals(RideState.HOLD, b.snap.state)
+
+        assertTrue(b.engine.resume())
+        b.time.advance(300)
+        assertEquals(1, b.trainer.controlRequests)
+        assertEquals(RideState.RUNNING, b.snap.state)
+        assertEquals(listOf(100, 100), b.trainer.targetsReceived)
+        assertEquals(100, b.snap.appliedW)
+    }
+
+    @Test
+    fun `control lost while paused keeps the ride paused, and Resume asks for it`() {
+        val b = Bench()
+        b.startPlan(steady(60, 100))
+        b.time.advance(2_000)
+        b.engine.pause()
+        assertTrue(b.trainer.hasControl, "this trainer keeps control over a release")
+
+        b.trainer.loseControl()
+        assertEquals(RideState.PAUSED, b.snap.state)
+        assertNull(b.snap.holdReason)
+
+        assertTrue(b.engine.resume())
+        assertEquals(RideState.PAUSED, b.snap.state, "it runs once control is granted")
+        b.time.advance(300)
+        assertEquals(1, b.trainer.controlRequests)
+        assertEquals(RideState.RUNNING, b.snap.state)
+        assertEquals(100, b.snap.appliedW)
+    }
+
+    @Test
+    fun `a target confirmed after control was lost is not taken as applied`() {
+        val b = Bench()
+        b.startPlan(steady(60, 100))
+        // The target is out; its answer is on its way when another app takes control.
+        b.trainer.loseControl()
+        b.time.advance(500)
+
+        assertNull(b.snap.appliedW)
+        assertEquals(RideState.HOLD, b.snap.state)
+        assertEquals(1, b.log.eventsOf(Events.TARGET_RESPONSE_UNEXPECTED).size)
+        assertTrue(b.log.eventsOf(Events.TARGET_ACK).isEmpty())
+    }
+
+    @Test
+    fun `control lost without a ride changes nothing, and the next start asks for control`() {
+        val b = Bench()
+        b.trainer.loseControl()
+        assertEquals(RideState.NONE, b.snap.state)
+        assertEquals(StartResult.STARTING, b.startPlan(steady(60, 100)))
+        b.time.advance(300)
+        assertEquals(1, b.trainer.controlRequests)
+        assertEquals(RideState.RUNNING, b.snap.state)
+        assertEquals(100, b.snap.appliedW)
+    }
+
+    @Test
     fun `a request for control on Resume without an answer drops the connection, and the ride stays paused`() {
         val b = Bench()
         b.trainer.releaseDropsControl = true

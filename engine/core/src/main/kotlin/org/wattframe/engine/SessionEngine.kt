@@ -234,6 +234,8 @@ class SessionEngine(
             override fun onTargetResponse(result: ControlResult) = fromLink { onTargetAnswer(result) }
 
             override fun onControlResponse(result: ControlResult) = fromLink { onControlAnswer(result) }
+
+            override fun onControlLost() = fromLink { onTrainerControlLost() }
         }
         heartRate?.listener = object : HeartRateListener {
             override fun onLinkState(state: LinkState) = fromLink { onHeartRateState(state) }
@@ -841,6 +843,8 @@ class SessionEngine(
             // An answer to a target given up by a pause, a hold or the end of a ride.
             if (r != null) {
                 event(r, Events.TARGET_RESPONSE_UNEXPECTED, "result=$result watts=$watts")
+                // The trainer took another power than the one asked for: the last one is gone.
+                if (result == ControlResult.FITTED) r.appliedW = null
                 if (result == ControlResult.NOT_PERMITTED) {
                     r.controlLost = true
                     // A quick Resume may have run on before the trainer said so: no target goes
@@ -862,6 +866,8 @@ class SessionEngine(
             // Refused. The same target is not sent again; the next different one is.
             event(r, Events.TARGET_FAIL, "watts=$watts result=$result")
             r.settledW = watts
+            // The trainer took another power than the one asked for: the last one is gone too.
+            if (result == ControlResult.FITTED) r.appliedW = null
         }
         pump()
     }
@@ -947,6 +953,23 @@ class SessionEngine(
                 hold(r, HoldReason.TRAINER_DISCONNECTED)
             }
         }
+        pump()
+    }
+
+    /**
+     * The trainer says, unasked, that the app lost control (another app took it, a reset).
+     * Whatever it held for the app no longer counts. A running ride goes on hold until the
+     * rider's Resume, which asks for control again; a paused or held ride stays as it is, and
+     * its Resume asks too. A Resume that waits for control keeps waiting: the answer to its
+     * request comes after this, on the same connection. A start that waits needs nothing:
+     * it asks on its own request.
+     */
+    private fun onTrainerControlLost() {
+        val r = ride ?: return
+        event(r, Events.CONTROL_LOST, "state=${r.state}")
+        r.controlLost = true
+        r.appliedW = null
+        if (r.state == RideState.RUNNING) holdForControl(r)
         pump()
     }
 

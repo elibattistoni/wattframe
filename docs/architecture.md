@@ -207,6 +207,11 @@ Rules the engine keeps. Each one has a test named after it:
   - **The engine asks only on Start and Resume, once.** It never asks again by itself, and a
     link never asks by itself: control is taken back only by the rider's action. Recording
     goes on throughout.
+  - **Control lost** (R0.3 slice 4). A link that hears from the trainer, unasked, that the
+    app lost control (another app took it, a reset) says so (`onControlLost`). A running
+    ride goes on hold (`control_unavailable`) and "applied" is cleared; a paused or held
+    ride stays as it is. Either way the next Resume asks for control. A `control_lost` event
+    is recorded.
 - **The engine finishes one thing before it starts the next.** A callback of a link that
   arrives while the engine is busy (a link may call back from inside a target or a release)
   waits until the engine is done. A ride is over before the trainer is released, so nothing
@@ -822,6 +827,86 @@ Not verified without a device: a real strap's packets, its notifications through
 long a real strap takes to come back after a dropout and after the screen is locked, and that
 no attempt follows the end of a ride. Deferred to the phone checks of WF-29, after slices 10
 and 11.
+
+## Trainer link (FTMS)
+
+The real trainer (R0.3 slice 4): `engine/core` `ftms/`, on the Bluetooth layer above. It
+implements the same `TrainerLink` as the simulated trainer, so the engine cannot tell them
+apart. Nothing uses it yet: slice 7 connects it to rides, and slice 8 to the Add device sheet.
+
+| File                 | What it holds                                                               |
+| -------------------- | --------------------------------------------------------------------------- |
+| `Ftms.kt`            | The FTMS numbers, and reading and writing its packets                       |
+| `FtmsTrainerLink.kt` | Connecting, setup, control point requests, data, control lost, trying again |
+
+FTMS (Fitness Machine Service) is the Bluetooth standard a smart trainer follows. WattFrame
+uses five of its characteristics: Indoor Bike Data (power and cadence, about once a second),
+Fitness Machine Feature and Supported Power Range (read once), the Control Point (requests,
+each answered by an indication) and Fitness Machine Status (optional; what happened to the
+trainer).
+
+- **Connecting only on request.** `connect(address)` is the rider's Connect: one attempt,
+  then setup: the service is checked, data, control point and status are switched on,
+  features and range are read, and only then READY. A device without Indoor Bike Data or a
+  Control Point is not a trainer: the link gives up and never tries it again
+  (`NOT_A_TRAINER`). The attempt is bounded (35 s direct, 45 s in the background), and the
+  setup too (10 s).
+- **Trying again only while it is needed.** A lost connection is made again by itself only
+  while `reconnectOnLoss` is on (its owner, slice 7, turns it on while a ride exists) or
+  after the engine's `invalidate` with reconnect. Otherwise the link goes IDLE: no attempts
+  while no ride runs. The attempts alternate between a direct connection and Android's
+  background one (as R0.0 did), with 1 s, 2 s, then 5 s between them. Turning the retries
+  off stops them. While trying, `state` is RECONNECTING; `phase` and `problem` say more,
+  for the interface.
+- **One control point request at a time.** Requests are written in order, and each waits
+  for its answer before the next goes out. An answer counts only on its own connection and
+  only for the request it names: a reply to Set Target Power answers a target, a reply to
+  Request Control a request for control; anything else is dropped and recorded
+  (`cp_response_unexpected`). A write the phone refuses is answered REJECTED at once.
+- **Release is FTMS Reset** (14 Dec 2026, Elisa). It gives the resistance back to the trainer
+  and costs the app its control, so the engine asks again on Resume. A release asked for
+  while a target waits goes out after that target's answer, and a request for control asked
+  for after it goes out after the reset's answer. The reset's own answer is never passed on.
+  A reset the trainer refuses, or without an answer in 3 s, drops the connection: the trainer
+  may still hold the app's last target, and a late answer must not count for a later request.
+  Known limit: the engine times a request for control from when it hands it to the link, so
+  a Resume tapped while a slow reset still waits has less than 3 s left. If the reset takes
+  almost 3 s, the connection drops and the ride stays paused until the next Resume. To check
+  in WF-29 how fast the KICKR answers a reset.
+- **Control.** A new connection starts without it. A target is sent whatever the link thinks
+  it holds: the trainer's "control not permitted" is the authority. The status "control
+  permission lost", or a reset while the app holds control, is passed on as `onControlLost`,
+  once. After its own reset the app holds none, so the status that may follow it (FTMS sends
+  it to the other apps) changes nothing. No marker of the app's own resets is kept: one whose
+  status never came would hide the next real reset.
+- **Power range.** A target outside the trainer's range (or between its steps) is sent at the
+  nearest power it takes. If the trainer accepts it, the answer is `FITTED`: a refusal for the
+  rider (the app never claims a power it did not ask for), and the engine clears "applied",
+  because the trainer no longer holds the previous power either. A trainer that does not say it takes a target power, or
+  gives no range, connects (its power and cadence are read) but takes no target
+  (`supportsTargetPower` false).
+- **Data.** Power and cadence from Indoor Bike Data, only while READY. A value the packet does
+  not carry is null. A reading split over several packets (the "more data" flag) is passed on
+  once, when its last packet arrives. A packet in which a field WattFrame reads (cadence,
+  power) does not fit is skipped, and the split reading it ended with it; fields after the
+  power are not checked. The
+  trainer's cadence is the one slice 7 uses (14 Dec 2026).
+- **Recording.** The link reports what happens through `observer` (`connect_attempt`,
+  `ready` with features and range, `cp_write`, `cp_response`, `release_failed`,
+  `control_lost`, ...), for slice 7 to write into the ride's events. The observer only
+  records and shows: it must not call back into the link, which is in the middle of a change
+  when it calls it. (The engine, the link's listener, may: the link is built for that.)
+
+Tests: `FtmsTest` (packets built from the FTMS specification), `FtmsTrainerLinkTest` (the
+link on a fake device), `FtmsRideTest` (the session engine with the link, on a fake trainer
+that follows the specification: the order of what reaches the trainer over a plan, Pause and
+Resume, a lost answer, control lost).
+
+Not verified without a device (deferred to WF-29): the KICKR CORE's own packets (whether it
+splits a reading, which feature bits and range it reports), how long its answers take, what
+its resistance does after a Reset, after a timeout and during a hold, whether it sends a
+status after the app's own reset, the 3 s cutoff on it, and how long its reset takes (the
+known limit above).
 
 ## Storage
 
