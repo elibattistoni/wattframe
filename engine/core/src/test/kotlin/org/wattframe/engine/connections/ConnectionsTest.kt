@@ -478,6 +478,34 @@ class ConnectionsTest {
     }
 
     @Test
+    fun `a sensor lost during a real ride is tried again and recorded, and the end of the ride stops it`() {
+        val r = Rig()
+        r.fakeTrainer.withoutCadence()
+        r.connections.connect(DeviceKind.TRAINER, kickr)
+        r.connections.connect(DeviceKind.CADENCE, sensor)
+        r.acceptSensor()
+        r.time.advance(200)
+        r.startFree()
+        r.pedal(6)
+        r.sensorGatt.last.disconnected(8)
+        r.time.advance(10_000)
+        val state = r.controller.state()
+        assertEquals("running", state["state"], "a lost sensor does not hold the ride")
+        assertEquals("sensor", state["cadenceSource"])
+        assertNull(state["cadenceRpm"], "missing, never made up")
+        assertTrue(r.sensorGatt.connections.size >= 2, "tried again during the ride")
+        r.controller.end()
+        assertEquals(LinkState.IDLE, r.csc.state, "the end of the ride stops the attempt")
+        val attempts = r.sensorGatt.connections.size
+        r.time.advance(60_000)
+        assertEquals(attempts, r.sensorGatt.connections.size, "nothing tried after the ride")
+        val types = r.store.read(r.store.ids().single())!!.events.map { it.type }
+        assertTrue("cadence_failed" in types, "the sensor's own events are recorded: $types")
+        assertTrue("cadence_connect_attempt" in types)
+        assertEquals("session_end", types.last())
+    }
+
+    @Test
     fun `with a trainer that sends cadence, a connected sensor's cadence is not used`() {
         val r = Rig()
         r.connections.connect(DeviceKind.TRAINER, kickr)
