@@ -4,6 +4,7 @@ import { App, BACK_NOTE_MS } from "./App";
 import type { EngineState } from "./platform/engine";
 import { leaveApp, listenToSystemBack } from "./platform/systemBack";
 import { memoryFileStore } from "./storage/fileStore";
+import { simulatedDevices } from "./test/devices";
 
 // The shell during a ride. The engine is faked: the app's follower and what it is told.
 const fake = vi.hoisted(() => ({
@@ -58,6 +59,8 @@ const noRide: EngineState = {
   rows: 0,
   missedSeconds: 0,
   writeErrors: 0,
+  starting: false,
+  devices: simulatedDevices,
   lastEnded: null,
 };
 

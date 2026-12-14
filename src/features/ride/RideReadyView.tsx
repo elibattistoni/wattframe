@@ -128,9 +128,11 @@ function FreeRidePanel({ saved, onStart }: Pick<RideReadyViewProps, "saved" | "o
   const [settingFtp, setSettingFtp] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
-  // The trainer must be connected before a ride can start. In R0.2 it is simulated and
-  // connected when the app starts; until the state is read, the engine decides.
+  // The trainer must be connected before a ride can start. The simulated one is connected
+  // when the app starts; a real one by the rider. Until the state is read, the engine decides.
   const trainerReady = state === null || state.trainer === "ready";
+  // Until the state is read, the simulated trainer, as on a phone without a real one.
+  const simulated = state?.devices.simulated ?? true;
   const ranges = ftp === null ? null : zoneRanges(ftp);
   const warmUp = ftp === null ? null : warmUpWatts(ftp);
 
@@ -177,10 +179,12 @@ function FreeRidePanel({ saved, onStart }: Pick<RideReadyViewProps, "saved" | "o
           No plan: pick a zone whenever you like while riding. Each change is added to your ride
           history.
         </p>
-        {/* Not on the design: until real devices arrive (R0.3) every ride is simulated. */}
-        <p className={styles.note}>
-          For now WattFrame rides with a simulated trainer and heart rate monitor.
-        </p>
+        {/* Not on the design: shown while rides use the simulated trainer (R0.3 slice 9 replaces it). */}
+        {simulated && (
+          <p className={styles.note}>
+            For now WattFrame rides with a simulated trainer and heart rate monitor.
+          </p>
+        )}
       </div>
 
       <div className={styles.footer}>

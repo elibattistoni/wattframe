@@ -1,10 +1,10 @@
 import { createContext, use, useEffect, useRef, useState } from "react";
 import {
-  engine,
   engineFollower,
+  startAndSettle,
   type EngineFollower,
   type EngineState,
-  type StartAnswer,
+  type SettledStartAnswer,
   type StartRequest,
 } from "../platform/engine";
 
@@ -15,10 +15,12 @@ interface EngineContextValue {
   refresh: () => void;
   /**
    * Starts a ride. While a start is on its way, another call gets its answer instead of
-   * sending a second one, even from a view that was left and opened again meanwhile.
+   * sending a second one, even from a view that was left and opened again meanwhile. A start
+   * that waits for the trainer to grant control (a real trainer) answers once it began or
+   * was refused (`startAndSettle`).
    */
-  startRide: (request: StartRequest) => Promise<StartAnswer>;
-  /** True while a start is on its way. */
+  startRide: (request: StartRequest) => Promise<SettledStartAnswer>;
+  /** True while a start is on its way, also while it waits for the trainer. */
   starting: boolean;
 }
 
@@ -42,13 +44,13 @@ export function EngineProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const pendingStart = useRef<Promise<StartAnswer> | null>(null);
+  const pendingStart = useRef<Promise<SettledStartAnswer> | null>(null);
   const [starting, setStarting] = useState(false);
-  function startRide(request: StartRequest): Promise<StartAnswer> {
+  function startRide(request: StartRequest): Promise<SettledStartAnswer> {
     pendingStart.current ??= (async () => {
       setStarting(true);
       try {
-        return await engine.startRide(request);
+        return await startAndSettle(request);
       } finally {
         pendingStart.current = null;
         setStarting(false);

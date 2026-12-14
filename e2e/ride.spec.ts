@@ -342,3 +342,22 @@ for (const size of [
     }
   });
 }
+
+test("with a real trainer remembered but not connected, nothing connects by itself and Start waits", async ({
+  page,
+}) => {
+  // What a debug build remembers after the rider's Connect (R0.3 slice 7), in the stand-in's
+  // storage. Nothing in the app connects it yet: the Devices views come in slice 8.
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "wattframe.standIn.connections",
+      JSON.stringify({ trainer: { id: "C4:7C:8D:6A:4F:2A", name: "KICKR CORE 5A1B" } }),
+    );
+  });
+  await openRide(page);
+  // Not the simulated trainer, so no line about it, and no fallback to it.
+  await expect(page.getByText(/rides with a simulated trainer/)).toHaveCount(0);
+  await expect(page.getByText("Waiting for the trainer to connect.")).toBeVisible();
+  await page.waitForTimeout(2_000);
+  await expect(page.getByText("Waiting for the trainer to connect.")).toBeVisible();
+});

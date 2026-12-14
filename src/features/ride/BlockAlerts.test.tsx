@@ -12,6 +12,7 @@ import { noRides } from "../../test/noRides";
 import { defaultRideSettings } from "../../storage/rideFile";
 import { planRideInfo } from "./planStart";
 import { RideView } from "./RideView";
+import { simulatedDevices } from "../../test/devices";
 
 // Block change alerts on the Ride view in plan mode (board 19 of "Android v1"), with the
 // engine faked (its follower and its reads), the sound counted and the clock in the test's hands.
@@ -106,6 +107,8 @@ const riding = (changes: Partial<EngineState> = {}): EngineState => ({
   rows: 1819,
   missedSeconds: 0,
   writeErrors: 0,
+  starting: false,
+  devices: simulatedDevices,
   lastEnded: null,
   ...changes,
 });

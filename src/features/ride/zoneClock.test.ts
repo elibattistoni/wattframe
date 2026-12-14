@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import type { EngineState } from "../../platform/engine";
 import { followZone, inZoneMs, type ZoneClock } from "./zoneClock";
+import { simulatedDevices } from "../../test/devices";
 
 // At an FTP of 205 W: Z2 114–154 W, Z3 155–185 W, Z4 186–215 W.
 const FTP = 205;
@@ -28,6 +29,8 @@ const state = (changes: Partial<EngineState>): EngineState => ({
   rows: 0,
   missedSeconds: 0,
   writeErrors: 0,
+  starting: false,
+  devices: simulatedDevices,
   lastEnded: null,
   ...changes,
 });

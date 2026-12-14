@@ -1,6 +1,8 @@
 import { WebPlugin } from "@capacitor/core";
 import type {
   CommandAnswer,
+  DeviceKind,
+  Devices,
   EndReason,
   EngineState,
   FreeTarget,
@@ -11,6 +13,7 @@ import type {
   RideEnded,
   RideEntry,
   InterruptedEntry,
+  LinkState,
   RideMode,
   RideState,
   StartAnswer,
@@ -42,6 +45,14 @@ import type {
  * it interrupted. The browser tests put an interrupted ride (one with `end: null`) in the
  * storage instead; `listInterrupted`, `finishInterrupted` and `discardInterrupted` then
  * treat it as the engine treats a folder without an end file.
+ *
+ * Devices (R0.3 slice 7) follow the engine's rules too: with no real trainer remembered, rides
+ * use the simulated trainer (source `simulated`); a remembered trainer is the one in use, a
+ * start without it connected is refused, and with it a start first waits a second for control
+ * (`starting`, then `startSettled`), as a real trainer makes it. Connect makes a device ready
+ * a second later; nothing connects by itself. The remembered devices are kept in local
+ * storage (`DEVICES_KEY`), where the browser tests can put them, with `available: false` for a
+ * build without real devices.
  */
 
 const TICK_MS = 1000;
@@ -55,6 +66,84 @@ const REST_BPM = 62;
 
 /** Where the stand-in keeps its recorded rides: a list of `RecordedRide`, as JSON. */
 export const STORE_KEY = "wattframe.standIn.rides";
+
+/**
+ * Where the stand-in keeps the remembered devices: `{ available?, trainer?, heartRate? }`, each
+ * device `{ id, name }`, as JSON. Without it nothing is remembered and real devices are
+ * available.
+ */
+export const DEVICES_KEY = "wattframe.standIn.connections";
+
+/** A Bluetooth address as Android gives it (`DeviceFile.isAddress`). */
+const ADDRESS = /^[0-9A-F]{2}(:[0-9A-F]{2}){5}$/;
+const MAX_DEVICE_NAME = 64;
+
+interface StoredDevice {
+  id: string;
+  name: string | null;
+}
+
+interface StoredDevices {
+  available: boolean;
+  trainer: StoredDevice | null;
+  heartRate: StoredDevice | null;
+}
+
+function storedDevice(value: unknown): StoredDevice | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { id, name } = value as { id?: unknown; name?: unknown };
+  if (typeof id !== "string" || !ADDRESS.test(id)) return null;
+  return { id, name: typeof name === "string" && name !== "" ? name : null };
+}
+
+/** What local storage remembers; nothing if it cannot be read, as the engine reads its file. */
+function loadDevices(): StoredDevices {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(DEVICES_KEY) ?? "{}");
+    const value = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
+    const available = value.available !== false;
+    return {
+      available,
+      trainer: available ? storedDevice(value.trainer) : null,
+      heartRate: available ? storedDevice(value.heartRate) : null,
+    };
+  } catch {
+    return { available: true, trainer: null, heartRate: null };
+  }
+}
+
+function deviceKind(request: unknown): DeviceKind {
+  const kind = asObject(request, "request").kind;
+  if (!given(kind)) throw new BadRequest("kind is missing");
+  if (kind !== "trainer" && kind !== "heart_rate")
+    throw new BadRequest(`unknown kind: ${String(kind)}`);
+  return kind;
+}
+
+/** `{ kind, id?, name? }`, checked as `Requests.device` checks it. */
+function deviceRequest(request: unknown): { kind: DeviceKind; device: StoredDevice | null } {
+  const kind = deviceKind(request);
+  const req = asObject(request, "request");
+  if (!given(req.id)) {
+    if (given(req.name)) throw new BadRequest("a name needs an id");
+    return { kind, device: null };
+  }
+  if (typeof req.id !== "string" || !ADDRESS.test(req.id)) {
+    throw new BadRequest("id is not a Bluetooth address");
+  }
+  let name: string | null = null;
+  if (given(req.name)) {
+    if (typeof req.name !== "string") throw new BadRequest("name is not text");
+    if (req.name.length > MAX_DEVICE_NAME) {
+      throw new BadRequest(`name is longer than ${MAX_DEVICE_NAME} characters`);
+    }
+    // eslint-disable-next-line no-control-regex
+    if (/[\u0000-\u001f\u007f-\u009f]/.test(req.name))
+      throw new BadRequest("name has a control character");
+    name = req.name === "" ? null : req.name;
+  }
+  return { kind, device: { id: req.id, name } };
+}
 
 /** The form of a ride's id, as `SessionStore.isId` accepts it. */
 const RIDE_ID = /^[0-9]{8}-[0-9]{6}(-[0-9]{1,3})?$/;
@@ -382,6 +471,16 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
   /** The rider's choice of block change alerts, as the engine keeps it. */
   private blockAlerts = true;
 
+  /** The remembered devices, as local storage held them at the start. */
+  private devices: StoredDevices = loadDevices();
+  /** Where the real trainer and heart rate monitor are: nothing connects by itself. */
+  private trainerLink: LinkState = "idle";
+  private heartRateLink: LinkState = "idle";
+  /** Connect timers: a device is ready a second after the rider's Connect. */
+  private connecting: Partial<Record<DeviceKind, ReturnType<typeof setTimeout>>> = {};
+  /** A start that waits a second for the real trainer's control: its ride, not begun yet. */
+  private pending: { ride: Ride; timer: ReturnType<typeof setTimeout> } | null = null;
+
   constructor() {
     super();
     if (typeof document !== "undefined") {
@@ -416,8 +515,11 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
 
       // Bringing the ride up to now can end it, and a listener of that end can start another.
       this.current();
-      if (this.ride) return this.started("already_riding");
+      if (this.ride || this.pending) return this.started("already_riding");
       if (outOfSight()) return this.started("not_in_front");
+      // A remembered trainer is the only one: without its connection there is no ride.
+      const real = !this.simulated();
+      if (real && this.trainerLink !== "ready") return this.started("trainer_not_ready");
 
       const starts: number[] = [];
       let at = 0;
@@ -447,7 +549,7 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
           id,
           mode,
           startedWallMs,
-          source: "simulated",
+          source: real ? "ftms" : "simulated",
           ftp,
           info: text(req.info, "info", MAX_INFO_BYTES),
           end: null,
@@ -458,11 +560,142 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
           unreadableFiles: [],
         },
       };
+      const ride = this.ride;
+      if (real) {
+        // As a real trainer: control is asked for first, and granted a second later.
+        this.ride = null;
+        this.pending = { ride, timer: setTimeout(() => this.settle(), TICK_MS) };
+        return this.started("starting");
+      }
       this.timer = setInterval(() => this.tick(), TICK_MS);
       return this.started("started");
     } catch (e) {
       return Promise.reject(e);
     }
+  }
+
+  /** The waiting start's control was granted: its ride begins now, if it still can. */
+  private settle(): void {
+    const pending = this.pending;
+    if (!pending) return;
+    this.pending = null;
+    if (outOfSight() || this.trainerLink !== "ready") {
+      this.notifyListeners("startSettled", { result: "trainer_not_ready", state: this.state() });
+      this.notifyListeners("update", this.state());
+      return;
+    }
+    const now = monoNow();
+    pending.ride.startedMono = now;
+    pending.ride.lastMono = now;
+    this.ride = pending.ride;
+    this.timer = setInterval(() => this.tick(), TICK_MS);
+    this.notifyListeners("startSettled", { result: "started", state: this.state() });
+    this.notifyListeners("update", this.state());
+  }
+
+  /** Gives up a start that waits; nothing of it is kept. */
+  private cancelStart(): boolean {
+    if (!this.pending) return false;
+    clearTimeout(this.pending.timer);
+    this.pending = null;
+    this.notifyListeners("update", this.state());
+    return true;
+  }
+
+  connectDevice(request: {
+    kind: DeviceKind;
+    id?: string;
+    name?: string | null;
+  }): Promise<CommandAnswer> {
+    try {
+      const { kind, device } = deviceRequest(request);
+      if (!this.devices.available) return this.answer(false);
+      const remembered = kind === "trainer" ? this.devices.trainer : this.devices.heartRate;
+      const target = device ?? remembered;
+      if (!target) return this.answer(false);
+      const busy = this.ride !== null || this.pending !== null;
+      if (kind === "trainer" && busy && (this.simulated() || target.id !== remembered?.id)) {
+        return this.answer(false);
+      }
+      if (target.id !== remembered?.id || target.name !== remembered.name) {
+        if (!this.remember(kind, target)) return Promise.reject(new EngineError("not written"));
+      }
+      if (kind === "trainer" && this.trainerLink === "ready" && target.id === remembered?.id) {
+        return this.answer(true);
+      }
+      this.setLink(kind, "reconnecting");
+      clearTimeout(this.connecting[kind]);
+      this.connecting[kind] = setTimeout(() => this.setLink(kind, "ready"), TICK_MS);
+      return this.answer(true);
+    } catch (e) {
+      return Promise.reject(e);
+    }
+  }
+
+  disconnectDevice(request: { kind: DeviceKind }): Promise<CommandAnswer> {
+    try {
+      const kind = deviceKind(request);
+      const remembered = kind === "trainer" ? this.devices.trainer : this.devices.heartRate;
+      if (!this.devices.available || !remembered) return this.answer(false);
+      clearTimeout(this.connecting[kind]);
+      this.setLink(kind, "idle");
+      return this.answer(true);
+    } catch (e) {
+      return Promise.reject(e);
+    }
+  }
+
+  forgetDevice(request: { kind: DeviceKind }): Promise<CommandAnswer> {
+    try {
+      const kind = deviceKind(request);
+      if (!this.devices.available) return this.answer(false);
+      const remembered = kind === "trainer" ? this.devices.trainer : this.devices.heartRate;
+      if (!remembered) return this.answer(true);
+      if (kind === "trainer" && (this.ride !== null || this.pending !== null))
+        return this.answer(false);
+      if (!this.remember(kind, null)) return Promise.reject(new EngineError("not written"));
+      clearTimeout(this.connecting[kind]);
+      this.setLink(kind, "idle");
+      return this.answer(true);
+    } catch (e) {
+      return Promise.reject(e);
+    }
+  }
+
+  /** Whether rides use the simulated trainer: no real trainer is remembered. */
+  private simulated(): boolean {
+    return this.devices.trainer === null;
+  }
+
+  /** Keeps [device] as the one of its kind; false, and nothing changed, if it cannot be written. */
+  private remember(kind: DeviceKind, device: StoredDevice | null): boolean {
+    const next: StoredDevices = {
+      ...this.devices,
+      [kind === "trainer" ? "trainer" : "heartRate"]: device,
+    };
+    try {
+      localStorage.setItem(DEVICES_KEY, JSON.stringify(next));
+    } catch {
+      return false;
+    }
+    this.devices = next;
+    return true;
+  }
+
+  private setLink(kind: DeviceKind, state: LinkState): void {
+    if (kind === "trainer") this.trainerLink = state;
+    else this.heartRateLink = state;
+    const ride = this.current();
+    // A trainer that goes during a ride holds it, as on the phone.
+    if (kind === "trainer" && ride && state !== "ready" && ride.state === "running") {
+      ride.state = "hold";
+      ride.holdReason = "trainer_disconnected";
+    }
+    this.notifyListeners("update", this.state());
+  }
+
+  private answer(done: boolean): Promise<CommandAnswer> {
+    return Promise.resolve({ done, state: this.state() });
   }
 
   pause(): Promise<CommandAnswer> {
@@ -487,6 +720,8 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
   }
 
   discard(): Promise<CommandAnswer> {
+    // "Discard ride" also gives up a start that waits for control.
+    if (this.cancelStart()) return this.answer(true);
     return this.command(() => this.finish("discarded"));
   }
 
@@ -684,6 +919,8 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
 
   /** The page went out of sight: a running ride goes on hold. */
   hold(): boolean {
+    // A start that waits is given up when the page goes out of sight, as on the phone.
+    if (this.cancelStart()) return true;
     const ride = this.current();
     if (!ride || ride.state !== "running") return false;
     ride.state = "hold";
@@ -835,20 +1072,41 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
   private state(): EngineState {
     const ride = this.ride;
     const measured = ride !== null && ride.state !== "hold";
+    const simulated = this.simulated();
+    const heartRate: LinkState = simulated ? "ready" : this.heartRateLink;
+    const devices: Devices = {
+      available: this.devices.available,
+      simulated,
+      trainer: this.devices.trainer && {
+        ...this.devices.trainer,
+        state: this.trainerLink,
+        phase: this.trainerLink === "reconnecting" ? "connecting" : this.trainerLink,
+        problem: null,
+      },
+      heartRate: this.devices.heartRate && {
+        ...this.devices.heartRate,
+        state: this.heartRateLink,
+        phase: null,
+        problem: null,
+      },
+    };
     const base = {
-      trainer: "ready" as const,
-      heartRate: "ready" as const,
+      trainer: simulated ? ("ready" as const) : this.trainerLink,
+      heartRate,
       powerW: measured ? Math.round(this.powerW) : null,
       cadenceRpm: measured ? (this.powerW > 5 ? 88 : 0) : null,
-      heartRateBpm: ride ? Math.round(this.heartRateBpm) : null,
+      heartRateBpm: ride && heartRate === "ready" ? Math.round(this.heartRateBpm) : null,
       missedSeconds: 0,
       writeErrors: 0,
       lastEnded: this.lastEnded,
+      starting: this.pending !== null,
+      devices,
     };
     if (!ride) {
       return {
         ...base,
-        rideId: null,
+        // A start that waits already has its ride's id, as on the phone.
+        rideId: this.pending?.ride.id ?? null,
         state: "none",
         holdReason: null,
         mode: null,
