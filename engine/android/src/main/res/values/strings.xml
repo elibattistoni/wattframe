@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texts of the ride notification (RideService). The title and text are placeholders until the
+     designed notification of R0.3 slice 12 (A-Notif-Shade, A-Notif-States boards). -->
+<resources>
+    <string name="wattframe_ride_channel">Ride</string>
+    <string name="wattframe_ride_channel_description">Shown while a ride records with the app in the background.</string>
+    <string name="wattframe_ride_title">Ride in progress</string>
+    <string name="wattframe_ride_text">Recording continues with the screen off.</string>
+</resources>

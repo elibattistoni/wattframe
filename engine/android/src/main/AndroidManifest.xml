@@ -4,7 +4,9 @@
   ("Add device"). WattFrame never works out where the phone is, so the scan declares
   neverForLocation and no location permission is asked. Android then leaves some beacons out
   of the results; trainers and sensors are not beacons.
-  No service yet: rides run with the app in front until the foreground service (R0.3 slice 11).
+  Riding in the background (R0.3 slice 11): RideService, a foreground service of type
+  connectedDevice, runs a ride on a real trainer while the app is out of the front, with a
+  partial wake lock. Not exported: only the app starts it.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
@@ -13,8 +15,19 @@
         android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
     <!-- Not required: without Bluetooth the app still builds workouts and rides the simulated trainer. -->
     <uses-feature
         android:name="android.hardware.bluetooth_le"
         android:required="false" />
+
+    <application>
+        <service
+            android:name=".RideService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+    </application>
 </manifest>

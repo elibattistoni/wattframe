@@ -69,6 +69,30 @@ class Controller(
     }
 
     /**
+     * What keeps a ride running while the app is out of the front (R0.3 slice 11): on Android,
+     * a foreground service. Only a ride on a real trainer may run there; a simulated ride goes
+     * on hold when the app leaves the front, as in R0.2.
+     */
+    interface Background {
+        /**
+         * The ride that may run in the background now, or null when none may: the host starts
+         * or stops what keeps it running. Called on a change only, on the engine's thread. The
+         * host answers with [backgroundStarted] once it runs, or [backgroundStopped] if it
+         * could not start or stopped.
+         */
+        fun wanted(rideId: String?)
+    }
+
+    /** Where a ride may run out of the front. Null: nowhere, every ride holds when the app leaves. */
+    var background: Background? = null
+        set(value) {
+            field = value
+            toldBackground = null
+            backgroundOwner = null
+            syncBackground()
+        }
+
+    /**
      * Where updates and ends go. The ends of rides that ended while there was none are kept
      * and handed to the next one, oldest first.
      */
@@ -77,6 +101,18 @@ class Controller(
             field = value
             reportEnds()
         }
+
+    /** Whether the ride being recorded (or started) rides a real trainer: only such a ride may run in the background. */
+    private var rideReal = false
+
+    /** The ride [background] was last told it may keep running, or null. */
+    private var toldBackground: String? = null
+
+    /**
+     * The ride the background keeps running, as the host confirmed ([backgroundStarted]), or
+     * null. While it is the ride being recorded, leaving the front does not hold it.
+     */
+    private var backgroundOwner: String? = null
 
     /** The ride being recorded, or null. Also set while a start waits for control. */
     private var rideId: String? = null
@@ -102,12 +138,14 @@ class Controller(
     init {
         engine.listener = object : SessionEngine.Listener {
             override fun onUpdate() {
+                syncBackground()
                 output?.update(state())
             }
 
             override fun onRideEnded(result: RideResult) {
                 val id = rideId ?: return
                 rideId = null
+                syncBackground()
                 val ended = Results.rideEnded(result, id)
                 lastEnded = ended
                 unreported.addLast(ended)
@@ -367,13 +405,15 @@ class Controller(
         val now = engine.snapshot()
         if (now.state != RideState.NONE || now.starting) return started(StartResult.ALREADY_RIDING)
         if (!inFront) return started(NOT_IN_FRONT)
+        val rideSource = connections?.source ?: source
         val log = try {
-            store.create(req.setup.mode, clock.wallMs(), connections?.source ?: source, req.ftpW, req.info)
+            store.create(req.setup.mode, clock.wallMs(), rideSource, req.ftpW, req.info)
         } catch (e: Exception) {
             throw RecordingFailed(e)
         }
         // Known before the engine starts, so the first update already names the ride.
         rideId = log.id
+        rideReal = rideSource != Connections.SOURCE_SIMULATED
         // Before the engine is asked: a start that waits for control may be refused before
         // the engine even answers.
         pendingLog = log
@@ -450,14 +490,52 @@ class Controller(
     fun changeTarget(target: Map<String, Any?>): Map<String, Any?> = done(engine.changeTarget(Requests.freeTarget(target)))
 
     /**
-     * The app left the front (another app, the home screen, the screen turned off). Without
-     * a foreground service nothing guarantees the engine keeps running, so a running ride
-     * goes on hold, as for any gap: only the rider's Resume continues it.
+     * The app left the front (another app, the home screen, the screen turned off). A ride the
+     * [background] keeps running ([backgroundStarted]) goes on as it was: recording, targets
+     * and every hold rule of the engine. Any other running ride goes on hold, as for any gap,
+     * since nothing guarantees the engine keeps running: only the rider's Resume continues it.
      */
     fun appLeftFront(): Map<String, Any?> {
         inFront = false
         // A start that waits for control is given up: the ride would begin out of the front.
-        return done(cancelStart() || engine.holdForInterruption())
+        if (cancelStart()) return done(true)
+        if (backgroundOwner != null && backgroundOwner == rideId) return done(false)
+        return done(engine.holdForInterruption())
+    }
+
+    /**
+     * The host's answer to [Background.wanted]: [rideId] now runs in the background. Ignored
+     * unless it is still the ride that may: a ride that ended meanwhile is not taken back.
+     */
+    fun backgroundStarted(rideId: String): Map<String, Any?> {
+        if (rideId == toldBackground && rideId == this.rideId) backgroundOwner = rideId
+        return state()
+    }
+
+    /**
+     * The host's answer to [Background.wanted]: [rideId] does not run in the background (it
+     * could not start, or it stopped, e.g. Android stopped the service). Out of the front, a
+     * running ride then goes on hold, as if the app had just left. If the ride may still run
+     * there, the host is not asked again: the next ride asks anew.
+     */
+    fun backgroundStopped(rideId: String): Map<String, Any?> {
+        if (backgroundOwner != rideId) return state()
+        backgroundOwner = null
+        if (!inFront && rideId == this.rideId) engine.holdForInterruption()
+        return state()
+    }
+
+    /**
+     * Tells [background] which ride may run out of the front: the ride being recorded, once it
+     * has begun (not while its start waits for control), and only on a real trainer.
+     */
+    private fun syncBackground() {
+        val now = engine.snapshot()
+        val wanted = rideId?.takeIf { rideReal && now.state != RideState.NONE && !now.starting }
+        if (wanted == toldBackground) return
+        toldBackground = wanted
+        if (backgroundOwner != wanted) backgroundOwner = null
+        background?.wanted(wanted)
     }
 
     /** The app is in front again. A ride on hold stays on hold until the rider's Resume. */
