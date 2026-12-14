@@ -15,6 +15,17 @@ const LEFT = 34;
 const RIGHT = 352;
 /** The room the time axis takes under a chart: its ticks and labels. */
 const AXIS = 16;
+/**
+ * Half of "120 min" at the labels' 12 px, and a little more: a last time label centred past
+ * this x would be cut, so it ends at its tick instead. Change it with the labels' size
+ * (RideCharts.module.css, .label).
+ */
+const LAST_LABEL_FITS = 358 - 22;
+/**
+ * The least distance between two power labels, in units: a label's digits are about 9 units
+ * tall at 12 px. A zone limit closer than this to the label below it is left out.
+ */
+const LABEL_GAP = 12;
 
 interface RideChartsProps {
   series: RideSeries;
@@ -174,12 +185,16 @@ function TimeAxis({
         ))}
       </g>
       <g className={styles.label}>
-        {ticks.map((at, index) => (
-          <text key={at} x={x(at)} y={base + 16} textAnchor={index === 0 ? "start" : "middle"}>
-            {at / 60}
-            {index === ticks.length - 1 ? " min" : ""}
-          </text>
-        ))}
+        {ticks.map((at, index) => {
+          const last = index === ticks.length - 1;
+          const anchor = index === 0 ? "start" : last && x(at) > LAST_LABEL_FITS ? "end" : "middle";
+          return (
+            <text key={at} x={x(at)} y={base + 16} textAnchor={anchor}>
+              {at / 60}
+              {last ? " min" : ""}
+            </text>
+          );
+        })}
       </g>
     </>
   );
@@ -197,6 +212,22 @@ interface PowerChartProps {
 const POWER_BASE = 176;
 const POWER_TOP = 8;
 
+/**
+ * The power labels that can be read, lowest first: going up from "0 W", a limit is kept only
+ * [LABEL_GAP] units or more above the last label kept. A sprint stretches the scale and
+ * brings the limits close together; the scale itself stays the same.
+ */
+export function spacedLimits(limits: readonly number[], y: (watts: number) => number): number[] {
+  const kept: number[] = [];
+  let lastY = y(0);
+  for (const watts of limits) {
+    if (lastY - y(watts) < LABEL_GAP) continue;
+    kept.push(watts);
+    lastY = y(watts);
+  }
+  return kept;
+}
+
 function PowerChart({ series, ftp, average, x, axis }: PowerChartProps) {
   const highest = Math.max(
     ftp * 1.32,
@@ -205,10 +236,13 @@ function PowerChart({ series, ftp, average, x, axis }: PowerChartProps) {
   );
   const y = (watts: number) => POWER_BASE - (watts / highest) * (POWER_BASE - POWER_TOP);
   // The limits of Z1 to Z4 as the scale, as on the board; those that fit.
-  const limits = zoneRanges(ftp)
-    .slice(0, 4)
-    .map((range) => range.to)
-    .filter((to): to is number => to !== null && y(to) > POWER_TOP + 6);
+  const limits = spacedLimits(
+    zoneRanges(ftp)
+      .slice(0, 4)
+      .map((range) => range.to)
+      .filter((to): to is number => to !== null && y(to) > POWER_TOP + 6),
+    y,
+  );
   const height = 198 + (axis ? AXIS : 0);
   return (
     <svg
