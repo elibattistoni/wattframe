@@ -26,6 +26,13 @@ enum class ControlResult {
 
     /** Any other refusal. */
     REJECTED,
+
+    /**
+     * A target refused as asked: the trainer took the nearest power it can hold instead (it was
+     * outside its range). For the rider a refusal like [REJECTED], but the trainer no longer
+     * holds the power it held before. Only ever an answer to a target.
+     */
+    FITTED,
 }
 
 /**

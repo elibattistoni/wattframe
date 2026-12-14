@@ -864,6 +864,8 @@ class SessionEngine(
             // Refused. The same target is not sent again; the next different one is.
             event(r, Events.TARGET_FAIL, "watts=$watts result=$result")
             r.settledW = watts
+            // The trainer took another power than the one asked for: the last one is gone too.
+            if (result == ControlResult.FITTED) r.appliedW = null
         }
         pump()
     }
