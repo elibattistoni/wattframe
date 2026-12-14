@@ -48,6 +48,14 @@ package org.wattframe.engine
  * rate is missing until it is back. The engine tells it when a ride begins and ends
  * ([HeartRateLink.setRideActive]): only during a ride does it connect again by itself.
  *
+ * A cadence sensor is optional and read-only too, with the same ride signals
+ * ([CadenceLink.setRideActive]). Its cadence is used only for a trainer that sends none: the
+ * source ([CadenceSource]) is chosen when the trainer is READY, by [TrainerLink.sendsCadence],
+ * and again when a trainer packet carries a cadence. Nothing else changes it: a trainer that
+ * is lost or silent, or a cadence older than [DATA_FRESH_MS], leaves the cadence missing, and
+ * the sensor never fills in for the trainer, also at 0 rpm. Sensor packets are not trainer
+ * data: they never end or hide a gap of the trainer.
+ *
  * Block change alerts are timed here, on the workout clock, so they come on time also when
  * the interface is asleep: [ALERT_LEAD_MS] before each change of step in a planned workout,
  * if a step follows, the listener is told once ([Listener.onBlockAlert]). Only on time: a
@@ -62,6 +70,7 @@ class SessionEngine(
     private val scheduler: Scheduler,
     private val trainer: TrainerLink,
     private val heartRate: HeartRateLink? = null,
+    private val cadence: CadenceLink? = null,
 ) {
     interface Listener {
         /** Something in [snapshot] changed. */
@@ -184,6 +193,11 @@ class SessionEngine(
     private var lastDataMono = Long.MIN_VALUE
     private var lastHeartRate: Int? = null
     private var lastHeartRateMono = Long.MIN_VALUE
+    private var lastSensorCadence: Double? = null
+    private var lastSensorCadenceMono = Long.MIN_VALUE
+
+    /** Where the cadence comes from; null until the trainer was first READY. */
+    private var cadenceSource: CadenceSource? = null
 
     /** How many calls deep the engine is in its own work. Above zero it is busy. */
     private var depth = 0
@@ -245,6 +259,19 @@ class SessionEngine(
                 fromLink {
                     lastHeartRate = bpm
                     lastHeartRateMono = at
+                    updateDue = true
+                }
+            }
+        }
+        cadence?.listener = object : CadenceListener {
+            override fun onLinkState(state: LinkState) = fromLink { onCadenceState(state) }
+
+            override fun onCadence(rpm: Double) {
+                val at = clock.monoMs()
+                // Only the sensor's own value: the trainer's silence is judged by trainer packets alone.
+                fromLink {
+                    lastSensorCadence = rpm
+                    lastSensorCadenceMono = at
                     updateDue = true
                 }
             }
@@ -311,8 +338,10 @@ class SessionEngine(
         r.lastPumpMono = now
         r.dataGraceFromMono = now
         r.clockStarted = true
-        // From now on a lost heart rate monitor connects again by itself, until the ride ends.
+        if (cadence != null) event(r, Events.CADENCE_SOURCE, "source=${cadenceSource?.wire ?: "unknown"}")
+        // From now on a lost heart rate monitor or cadence sensor connects again by itself, until the ride ends.
         heartRateCall(r, "ride_active") { it.setRideActive(true) }
+        cadenceCall(r, "ride_active") { it.setRideActive(true) }
         pump()
     }
 
@@ -440,10 +469,11 @@ class SessionEngine(
                 sessionMs = 0, workoutMs = 0, totalMs = null,
                 stepIndex = 0, stepCount = 0, stepTag = "", stepElapsedMs = 0, stepRemainingMs = null,
                 targetW = null, appliedW = null,
-                powerW = data?.powerW, cadenceRpm = data?.cadenceRpm, heartRateBpm = freshHeartRate(now),
+                powerW = data?.powerW, cadenceRpm = freshCadence(now, data), heartRateBpm = freshHeartRate(now),
                 trainer = trainer.state, heartRate = heartRate?.state,
                 rows = 0, missedSeconds = 0, logErrors = 0,
                 starting = pendingStart != null,
+                cadenceSensor = cadence?.state, cadenceSource = cadenceSource,
             )
         }
         val step = r.steps[r.stepIndex]
@@ -457,9 +487,10 @@ class SessionEngine(
             stepElapsedMs = elapsed,
             stepRemainingMs = if (hasEnd) step.durationMs - elapsed else null,
             targetW = targetNow(r), appliedW = r.appliedW,
-            powerW = data?.powerW, cadenceRpm = data?.cadenceRpm, heartRateBpm = freshHeartRate(now),
+            powerW = data?.powerW, cadenceRpm = freshCadence(now, data), heartRateBpm = freshHeartRate(now),
             trainer = trainer.state, heartRate = heartRate?.state,
             rows = r.rows, missedSeconds = r.missedSeconds, logErrors = r.logErrors,
+            cadenceSensor = cadence?.state, cadenceSource = cadenceSource,
         )
     }
 
@@ -691,7 +722,7 @@ class SessionEngine(
             targetW = targetNow(r),
             appliedW = r.appliedW,
             powerW = data?.powerW,
-            cadenceRpm = data?.cadenceRpm,
+            cadenceRpm = freshCadence(now, data),
             heartRateBpm = freshHeartRate(now),
         )
         try {
@@ -945,13 +976,13 @@ class SessionEngine(
         } else if (linkTrust == LinkTrust.AWAIT_READY) {
             linkTrust = LinkTrust.TRUSTED
         }
-        if (r != null) {
-            event(r, Events.LINK, "state=$state")
-            if (state != LinkState.READY) {
-                // Whatever the trainer held is gone with the connection.
-                r.appliedW = null
-                hold(r, HoldReason.TRAINER_DISCONNECTED)
-            }
+        if (r != null) event(r, Events.LINK, "state=$state")
+        if (state == LinkState.READY) {
+            chooseCadenceSource("trainer_ready")
+        } else if (r != null) {
+            // Whatever the trainer held is gone with the connection.
+            r.appliedW = null
+            hold(r, HoldReason.TRAINER_DISCONNECTED)
         }
         pump()
     }
@@ -979,7 +1010,32 @@ class SessionEngine(
         val silenceSince = lastDataMono
         lastData = data
         lastDataMono = arrivedMono
+        // A trainer that sends a cadence is the source, whatever it said before.
+        if (data.cadenceRpm != null) chooseCadenceSource("trainer_cadence", sendsCadence = true)
         pump(silenceSince)
+    }
+
+    /**
+     * Chooses where the cadence comes from: the trainer if it sends one ([sendsCadence], by
+     * default what it says), else the sensor. Only while the trainer is READY: a gap never
+     * changes the source.
+     */
+    private fun chooseCadenceSource(reason: String, sendsCadence: Boolean = trainer.sendsCadence) {
+        if (trainer.state != LinkState.READY) return
+        val next = if (sendsCadence) CadenceSource.TRAINER else CadenceSource.SENSOR
+        if (next == cadenceSource) return
+        cadenceSource = next
+        updateDue = true
+        val r = ride
+        if (r != null && cadence != null) event(r, Events.CADENCE_SOURCE, "source=${next.wire} reason=$reason")
+    }
+
+    private fun onCadenceState(state: LinkState) {
+        // Recorded only, like the heart rate.
+        if (state != LinkState.READY) lastSensorCadence = null
+        val r = ride
+        if (r != null) event(r, Events.CADENCE_LINK, "state=$state")
+        updateDue = true
     }
 
     private fun onHeartRateState(state: LinkState) {
@@ -996,6 +1052,16 @@ class SessionEngine(
 
     private fun freshHeartRate(now: Long): Int? =
         if (lastHeartRate != null && now - lastHeartRateMono <= DATA_FRESH_MS) lastHeartRate else null
+
+    /**
+     * The cadence of the chosen source, if fresh. The sensor's only for a trainer that sends
+     * none; until the trainer was READY, the trainer's (there is none yet).
+     */
+    private fun freshCadence(now: Long, data: TrainerData?): Double? = when (cadenceSource) {
+        CadenceSource.SENSOR ->
+            if (lastSensorCadence != null && now - lastSensorCadenceMono <= DATA_FRESH_MS) lastSensorCadence else null
+        CadenceSource.TRAINER, null -> data?.cadenceRpm
+    }
 
     // --------------------------------------------------------------- states
 
@@ -1081,6 +1147,16 @@ class SessionEngine(
         }
     }
 
+    /** A call into the cadence sensor link, if there is one. A link that throws is recorded, as for the trainer. */
+    private inline fun cadenceCall(r: Ride, what: String, call: (CadenceLink) -> Unit) {
+        val link = cadence ?: return
+        try {
+            call(link)
+        } catch (e: Exception) {
+            event(r, Events.LINK_ERROR, "link=cadence call=$what error=${e.javaClass.simpleName}")
+        }
+    }
+
     private fun finishByRider(reason: EndReason): Boolean {
         val before = ride ?: return false
         // Count the time ridden up to this moment. That can complete a planned workout.
@@ -1099,6 +1175,7 @@ class SessionEngine(
         release(r)
         // No more attempts to get a lost heart rate monitor back: there is no ride to record.
         heartRateCall(r, "ride_inactive") { it.setRideActive(false) }
+        cadenceCall(r, "ride_inactive") { it.setRideActive(false) }
         // Written while the recording is still open.
         dropAlerts(r)
         val sessionMs = clock.monoMs() - r.t0Mono
@@ -1145,7 +1222,7 @@ class SessionEngine(
         /** No trainer packet for longer than this, while RUNNING, is a gap. */
         const val NO_DATA_MS = 5_000L
 
-        /** Trainer and heart rate values older than this are recorded as missing. */
+        /** Trainer, heart rate and cadence sensor values older than this are recorded as missing. */
         const val DATA_FRESH_MS = 3_000L
 
         /**

@@ -221,6 +221,32 @@ class ManualHeartRate : HeartRateLink {
     }
 }
 
+/** A cadence sensor link a test drives by hand: its state, each reading, and what the engine told it. */
+class ManualCadence : CadenceLink {
+    override var state = LinkState.IDLE
+    override var listener: CadenceListener? = null
+
+    /** Each ride signal of the engine, in order. */
+    val rideActive = ArrayList<Boolean>()
+    var failRideSignal = false
+
+    override fun setRideActive(active: Boolean) {
+        rideActive.add(active)
+        if (failRideSignal) throw IllegalStateException("the link broke")
+    }
+
+    fun changeState(to: LinkState) {
+        state = to
+        listener?.onLinkState(to)
+    }
+
+    fun ready() = changeState(LinkState.READY)
+
+    fun reading(rpm: Double) {
+        listener?.onCadence(rpm)
+    }
+}
+
 /** A scheduler that can be told to fail once: the [failIn]th time something is scheduled. */
 class FaultyScheduler(private val inner: Scheduler) : Scheduler {
     var failIn = 0
