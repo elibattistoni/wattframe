@@ -111,8 +111,11 @@
   gap: 6px;
 }
 
-/* On a 320 px screen a range ("114–154", 57 px at 13 px) needs square badges and narrower gaps. */
-@media (max-width: 340px) {
+/*
+ * Under 360 px a range ("114–154", 57 px at 13 px) needs square badges and narrower gaps;
+ * from 360 px the usual ones fit.
+ */
+@media (max-width: 359px) {
   .zones {
     column-gap: var(--space-1);
   }
