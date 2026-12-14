@@ -404,25 +404,29 @@ src/platform/engine.ts ──▶ WattFrameEnginePlugin ──▶ EngineHost ─�
                                                        thread)         tested on the JVM)
 ```
 
-| Method                       | Does                                                            | Answers             |
-| ---------------------------- | --------------------------------------------------------------- | ------------------- |
-| `getState()`                 | Reads the state                                                 | the state           |
-| `startRide(request)`         | Starts a plan (`steps` from `expand()`) or a free ride          | `{ result, state }` |
-| `setBlockAlerts({ on })`     | The rider turned block change alerts on or off                  | `{ done, state }`   |
-| `pause()`, `resume()`        | The rider's Pause and Resume (Resume also ends a hold)          | `{ done, state }`   |
-| `end()`, `discard()`         | "End and save", "Discard ride"                                  | `{ done, state }`   |
-| `changeTarget(target)`       | Free mode: `{ watts }`, or a ramp `{ watts, toWatts, seconds }` | `{ done, state }`   |
-| `listRides()`                | The completed rides, newest first                               | `{ rides }`         |
-| `readRide({ id })`           | One recorded ride, whole                                        | `{ ride }` or null  |
-| `readRideSoFar()`            | The ride being recorded, as its files hold it now               | `{ ride }` or null  |
-| `setRideInfo(request)`       | `{ id, info }`: replaces a recorded ride's `info.json` (rename) | `{ done, state }`   |
-| `deleteRide({ id })`         | Removes a recorded ride's folder                                | `{ done, state }`   |
-| `listInterrupted()`          | The rides that did not end properly, newest first               | `{ rides }`         |
-| `finishInterrupted({ id })`  | "Save what was recorded": writes the ride's `end.csv`           | `{ done }`          |
-| `discardInterrupted({ id })` | "Discard ride" at launch: removes a ride without an end         | `{ done }`          |
-| event `update`               | The state changed: at least once a second during a ride         | the state           |
-| event `rideEnded`            | A ride ended: by itself, by End or by Discard; once             | how it ended        |
-| event `blockAlert`           | A block change in 5 s: once per change, on time only; not kept  | the change          |
+| Method                       | Does                                                                   | Answers             |
+| ---------------------------- | ---------------------------------------------------------------------- | ------------------- |
+| `getState()`                 | Reads the state                                                        | the state           |
+| `startRide(request)`         | Starts a plan (`steps` from `expand()`) or a free ride                 | `{ result, state }` |
+| `setBlockAlerts({ on })`     | The rider turned block change alerts on or off                         | `{ done, state }`   |
+| `pause()`, `resume()`        | The rider's Pause and Resume (Resume also ends a hold)                 | `{ done, state }`   |
+| `end()`, `discard()`         | "End and save", "Discard ride"                                         | `{ done, state }`   |
+| `changeTarget(target)`       | Free mode: `{ watts }`, or a ramp `{ watts, toWatts, seconds }`        | `{ done, state }`   |
+| `listRides()`                | The completed rides, newest first                                      | `{ rides }`         |
+| `readRide({ id })`           | One recorded ride, whole                                               | `{ ride }` or null  |
+| `readRideSoFar()`            | The ride being recorded, as its files hold it now                      | `{ ride }` or null  |
+| `setRideInfo(request)`       | `{ id, info }`: replaces a recorded ride's `info.json` (rename)        | `{ done, state }`   |
+| `deleteRide({ id })`         | Removes a recorded ride's folder                                       | `{ done, state }`   |
+| `connectDevice(request)`     | `{ kind, id?, name? }`: the rider's Connect (see "Device connections") | `{ done, state }`   |
+| `disconnectDevice({ kind })` | The rider's Disconnect: the device stays remembered                    | `{ done, state }`   |
+| `forgetDevice({ kind })`     | The rider's Forget: disconnects and forgets the device                 | `{ done, state }`   |
+| `listInterrupted()`          | The rides that did not end properly, newest first                      | `{ rides }`         |
+| `finishInterrupted({ id })`  | "Save what was recorded": writes the ride's `end.csv`                  | `{ done }`          |
+| `discardInterrupted({ id })` | "Discard ride" at launch: removes a ride without an end                | `{ done }`          |
+| event `update`               | The state changed: at least once a second during a ride                | the state           |
+| event `rideEnded`            | A ride ended: by itself, by End or by Discard; once                    | how it ended        |
+| event `blockAlert`           | A block change in 5 s: once per change, on time only; not kept         | the change          |
+| event `startSettled`         | A start that answered `starting` began or was refused; not kept        | `{ result, state }` |
 
 `startRide` takes `blockAlerts` (true or false; left out, the alerts are on), and
 `setBlockAlerts` changes it from then on. The interface sends the Profile switch with each
@@ -468,11 +472,14 @@ says there is no ride.
   through one entry point, `Controller.handle`; answers and events go back on Capacitor's
   own plugin thread, where Capacitor keeps its listeners without locking them. The
   clock is `elapsedRealtime`; the timers are `Handler` timers.
-- **The devices are simulated** in R0.2: the trainer and the heart rate monitor of
-  `engine/core/sim`, connected when the app starts. The heart rate follows the FTP of the
-  ride. Every ride's header names its source `simulated`. The simulated trainer holds
-  control as soon as it connects and always answers in time, so with it a start never
-  waits for control and the connection is never dropped.
+- **The devices** belong to `Connections` (see "Device connections"). With no real trainer
+  remembered, rides use the trainer and the heart rate monitor of `engine/core/sim`,
+  connected when the app starts, as in R0.2: the heart rate follows the FTP of the ride, and
+  the ride's header names its source `simulated`. The simulated trainer holds control as soon
+  as it connects and always answers in time, so with it a start never waits for control and
+  the connection is never dropped. A ride on a real trainer is recorded with the source
+  `ftms`. The state has `devices` (`available`, `simulated`, the remembered `trainer` and
+  `heartRate`) and `starting`.
 - **A start that waits for control** (R0.3 slice 1) answers `starting`: the ride's folder
   exists meanwhile, `listRides` and `listInterrupted` skip it, and it is removed if the start
   is refused. `Controller.Output.startSettled` then says how it ended (`started`,
@@ -482,8 +489,14 @@ says there is no ride.
   front give such a start up. A folder that cannot be removed, after a start refused at
   once or later, stays and is offered as an interrupted ride; the refusal is reported all
   the same. `startRide` can also answer `control_unavailable` at once. Only a real
-  trainer causes any of this: the plugin and `engine.ts` take these answers on in R0.3
-  slice 7, where the real links are wired. The state's `holdReason` can already be
+  trainer causes any of this. The plugin sends the report as the `startSettled` event, not
+  kept (a kept one would reach the listener of a later start). The views start through
+  `startAndSettle` (`engine.ts`, used by `EngineContext`), which waits for a `starting`
+  start to settle: the event ends the wait, and so does the state, read every second
+  meanwhile, if the event was lost while the web view slept (a start no longer waiting
+  began if its ride exists or has ended, and was refused otherwise). The views then show
+  `started`, or why it was refused: `control_unavailable` says "Trainer control
+  unavailable", as the design's hold does. The state's `holdReason` can already be
   `control_unavailable` (in `engine.ts`); its view on the Ride screen comes with the R0.3
   device states.
 - **The app leaving the front puts a running ride on hold** (`handleOnStop`, which also runs
@@ -692,8 +705,8 @@ checks of WF-29.
 
 The device links (the trainer's, R0.3 slice 4; the heart rate monitor's, slice 5) talk to a
 device through one small layer, so their rules are tested on the computer with a fake device.
-Nothing uses it yet: the links that sit on it come in their own slices, and slice 7 connects
-them to rides.
+The links on it are the trainer's and the heart rate monitor's; `Connections` (slice 7)
+creates them on `AndroidGattClient` in a debug build.
 
 ```
 engine/core ble/Gatt.kt ◀── a device link (engine/core) ──▶ ble/GattQueue.kt
@@ -755,8 +768,9 @@ phone checks cover them (WF-29).
 
 The real heart rate link (R0.3 slice 5): a strap's Heart Rate service (0x180D) over the
 Bluetooth layer above. It is in `engine/core/heartrate/` and has no Android code: on the phone
-it gets `AndroidGattClient`. Nothing creates it yet: slice 7 (WF-21) wires it into `EngineHost`
-in place of the simulated monitor, with the rider's Connect and Disconnect.
+it gets `AndroidGattClient`. `Connections` (slice 7) creates it in a debug build and gives it
+to the engine in place of the simulated monitor while a real trainer is in use; the rider
+connects and disconnects it.
 
 | File                      | What it holds                                                          |
 | ------------------------- | ---------------------------------------------------------------------- |
@@ -792,7 +806,7 @@ heart rate to the engine. Nothing else is ever written to the strap. Rules, each
   is missing (empty in `rows.csv`), and a strap that comes back is used again without Resume.
 - **What happens is told as events** (`onEvent`: `hr_connect_attempt n=… auto=…`,
   `hr_connected`, `hr_ready`, `hr_failed problem=… step=…|status=…`, `hr_given_up`,
-  `hr_stopped`), for slice 7 to write into the ride's recording. A step does its own work
+  `hr_stopped`), written into the ride's events by `Connections` (slice 7). A step does its own work
   first, then tells the engine the new state, then the event: the engine drops a heart rate
   that is gone before anything a callback does. The Bluetooth layer must call back only after
   `connect` returned; a connection returned for an attempt replaced meanwhile is closed.
@@ -832,7 +846,8 @@ and 11.
 
 The real trainer (R0.3 slice 4): `engine/core` `ftms/`, on the Bluetooth layer above. It
 implements the same `TrainerLink` as the simulated trainer, so the engine cannot tell them
-apart. Nothing uses it yet: slice 7 connects it to rides, and slice 8 to the Add device sheet.
+apart. `Connections` (slice 7) gives it to the engine once the rider connects a real trainer;
+the Add device sheet that does so comes in slice 8.
 
 | File                 | What it holds                                                               |
 | -------------------- | --------------------------------------------------------------------------- |
@@ -852,7 +867,7 @@ trainer).
   (`NOT_A_TRAINER`). The attempt is bounded (35 s direct, 45 s in the background), and the
   setup too (10 s).
 - **Trying again only while it is needed.** A lost connection is made again by itself only
-  while `reconnectOnLoss` is on (its owner, slice 7, turns it on while a ride exists) or
+  while `reconnectOnLoss` is on (on while a ride exists: the engine's `setRideActive`) or
   after the engine's `invalidate` with reconnect. Otherwise the link goes IDLE: no attempts
   while no ride runs. The attempts alternate between a direct connection and Android's
   background one (as R0.0 did), with 1 s, 2 s, then 5 s between them. Turning the retries
@@ -893,7 +908,8 @@ trainer).
   trainer's cadence is the one slice 7 uses (14 Dec 2026).
 - **Recording.** The link reports what happens through `observer` (`connect_attempt`,
   `ready` with features and range, `cp_write`, `cp_response`, `release_failed`,
-  `control_lost`, ...), for slice 7 to write into the ride's events. The observer only
+  `control_lost`, ...), written into the ride's events with the prefix `ftms_` by
+  `Connections` (slice 7). The observer only
   records and shows: it must not call back into the link, which is in the middle of a change
   when it calls it. (The engine, the link's listener, may: the link is built for that.)
 
@@ -907,6 +923,98 @@ splits a reading, which feature bits and range it reports), how long its answers
 its resistance does after a Reset, after a timeout and during a hold, whether it sends a
 status after the app's own reset, the 3 s cutoff on it, and how long its reset takes (the
 known limit above).
+
+## Device connections
+
+R0.3 slice 7: the real trainer and heart rate monitor, connected by the rider and used for
+rides. One owner, `Connections` (`engine/core` `connections/`), on the engine's thread; tested
+on the computer with the fake trainer (`FakeFtmsTrainer`) and a fake strap
+(`ConnectionsTest`). No screen uses it yet: the Devices rows and the Add device sheet come
+in slice 8, the device status pill in slice 9.
+
+```
+engine.ts connectDevice … ──▶ Controller ──▶ Connections ──▶ TrainerSlot ──▶ SimulatedTrainer or FtmsTrainerLink
+                                                         └─▶ HeartRateSlot ─▶ SimulatedHeartRate or HeartRateConnection
+                                                         └─▶ DeviceFile (devices.csv)
+```
+
+| File             | What it holds                                                                    |
+| ---------------- | -------------------------------------------------------------------------------- |
+| `Devices.kt`     | `DeviceKind`, the remembered devices and `devices.csv`                           |
+| `Slots.kt`       | The trainer and heart rate monitor the engine rides with, whichever is in use    |
+| `Connections.kt` | Connect, Disconnect, Forget, which trainer rides, the source, events for the log |
+
+Rules, each with a test:
+
+- **Which trainer.** With no real trainer remembered, rides use the simulated trainer and
+  heart rate monitor, connected at launch and recorded as `simulated`, as in R0.2. Once the
+  rider connects a real trainer it is remembered, and rides use only it, with the real heart
+  rate monitor or none (never the simulated one): a Start without it connected answers
+  `trainer_not_ready`, and the simulated trainer never takes its place. Forget brings the
+  simulated trainer back. A strap connected while the simulated trainer is in use is
+  connected, but rides keep the simulated heart rate (Elisa, 14 Dec 2026).
+- **The engine keeps one trainer.** It gets the trainer once, when it is made, so a slot
+  stands for whichever is in use. The trainer in use changes only while no ride exists and no
+  start waits: Connect to another trainer and Forget answer `done: false` then (Connect to the
+  remembered trainer again is fine). On a change the engine hears IDLE, then the new trainer's
+  state; a trainer no longer in use is not heard, even if it still calls back.
+- **Only the rider connects.** Nothing connects by itself: not at launch, not when the app
+  comes back, not after a ride. Connect with an id (from the search) remembers that device in
+  place of the one of its kind and connects it; Connect without one connects the remembered
+  one again, with no search. Disconnect drops the connection and keeps the device; during a
+  ride a disconnected trainer holds the ride, as a lost one does.
+- **Retries only during a ride.** The engine says when a ride begins and ends
+  (`TrainerLink.setRideActive`, as `HeartRateLink.setRideActive`): the trainer tries again
+  after a loss only while a ride exists (`reconnectOnLoss`). The end of a ride stops every
+  attempt, also those after the engine's `invalidate` with reconnect; a trainer READY at
+  the end stays connected, and is not tried again once lost.
+- **Recording.** A ride's header names its source: `simulated` or `ftms`, the version 1 field.
+  The cadence is the trainer's own (Indoor Bike Data). What the real links in use report goes
+  into the ride's `events.csv` (`ftms_connect_attempt`, `ftms_cp_write`, `ftms_cp_response`,
+  `hr_ready`, ...), from the start of the ride to just before `session_end`, which stays the
+  last event. The links' observers only record: `SessionEngine.linkEvent` writes and changes
+  nothing else, so a link may report from inside a call of the engine to it.
+- **The interface hears more than the link state.** A trainer's phase (connecting, waiting
+  between attempts) or a strap's problem can change without a new `LinkState`, so
+  `Connections` asks for an update on the engine's next turn, once for many changes, never
+  from inside a link.
+- **`devices.csv`**: `kind,id,name` lines under that header, the name last and escaped as in
+  the recording, written whole (temporary file, sync, rename). A file that cannot be read, or
+  a line that is not one of these, reads as nothing remembered: the rider connects again, and
+  nothing is made up. A line without its line feed is left out.
+- **Requests** (`Requests.device`): `kind` is `trainer` or `heart_rate`; `id` is a Bluetooth
+  address as Android writes it (six pairs of capital hex digits), so it can never be a path
+  or anything else; `name` at most 64 characters without control characters, and only with
+  an `id`. The stand-in checks the same.
+- **Only in debug builds** (Elisa, 14 Dec 2026). `EngineHost` creates the real links when the
+  app is debuggable (`FLAG_DEBUGGABLE`, no build setting needed). A release build has no real
+  devices (`devices.available` false), refuses Connect, Disconnect and Forget, and does not
+  read `devices.csv`: real riding stays in the owner's test build until the loss states work
+  (WF-24).
+- **The cadence sensor** (WF-20) is not wired: this slice uses the trainer's own cadence. It
+  joins `Connections` with whichever of the two slices merges second.
+- **In a browser** the stand-in follows the same rules in a simple form: a device is ready a
+  second after Connect, and a start with a real trainer waits a second for control
+  (`starting`, then `startSettled`). The remembered devices are in local storage
+  (`wattframe.standIn.connections`), where the browser tests put them; `available: false`
+  plays a release build.
+
+Decisions (14 Dec 2026):
+
+- **One owner in `engine/core`, slots in front of the engine**, rather than a new engine per
+  trainer: the engine, its ride and the controller's state (`lastEnded`, the ids given out)
+  stay as they are, and the rules are tested on the JVM.
+- **The ride signal comes from the engine** for the trainer too (`setRideActive`), as for the
+  heart rate monitor: the engine knows when a ride begins and ends, also when a plan
+  completes by itself.
+- **Device commands on `WattFrameEngine`**, not on the search plugin: the links run on the
+  engine's thread, and the state the Ride views follow already carries the devices.
+
+Not verified without a device (deferred to WF-29): Connect to the KICKR CORE and a strap from
+a remembered address without a search, Forget across a restart, no attempts while idle and
+after a ride, the `ftms` source and the trainer's cadence in a real ride, and the first
+resistance check (after slice 8 in an owner build that clearly shows the real trainer,
+otherwise after slice 9).
 
 ## Storage
 
@@ -1910,7 +2018,8 @@ while one exists.
   the Ride destination is shown, also for a ride found when the app starts; when it ends,
   the Ride ready view is there, or the ride's own view after End and save or the end of a
   planned workout. One line on the Ride ready view says that the trainer and
-  the heart rate monitor are simulated; it goes when real devices arrive (R0.3).
+  the heart rate monitor are simulated, shown only while they are (`devices.simulated`);
+  slice 9 replaces it with the device status pill.
 
 ## Sheets
 
@@ -2044,7 +2153,12 @@ GitHub Pages on pushes to `main`. Details in `site/README.md`.
 - **Bluetooth** needs Android's "Nearby devices" permission (`BLUETOOTH_SCAN` with
   `neverForLocation`, `BLUETOOTH_CONNECT`), asked only when the rider starts a search. No
   location permission is asked and nothing about where the phone is, is worked out or kept.
-  The devices found stay in memory and are not written anywhere. Debug builds log every
+  The devices found stay in memory and are not written anywhere. The devices the rider
+  connects (debug builds, R0.3 slice 7) are remembered in `devices.csv` in the app's private
+  folder: Bluetooth address and advertised name, one per kind, until Forget. A ride's
+  recording names no device: its events say what the links did, not which device it was.
+  The public privacy page is updated before a Bluetooth build goes outside owner testing
+  (WF-21's decision of 13 Dec 2026). Debug builds log every
   plugin answer to the web view's console (Capacitor's default `loggingBehavior`), including
   the names and addresses of the devices found: trim them before sharing a debug log. Release
   builds log none.
