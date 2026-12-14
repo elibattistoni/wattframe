@@ -7,8 +7,9 @@ export interface DeviceSearch {
   /** The plugin could not be reached at all: the sheet offers to try again. */
   broken: boolean;
   /**
-   * What the rider's last Open Android settings or Turn on Bluetooth could not do; null if
-   * nothing failed. A refusal in Android's own Bluetooth dialog is not a failure.
+   * What the rider's last Open Android settings or Turn on Bluetooth could not do, while the
+   * screen it was tapped on still shows; null if nothing failed. A refusal in Android's own
+   * Bluetooth dialog is not a failure.
    */
   actionProblem: string | null;
   /** Starts the search again: after it finished or failed, or after `broken`. */
@@ -35,7 +36,11 @@ const BLUETOOTH_FAILED = "Couldn’t ask Android to turn on Bluetooth. Turn it o
 export function useDeviceSearch(): DeviceSearch {
   const [state, setState] = useState<DevicesState | null>(null);
   const [broken, setBroken] = useState(false);
-  const [actionProblem, setActionProblem] = useState<string | null>(null);
+  /** The failed action's text, with the screen (status) it was tapped on. */
+  const [failedAction, setFailedAction] = useState<{
+    on: DevicesState["status"];
+    text: string;
+  } | null>(null);
   /** The highest version shown: answers and changes can arrive out of order. */
   const shown = useRef(-1);
   /** Counts the starts; a start's answer counts only while it is the latest. */
@@ -82,28 +87,25 @@ export function useDeviceSearch(): DeviceSearch {
   return {
     state,
     broken,
-    actionProblem,
+    actionProblem:
+      failedAction !== null && state?.status === failedAction.on ? failedAction.text : null,
     again: () => {
       setBroken(false);
-      setActionProblem(null);
+      setFailedAction(null);
       begin();
     },
     turnOnBluetooth: () => {
-      setActionProblem(null);
-      devices.turnOnBluetooth().then(
-        (answer) => show(answer.state),
-        () => setActionProblem(BLUETOOTH_FAILED),
-      );
+      setFailedAction(null);
+      const failed = () => setFailedAction({ on: "bluetooth_off", text: BLUETOOTH_FAILED });
+      devices.turnOnBluetooth().then((answer) => show(answer.state), failed);
     },
     openSettings: () => {
-      setActionProblem(null);
-      devices.openSettings().then(
-        (answer) => {
-          show(answer.state);
-          if (!answer.done) setActionProblem(SETTINGS_FAILED);
-        },
-        () => setActionProblem(SETTINGS_FAILED),
-      );
+      setFailedAction(null);
+      const failed = () => setFailedAction({ on: "needs_permission", text: SETTINGS_FAILED });
+      devices.openSettings().then((answer) => {
+        show(answer.state);
+        if (!answer.done) failed();
+      }, failed);
     },
   };
 }
