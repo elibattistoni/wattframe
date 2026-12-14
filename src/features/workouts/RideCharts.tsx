@@ -16,11 +16,12 @@ const RIGHT = 352;
 /** The room the time axis takes under a chart: its ticks and labels. */
 const AXIS = 16;
 /**
- * Half of "120 min" at the labels' 12 px, and a little more: a last time label centred past
- * this x would be cut, so it ends at its tick instead. Change it with the labels' size
+ * Half of "1440 min" at the labels' 12 px, and a little more: a last time label centred past
+ * this x would be cut, so it ends at its tick instead. The ticks are at least 63 units apart,
+ * so it still clears the label before it. Change it with the labels' size
  * (RideCharts.module.css, .label).
  */
-const LAST_LABEL_FITS = 358 - 22;
+const LAST_LABEL_FITS = 358 - 28;
 /**
  * The least distance between two power labels, in units: a label's digits are about 9 units
  * tall at 12 px. A zone limit closer than this to the label below it is left out.
