@@ -402,7 +402,7 @@ test("with a real trainer remembered but not connected, nothing connects by itse
   page,
 }) => {
   // What a debug build remembers after the rider's Connect (R0.3 slice 7), in the stand-in's
-  // storage. Nothing in the app connects it yet: the Devices views come in slice 8.
+  // storage. Nothing connects it by itself: only the rider's Connect does (slice 8's screens).
   await page.addInitScript(() => {
     localStorage.setItem(
       "wattframe.standIn.connections",
