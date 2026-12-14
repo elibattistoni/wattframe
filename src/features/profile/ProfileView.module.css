@@ -111,6 +111,21 @@
   gap: 6px;
 }
 
+/* On a 320 px screen a range ("114–154", 57 px at 13 px) needs square badges and narrower gaps. */
+@media (max-width: 340px) {
+  .zones {
+    column-gap: var(--space-1);
+  }
+
+  .zone {
+    gap: var(--space-1);
+  }
+
+  .zone > :first-child {
+    width: 30px;
+  }
+}
+
 .range {
   font-size: 12px;
   color: var(--color-text-secondary);
