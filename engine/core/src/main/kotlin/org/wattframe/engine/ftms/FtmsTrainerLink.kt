@@ -126,15 +126,21 @@ class FtmsTrainerLink(
         private set
 
     /**
-     * Whether a lost connection is made again by itself. Its owner turns it on while a ride
-     * exists. Turning it off stops attempts that are under way after a loss.
+     * Whether a lost connection is made again by itself. On while a ride exists
+     * ([setRideActive]). Turning it off stops attempts that are under way after a loss, also
+     * those after the engine's [invalidate] with reconnect: the ride they were for is over.
      */
     var reconnectOnLoss = false
         set(value) {
             val was = field
             field = value
-            if (was && !value && retrying && !invalidatedWithReconnect) giveUp(problem ?: Problem.LOST)
+            if (was && !value && retrying) giveUp(problem ?: Problem.LOST)
         }
+
+    /** The engine's ride signal: retries after a loss only while a ride exists. */
+    override fun setRideActive(active: Boolean) {
+        reconnectOnLoss = active
+    }
 
     private enum class Kind { CONTROL, TARGET, RELEASE }
 
@@ -273,6 +279,7 @@ class FtmsTrainerLink(
         close()
         wanted = false
         retrying = false
+        invalidatedWithReconnect = false
         problem = why
         setPhase(Phase.IDLE)
     }

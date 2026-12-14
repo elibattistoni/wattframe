@@ -110,7 +110,7 @@ class ControllerTest {
                 "rideId", "state", "holdReason", "mode", "sessionMs", "workoutMs", "totalMs", "stepIndex",
                 "stepCount", "stepLabel", "stepElapsedMs", "stepRemainingMs", "targetW", "appliedW", "powerW",
                 "cadenceRpm", "heartRateBpm", "trainer", "heartRate", "rows", "missedSeconds", "writeErrors",
-                "lastEnded",
+                "starting", "lastEnded", "devices",
             ),
             state.keys,
         )
@@ -958,7 +958,7 @@ class ControllerTest {
         val link = ScriptedLink().apply { hasControl = false }
         val engine = SessionEngine(time, time, link)
         val store = SessionStore(root)
-        val controller = Controller(engine, store, time, "simulated", beforeStart)
+        val controller = Controller(engine, store, time, "simulated", beforeStart = beforeStart)
         val settled = ArrayList<Map<String, Any?>>()
         var onUpdate: (Map<String, Any?>) -> Unit = {}
 

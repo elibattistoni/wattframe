@@ -8,6 +8,7 @@ import org.wattframe.engine.RideResult
 import org.wattframe.engine.RideState
 import org.wattframe.engine.SessionEngine
 import org.wattframe.engine.StartResult
+import org.wattframe.engine.connections.Connections
 import org.wattframe.engine.recording.FileRideLog
 import org.wattframe.engine.recording.SessionStore
 
@@ -34,8 +35,13 @@ class Controller(
     private val engine: SessionEngine,
     private val store: SessionStore,
     private val clock: Clock,
-    /** What the header of each ride names as its source: `simulated` in R0.2. */
+    /** What the header of each ride names as its source, without [connections]. */
     private val source: String,
+    /**
+     * The device connections (R0.3 slice 7): the rider's Connect, Disconnect and Forget, and
+     * the source of each ride. Null where the engine rides only a trainer it was given.
+     */
+    private val connections: Connections? = null,
     /** Called before a ride starts, with its FTP: the simulated heart rate follows it. */
     private val beforeStart: (ftpW: Int?) -> Unit = {},
 ) {
@@ -123,6 +129,12 @@ class Controller(
                 output?.blockAlert(Results.blockAlert(alert, rideId))
             }
         }
+        connections?.let { c ->
+            // A ride, or a start that waits for control, has its folder and its trainer.
+            c.busy = { rideId != null }
+            c.onEvent = engine::linkEvent
+            c.onChange = { output?.update(state()) }
+        }
     }
 
     /**
@@ -161,7 +173,8 @@ class Controller(
      * ([listRides], [readRide], [readRideSoFar], [listInterrupted]), `setRideInfo`, `deleteRide`,
      * `finishInterrupted` and `discardInterrupted` `{ done }` ([setRideInfo], [deleteRide],
      * [finishInterrupted], [discardInterrupted]),
-     * every other method `{ done, state }` or `{ result, state }`.
+     * every other method `{ done, state }` or `{ result, state }`: also `connectDevice`,
+     * `disconnectDevice` and `forgetDevice` ([connectDevice], [disconnectDevice], [forgetDevice]).
      *
      * @throws BadRequest for an unknown method or a request that cannot be used.
      * @throws RecordingFailed as [start].
@@ -180,6 +193,9 @@ class Controller(
             "discard" -> discard()
             "changeTarget" -> changeTarget(data)
             "setBlockAlerts" -> setBlockAlerts(data)
+            "connectDevice" -> connectDevice(data)
+            "disconnectDevice" -> disconnectDevice(data)
+            "forgetDevice" -> forgetDevice(data)
             "listRides" -> return Reply(listRides(), rideExists(state()))
             "readRide" -> return Reply(readRide(data), rideExists(state()))
             "readRideSoFar" -> return Reply(readRideSoFar(), rideExists(state()))
@@ -303,7 +319,35 @@ class Controller(
         return mapOf("ride" to recording?.let(Results::recording))
     }
 
-    fun state(): Map<String, Any?> = Results.snapshot(engine.snapshot(), rideId) + ("lastEnded" to lastEnded)
+    fun state(): Map<String, Any?> =
+        Results.snapshot(engine.snapshot(), rideId) + ("lastEnded" to lastEnded) +
+            ("devices" to connections?.let { Results.devices(it.status()) })
+
+    /**
+     * `{ kind, id?, name? }`: the rider's Connect ([Connections.connect]). With `id`, the
+     * device found by the search, which is then remembered; without, the remembered one.
+     * `done` is false if nothing could be connected: no real devices in this build, nothing
+     * remembered, or a change of trainer while a ride exists or a start waits.
+     *
+     * @throws BadRequest if the request cannot be used.
+     * @throws java.io.IOException if a new device could not be remembered: nothing changed.
+     */
+    fun connectDevice(request: Map<String, Any?>): Map<String, Any?> {
+        val (kind, device) = Requests.device(request)
+        return done(connections?.connect(kind, device) ?: false)
+    }
+
+    /** `{ kind }`: the rider's Disconnect ([Connections.disconnect]). */
+    fun disconnectDevice(request: Map<String, Any?>): Map<String, Any?> =
+        done(connections?.disconnect(Requests.deviceKind(request)) ?: false)
+
+    /**
+     * `{ kind }`: the rider's Forget ([Connections.forget]).
+     *
+     * @throws java.io.IOException if the change could not be written: nothing changed.
+     */
+    fun forgetDevice(request: Map<String, Any?>): Map<String, Any?> =
+        done(connections?.forget(Requests.deviceKind(request)) ?: false)
 
     /**
      * Starts a ride: `{ result, state }`, where result is `started`, `starting`,
@@ -322,7 +366,7 @@ class Controller(
         if (now.state != RideState.NONE || now.starting) return started(StartResult.ALREADY_RIDING)
         if (!inFront) return started(NOT_IN_FRONT)
         val log = try {
-            store.create(req.setup.mode, clock.wallMs(), source, req.ftpW, req.info)
+            store.create(req.setup.mode, clock.wallMs(), connections?.source ?: source, req.ftpW, req.info)
         } catch (e: Exception) {
             throw RecordingFailed(e)
         }

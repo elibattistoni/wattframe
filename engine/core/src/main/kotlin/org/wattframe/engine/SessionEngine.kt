@@ -168,6 +168,9 @@ class SessionEngine(
     }
 
     private var ride: Ride? = null
+
+    /** The ride being finished: its recording is still open for what the links report. */
+    private var closing: Ride? = null
     private var pendingStart: PendingStart? = null
     private var inFlight: Request? = null
     private var pumpTimer: Cancellable? = null
@@ -311,7 +314,9 @@ class SessionEngine(
         r.lastPumpMono = now
         r.dataGraceFromMono = now
         r.clockStarted = true
-        // From now on a lost heart rate monitor connects again by itself, until the ride ends.
+        // From now on a lost trainer or heart rate monitor connects again by itself, until
+        // the ride ends.
+        linkCall(r, "ride_active") { trainer.setRideActive(true) }
         heartRateCall(r, "ride_active") { it.setRideActive(true) }
         pump()
     }
@@ -429,6 +434,17 @@ class SessionEngine(
 
     /** "Discard ride". */
     fun discard(): Boolean = act { finishByRider(EndReason.DISCARDED) }
+
+    /**
+     * Something a device link reported (an attempt, a control point request, a lost
+     * connection), written to the ride's events as it is, if a ride exists; otherwise
+     * dropped: there is no recording to keep it. It only writes: a link may call it from
+     * inside a call of the engine to it, and nothing else changes.
+     */
+    fun linkEvent(type: String, detail: String) {
+        val r = ride ?: closing ?: return
+        event(r, type, detail)
+    }
 
     fun snapshot(): Snapshot {
         val now = clock.monoMs()
@@ -1093,17 +1109,22 @@ class SessionEngine(
     private fun finish(r: Ride, reason: EndReason) {
         // From this line on there is no ride: nothing that follows can end it a second time.
         ride = null
+        closing = r
         pumpTimer?.cancel()
         pumpTimer = null
         abandonRequest()
         release(r)
-        // No more attempts to get a lost heart rate monitor back: there is no ride to record.
+        // No more attempts to get a lost trainer or heart rate monitor back: there is no ride
+        // to record. The release above went out first, on a connection that was READY.
+        linkCall(r, "ride_inactive") { trainer.setRideActive(false) }
         heartRateCall(r, "ride_inactive") { it.setRideActive(false) }
         // Written while the recording is still open.
         dropAlerts(r)
         val sessionMs = clock.monoMs() - r.t0Mono
         // The second the ride ends in is not a whole one, so it is not missing.
         countMissed(r, sessionMs / 1000)
+        // The end is the last event: what a link reports from here on is not recorded.
+        closing = null
         event(
             r, Events.SESSION_END,
             "reason=$reason workout_ms=${r.workoutMs} rows=${r.rows} missed_seconds=${r.missedSeconds}",
