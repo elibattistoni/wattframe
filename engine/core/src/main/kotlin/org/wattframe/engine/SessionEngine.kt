@@ -1018,13 +1018,14 @@ class SessionEngine(
     }
 
     /**
-     * Chooses where the cadence comes from: the trainer if it sends one ([sendsCadence], by
-     * default what it says), else the sensor. Only while the trainer is READY: a gap never
+     * Chooses where the cadence comes from: the trainer if it sends one ([sendsCadence], when
+     * null what it says), else the sensor. Only while the trainer is READY: a gap never
      * changes the source.
      */
-    private fun chooseCadenceSource(reason: String, sendsCadence: Boolean = trainer.sendsCadence) {
+    private fun chooseCadenceSource(reason: String, sendsCadence: Boolean? = null) {
         if (trainer.state != LinkState.READY) return
-        val next = if (sendsCadence) CadenceSource.TRAINER else CadenceSource.SENSOR
+        // Read only now: the link answers it only while READY.
+        val next = if (sendsCadence ?: trainer.sendsCadence) CadenceSource.TRAINER else CadenceSource.SENSOR
         if (next == cadenceSource) return
         cadenceSource = next
         updateDue = true

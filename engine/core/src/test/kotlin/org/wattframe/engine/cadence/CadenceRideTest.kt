@@ -18,6 +18,8 @@ import org.wattframe.engine.VirtualTime
 import org.wattframe.engine.ble.FakeGattClient
 import org.wattframe.engine.ftms.FakeFtmsTrainer
 import org.wattframe.engine.ftms.FtmsTrainerLink
+import org.wattframe.engine.TrainerLink
+import org.wattframe.engine.TrainerListener
 import org.wattframe.engine.steady
 
 /**
@@ -224,6 +226,32 @@ class CadenceRideTest {
         sensor.ready()
         sensor.reading(70.0)
         assertEquals(70.0, engine.snapshot().cadenceRpm)
+    }
+
+    @Test
+    fun `the trainer's cadence flag is read only while it is READY`() {
+        val time = VirtualTime()
+        val strict = object : TrainerLink {
+            override var state = LinkState.IDLE
+            override var listener: TrainerListener? = null
+            override val supportsTargetPower = true
+            override val sendsCadence: Boolean
+                get() = check(state == LinkState.READY) { "read while $state" }.let { false }
+            override val hasControl = true
+
+            override fun requestControl() = true
+
+            override fun setTargetPower(watts: Int) = true
+
+            override fun release() = Unit
+
+            override fun invalidate(reconnect: Boolean) = Unit
+        }
+        val engine = SessionEngine(time, time, strict, cadence = ManualCadence())
+        assertNull(engine.snapshot().cadenceSource)
+        strict.state = LinkState.READY
+        strict.listener?.onLinkState(LinkState.READY)
+        assertEquals(CadenceSource.SENSOR, engine.snapshot().cadenceSource)
     }
 
     @Test
