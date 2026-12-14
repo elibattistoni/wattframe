@@ -226,3 +226,55 @@ for (const size of [
     expect(overflow).toBe(0);
   });
 }
+
+for (const size of [
+  { width: 320, height: 568 },
+  { width: 360, height: 728 },
+  { width: 412, height: 915 },
+]) {
+  test(`at ${size.width} × ${size.height} a planned ride's values stay inside the screen, also "Workout left" over an hour`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(size);
+    await page.goto("/");
+    await page.getByRole("button", { name: /Set your FTP/ }).tap();
+    await page.getByRole("textbox", { name: "FTP in watts" }).fill("205");
+    await page.getByRole("button", { name: "Save 205 W" }).tap();
+    // Seven 10-minute blocks: "Workout left" starts at 1:09:5x.
+    await saveWorkout(
+      page,
+      "Long",
+      Array.from({ length: 7 }, () => /Tempo/),
+    );
+    await goTo(page, "Ride");
+    await page.getByRole("tab", { name: "Planned workout" }).tap();
+    await page
+      .getByRole("list", { name: "Recent planned workouts" })
+      .getByRole("button")
+      .first()
+      .tap();
+    await startWorkout(page).tap();
+
+    const workoutLeft = page.getByText("Workout left", { exact: true }).locator("+ dd");
+    await expect(workoutLeft).toHaveText(/^1:09:\d\d$/);
+    // Every value, the time included, fits its own box and the screen: none is cut or spills.
+    const spills = await page.locator("main dd").evaluateAll((values) =>
+      values.flatMap((value) => {
+        const box = value.getBoundingClientRect();
+        return value.scrollWidth > value.clientWidth || box.right > window.innerWidth
+          ? [`${value.textContent}: ${value.scrollWidth} px in ${value.clientWidth}`]
+          : [];
+      }),
+    );
+    expect(spills).toEqual([]);
+    // One value a row under 360 px; from 360 px the design's two columns.
+    const columns = await page
+      .getByText("Workout left", { exact: true })
+      .evaluate(
+        (label) =>
+          getComputedStyle(label.closest("dl") as HTMLElement).gridTemplateColumns.split(" ")
+            .length,
+      );
+    expect(columns).toBe(size.width < 360 ? 1 : 2);
+  });
+}

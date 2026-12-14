@@ -1641,7 +1641,10 @@ while one exists.
   large ("—" when missing, never 0), "Target 170 W" and the zone of the target ("Z3
   Tempo", `ZoneTag`, from the Profile FTP); "In zone" and the values the rider chose (see
   "Shown while riding" below); the full-width Pause; in free mode "Ride in" (the ±5 W
-  stepper and the zone tiles) and "This ride so far" (boards 2, 2b, 2c). In plan mode `PlannedRide` takes the place of
+  stepper and the zone tiles) and "This ride so far" (boards 2, 2b, 2c). Under 360 px the
+  target's watts always take a line of their own under "Target" (or above "after Resume"):
+  beside a three-digit power, "Target 155 W" on one line does not fit 320 px, and a target
+  that wrapped only for some values moved Pause (WF-31). In plan mode `PlannedRide` takes the place of
   the title, the power and the values (below), with board 3's own and the same sliders icon
   (`ShownWhileRidingButton`); the buttons, the notices and the sheets are the same in both
   modes.
@@ -1686,7 +1689,8 @@ while one exists.
     one line), "Block ends in" (the step's `stepRemainingMs`; on hold "Left in block"),
     the values chosen in "Shown while riding" (Workout left is `totalMs − workoutMs`, In
     block the step's `stepElapsedMs`; Energy comes from `RidingView`'s totals); the graph
-    below.
+    below. Under 360 px those values take one column, one a row: two columns are 69 px each
+    at 320 px, and a time over an hour ("1:09:58") needs 88 (WF-31).
   - **The block list** (`planProgress.ts`) has **one row for each step**, as the board
     shows them: an intervals block is a row for every work and every recovery, the work
     marked "189 W · 2/3". The rounds are counted from the steps that share a block index
@@ -1971,7 +1975,8 @@ together with the font sizes. `e2e/text-size.spec.ts` checks all of this on the 
 running into another, also for graphs at the limit (two interval blocks side by side, a
 2:04:30 workout, a ride with a sprint). Where 13 px text did not fit under 360 px, the layout
 gives way, not the size: the zone lists use 30 px badges and narrower gaps, and at 320 px the
-"Ride in" hint takes two lines.
+"Ride in" hint takes two lines, the free ride's target puts its watts on their own line
+and the planned ride's values take one column.
 
 The background colour is repeated in three places that are read before any CSS loads:
 `index.html` (theme colour), `capacitor.config.json` (web view background) and

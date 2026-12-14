@@ -227,6 +227,16 @@
   font-variant-numeric: tabular-nums;
 }
 
+/*
+ * Under 360 px two columns are 69 px each at 320 px, and a time like "1:09:58" needs 88
+ * (WF-31): one value a row, so every value has the column's full width.
+ */
+@media (max-width: 359px) {
+  .metrics {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .unit {
   margin-left: 3px;
   font: var(--text-field);

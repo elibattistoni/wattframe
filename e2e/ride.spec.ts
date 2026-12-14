@@ -342,3 +342,58 @@ for (const size of [
     }
   });
 }
+
+for (const size of [
+  { width: 320, height: 568 },
+  { width: 360, height: 728 },
+  { width: 412, height: 915 },
+]) {
+  test(`at ${size.width} × ${size.height} Pause stays put when the power and the target reach three digits`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(size);
+    await openRide(page);
+    await page.getByText("Recovery").tap();
+    await page.getByRole("button", { name: "Start free ride" }).tap();
+    const minus = page.getByRole("button", { name: "Decrease target by 5 watts" });
+    const plus = page.getByRole("button", { name: "Increase target by 5 watts" });
+    // From the top of the ride's own section: a tap may scroll the view (main), which moves
+    // Pause on the screen but not in the layout.
+    const pauseY = () =>
+      pauseButton(page).evaluate(
+        (button) =>
+          button.getBoundingClientRect().y -
+          (button.closest("section")?.getBoundingClientRect().y ?? 0),
+      );
+    const target = page.getByText(/^Target \d+ W$/);
+    // Whether the watts sit on a line of their own, under "Target".
+    const watts = () =>
+      target.evaluate((line) => {
+        const label = document.createRange();
+        label.selectNodeContents(line.firstChild as Node);
+        const strong = line.querySelector("strong") as HTMLElement;
+        return strong.getBoundingClientRect().top >= label.getBoundingClientRect().bottom - 1
+          ? "own line"
+          : "same line";
+      });
+
+    // Two digits: the target at 85 W, and the rider follows it.
+    for (let tap = 0; tap < 4; tap++) await minus.tap();
+    await expect(target).toHaveText("Target 85 W");
+    await expect.poll(async () => power(page).textContent(), { timeout: 8000 }).toMatch(/^\d\d$/);
+    const before = await pauseY();
+
+    // Three digits for both: 155 W, and the power climbs past 100 W.
+    for (let tap = 0; tap < 14; tap++) await plus.tap();
+    await expect(target).toHaveText("Target 155 W");
+    await expect.poll(async () => power(page).textContent(), { timeout: 8000 }).toMatch(/^\d\d\d$/);
+    expect(await pauseY()).toBe(before);
+    // Under 360 px the watts always take their own line; from 360 px they stay beside "Target".
+    expect(await watts()).toBe(size.width < 360 ? "own line" : "same line");
+    // The view scrolls inside main, so overflow is measured there, not on the page.
+    const overflow = await page
+      .getByRole("main")
+      .evaluate((main) => main.scrollWidth - main.clientWidth);
+    expect(overflow).toBe(0);
+  });
+}
