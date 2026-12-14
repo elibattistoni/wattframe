@@ -234,7 +234,9 @@ Rules the engine keeps. Each one has a test named after it:
   without a row are counted, also when the ride ends, and stay missing; they are never
   filled in afterwards.
 - **A lost heart rate monitor changes nothing** but the heart rate, which is missing until it
-  is back.
+  is back. The engine tells the monitor's link when a ride begins and ends
+  (`setRideActive`): only during a ride does it connect again by itself (see "Heart rate
+  monitor").
 - **A row or an event that cannot be written is counted, and the ride goes on.**
 - **The listener is called last.** The engine finishes what it is doing (state, row, next
   timer) and then tells the listener, once, and never from inside another call to the
@@ -743,6 +745,80 @@ Decisions:
 Not verified without a device: that Android delivers every callback on the engine's thread
 and none after `close`, and that both the Android 12 and the Android 13 forms work. The links'
 phone checks cover them (WF-29).
+
+## Heart rate monitor
+
+The real heart rate link (R0.3 slice 5): a strap's Heart Rate service (0x180D) over the
+Bluetooth layer above. It is in `engine/core/heartrate/` and has no Android code: on the phone
+it gets `AndroidGattClient`. Nothing creates it yet: slice 7 (WF-21) wires it into `EngineHost`
+in place of the simulated monitor, with the rider's Connect and Disconnect.
+
+| File                      | What it holds                                                          |
+| ------------------------- | ---------------------------------------------------------------------- |
+| `HeartRateMeasurement.kt` | Reading one Heart Rate Measurement packet (0x2A37)                     |
+| `HeartRateConnection.kt`  | The `HeartRateLink`: connect, switch on notifications, try again, stop |
+
+It is read-only: it switches on the notifications of Heart Rate Measurement and passes each
+heart rate to the engine. Nothing else is ever written to the strap. Rules, each with a test
+(`HeartRateConnectionTest`, `HeartRateMeasurementTest`, and the engine's in
+`SessionEngineTest`):
+
+- **The rider connects it** (`connect(address)`) and disconnects it (`disconnect`). A ride
+  never connects a monitor that is not connected, also one lost before the ride began.
+- **It connects again by itself only during a ride.** The engine says when a ride begins and
+  ends (`HeartRateLink.setRideActive`, called in `begin` and `finish`, so also for a plan that
+  completes and a discarded ride; a start that waits for control is not a ride yet). With a
+  ride, a failed attempt or a lost connection is tried again, also while the ride is paused
+  or on hold; without one the link is IDLE and `problem` says why. The end of a ride stops
+  an attempt under way and the one that waits. A connection READY when the ride ends stays,
+  but is not tried again once lost. This is the R0.0 open point "no reconnect attempts when
+  no ride is running".
+- **Attempts alternate** a direct connection and a background one (`autoConnect`), as in the
+  R0.0 ride; the first one, and the first after a READY connection, is direct, so a strap
+  that dropped for a moment is back at once. The next attempt waits 1 s, or 5 s when one
+  could not even start (Bluetooth off, permission taken back).
+- **Every step has a time limit:** 35 s to connect directly (Android gives up after about
+  30 s by itself), 45 s in the background (Android never does), 10 s from connected to READY,
+  and the queue's 5 s for switching on notifications. A refused step counts as a lost
+  connection.
+- **A device without the Heart Rate service is given up** (`no_heart_rate`), ride or no ride.
+- **A lost strap changes only the heart rate.** The engine records the link's state
+  (`hr_link`); the clocks, the target and the ride's state go on. A heart rate older than 3 s
+  is missing (empty in `rows.csv`), and a strap that comes back is used again without Resume.
+- **What happens is told as events** (`onEvent`: `hr_connect_attempt n=… auto=…`,
+  `hr_connected`, `hr_ready`, `hr_failed problem=… step=…|status=…`, `hr_given_up`,
+  `hr_stopped`), for slice 7 to write into the ride's recording.
+- **The states:** IDLE (not connected, not trying), RECONNECTING (trying: the rider's
+  connection or one that was lost), READY (connected, notifications on). There is no separate
+  "connecting": the engine only tells READY from the rest, and `LinkState` stays as the
+  interface knows it.
+
+Reading a packet (`HeartRateMeasurement.bpm`): a flags byte, then the heart rate in one byte,
+or two (little-endian) when flag bit 0 is set.
+
+- **Only the heart rate's own bytes are required.** The optional fields after it (energy
+  expended, RR intervals) are never read, so a strap that announces one and leaves it out
+  still gives its heart rate.
+- **The contact flag is not used.** Straps set it inconsistently; a value is taken or left by
+  itself.
+- **0 bpm is missing**, never a heart rate: some straps send 0 without skin contact. **Above
+  250 bpm is missing too**: no rider's heart beats that fast, so it can only be a garbled
+  packet.
+
+Decisions (14 Dec 2026):
+
+- **On the shared Bluetooth layer** (Elisa), not on a connection of its own, as the R0.0 app
+  had: one place for connecting, discovery and one operation at a time.
+- **The ride signal comes from the engine**, not from the plugin: the engine is the one that
+  knows when a ride begins and ends, also when a plan completes by itself while the web view
+  sleeps.
+- **0 bpm and above 250 bpm are missing; the contact flag is not used.** Reason: "no invented
+  values", and the task's own rule not to rely on the contact flag.
+
+Not verified without a device: a real strap's packets, its notifications through Android, how
+long a real strap takes to come back after a dropout and after the screen is locked, and that
+no attempt follows the end of a ride. Deferred to the phone checks of WF-29, after slices 10
+and 11.
 
 ## Storage
 
