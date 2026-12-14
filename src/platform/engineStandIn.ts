@@ -87,6 +87,8 @@ interface StoredDevices {
   available: boolean;
   trainer: StoredDevice | null;
   heartRate: StoredDevice | null;
+  /** Script: no device answers a Connect, which gives up after a second with `no_answer`. */
+  noAnswer?: boolean;
 }
 
 function storedDevice(value: unknown): StoredDevice | null {
@@ -106,6 +108,7 @@ function loadDevices(): StoredDevices {
       available,
       trainer: available ? storedDevice(value.trainer) : null,
       heartRate: available ? storedDevice(value.heartRate) : null,
+      noAnswer: value.noAnswer === true,
     };
   } catch {
     return { available: true, trainer: null, heartRate: null };
@@ -476,6 +479,8 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
   /** Where the real trainer and heart rate monitor are: nothing connects by itself. */
   private trainerLink: LinkState = "idle";
   private heartRateLink: LinkState = "idle";
+  /** Why each kind's last connection failed, as the engine's `problem` says it. */
+  private problems: Partial<Record<DeviceKind, string | null>> = {};
   /** Connect timers: a device is ready a second after the rider's Connect. */
   private connecting: Partial<Record<DeviceKind, ReturnType<typeof setTimeout>>> = {};
   /** A start that waits a second for the real trainer's control: its ride, not begun yet. */
@@ -629,9 +634,13 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
       if (kind === "trainer" && this.trainerLink === "ready" && target.id === remembered?.id) {
         return this.answer(true);
       }
+      this.problems[kind] = null;
       this.setLink(kind, "reconnecting");
       clearTimeout(this.connecting[kind]);
-      this.connecting[kind] = setTimeout(() => this.setLink(kind, "ready"), TICK_MS);
+      this.connecting[kind] = setTimeout(() => {
+        if (this.devices.noAnswer) this.problems[kind] = "no_answer";
+        this.setLink(kind, this.devices.noAnswer ? "idle" : "ready");
+      }, TICK_MS);
       return this.answer(true);
     } catch (e) {
       return Promise.reject(e);
@@ -644,6 +653,7 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
       const remembered = kind === "trainer" ? this.devices.trainer : this.devices.heartRate;
       if (!this.devices.available || !remembered) return this.answer(false);
       clearTimeout(this.connecting[kind]);
+      this.problems[kind] = null;
       this.setLink(kind, "idle");
       return this.answer(true);
     } catch (e) {
@@ -1095,7 +1105,7 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
         ...this.devices.trainer,
         state: this.trainerLink,
         phase: this.trainerLink === "reconnecting" ? "connecting" : this.trainerLink,
-        problem: null,
+        problem: this.problems.trainer ?? null,
         // The stand-in's trainer is a KICKR CORE: cadence and ERG, known once it is ready.
         sendsCadence: this.trainerLink === "ready" ? true : null,
         targetPower: this.trainerLink === "ready" ? true : null,
@@ -1104,7 +1114,7 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
         ...this.devices.heartRate,
         state: this.heartRateLink,
         phase: null,
-        problem: null,
+        problem: this.problems.heart_rate ?? null,
         sendsCadence: null,
         targetPower: null,
       },

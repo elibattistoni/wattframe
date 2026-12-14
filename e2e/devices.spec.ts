@@ -251,6 +251,45 @@ for (const name of ["Add device", "Add device · permission", "KICKR CORE 4F2A"]
   });
 }
 
+test("a trainer that doesn't answer: the row says why, and the keyboard focus stays on Connect", async ({
+  page,
+}) => {
+  await page.addInitScript(
+    (key) =>
+      localStorage.setItem(
+        key,
+        JSON.stringify({
+          trainer: { id: "C4:7C:8D:6A:4F:2A", name: "KICKR CORE 4F2A" },
+          noAnswer: true,
+        }),
+      ),
+    CONNECTIONS,
+  );
+  await openProfile(page);
+  const section = devicesSection(page);
+  const connect = section.getByRole("button", { name: "Connect KICKR CORE 4F2A" });
+  await connect.focus();
+  await page.keyboard.press("Enter");
+  await expect(section.getByRole("button", { name: /KICKR CORE 4F2A Connecting/ })).toBeFocused();
+  await expect(section.getByRole("status").first()).toHaveText(/It didn’t answer/);
+  await expect(connect).toBeFocused();
+
+  // The same in Add device: Connect, Connecting…, then Connect again with the reason.
+  await section.getByRole("button", { name: "Add device" }).tap();
+  const sheet = page.getByRole("dialog", { name: "Add device" });
+  const again = sheet.getByRole("button", { name: "Connect KICKR CORE 4F2A" });
+  await again.focus();
+  await page.keyboard.press("Enter");
+  // The standing's wrapper takes the focus (`tabIndex` -1), with "Connecting…" in it.
+  const standing = sheet.getByRole("listitem").first().locator('[tabindex="-1"]');
+  await expect(standing).toHaveText("Connecting…");
+  await expect(standing).toBeFocused();
+  await expect(sheet.getByRole("listitem").first().getByRole("status")).toHaveText(
+    /It didn’t answer/,
+  );
+  await expect(again).toBeFocused();
+});
+
 /** Whether [element]'s text reaches past its own box: a long word that does not wrap. */
 const spills = (element: Locator) => element.evaluate((el) => el.scrollWidth > el.clientWidth);
 
