@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { App } from "../../App";
+import { FirstLaunch } from "./FirstLaunch";
 import { memoryFileStore } from "../../storage/fileStore";
 import { emptyProfile } from "../../storage/profileFile";
 
@@ -10,19 +11,56 @@ function openApp(ftp: number | null) {
   return store;
 }
 
-test("a new rider sees the welcome in place of the Planned list, with one step", () => {
+test("a new rider sees the welcome in place of the Planned list, with two steps", async () => {
   openApp(null);
 
   const panel = screen.getByRole("tabpanel", { name: "Planned 0" });
   expect(within(panel).getByRole("heading", { name: "Welcome to WattFrame" })).toBeTruthy();
-  // One step. Its name is the action, then the explanation; the "1" is decoration, not read out.
-  expect(within(panel).getAllByRole("button")).toHaveLength(1);
+  // The second step comes with the engine's first state, which says this build has devices.
+  // Each step's name is the action, then the explanation; the number is decoration.
+  await within(panel).findByRole("button", {
+    name: "Connect your trainer Needed to ride. You can build workouts without it.",
+  });
+  expect(within(panel).getByText("Two things to set up before your first ride.")).toBeTruthy();
   expect(
-    within(panel).getByRole("button", {
-      name: "Set your FTP Your zones and watt targets are calculated from it.",
-    }),
-  ).toBeTruthy();
+    within(panel)
+      .getAllByRole("button")
+      .map((button) => button.textContent),
+  ).toEqual([
+    "1Set your FTP Your zones and watt targets are calculated from it.",
+    "2Connect your trainer Needed to ride. You can build workouts without it.",
+  ]);
   expect(screen.queryByText("No planned workouts yet")).toBeNull();
+});
+
+test("Connect your trainer opens the Add device sheet over the welcome", async () => {
+  openApp(null);
+  fireEvent.click(await screen.findByRole("button", { name: /Connect your trainer/ }));
+
+  expect(screen.getByRole("dialog", { name: "Add device" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByRole("heading", { name: "Welcome to WattFrame" })).toBeTruthy();
+});
+
+test("in a build without real devices the welcome has one step", () => {
+  render(<FirstLaunch onSetFtp={() => {}} trainerStep={null} />);
+
+  expect(screen.getByText("One thing to set up before you build your first workout.")).toBeTruthy();
+  expect(screen.getAllByRole("button")).toHaveLength(1);
+});
+
+test("once a trainer is added, its step says so with the trainer's name", () => {
+  render(
+    <FirstLaunch
+      onSetFtp={() => {}}
+      trainerStep={{ onConnect: () => {}, trainer: "KICKR CORE 4F2A" }}
+    />,
+  );
+
+  expect(
+    screen.getByRole("button", { name: "Connect your trainer Done: KICKR CORE 4F2A" }),
+  ).toBeTruthy();
 });
 
 test("the Completed tab of a new rider is the usual empty one", async () => {

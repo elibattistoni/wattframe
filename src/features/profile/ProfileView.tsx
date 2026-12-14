@@ -10,6 +10,7 @@ import { BellIcon, PencilIcon, ProfileIcon, SlidersIcon } from "../../ui/icons";
 import { SwitchRow } from "../../ui/SwitchRow";
 import { ViewTitle } from "../../ui/ViewTitle";
 import { ZoneBadge } from "../../ui/ZoneBadge";
+import { DevicesSection } from "../devices/DevicesSection";
 import { ShownWhileRidingSheet } from "../ride/ShownWhileRidingSheet";
 import { EditFtpSheet } from "./EditFtpSheet";
 import { EditNameSheet } from "./EditNameSheet";
@@ -17,8 +18,9 @@ import styles from "./ProfileView.module.css";
 
 /**
  * The Profile view: the rider's name, the FTP and the six zones it gives.
- * "While riding" opens the sheet that chooses the values shown on the Ride view, and turns the
- * block change alerts on or off. Devices join it later.
+ * Devices (R0.3 slice 8, in builds with real devices) adds, connects and forgets the trainer
+ * and the heart rate monitor. "While riding" opens the sheet that chooses the values shown on
+ * the Ride view, and turns the block change alerts on or off.
  */
 export function ProfileView() {
   const { profile, saveFtp, saveName } = useProfile();
@@ -82,6 +84,8 @@ export function ProfileView() {
           </ul>
         )}
       </section>
+
+      <DevicesSection />
 
       <section aria-labelledby="profile-riding" className={styles.section}>
         <h2 id="profile-riding" className={styles.label}>

@@ -17,6 +17,17 @@ data class DeviceStatus(
     val phase: String?,
     /** Why the last attempt failed or the connection went, lower case; null if nothing did. */
     val problem: String?,
+    /**
+     * The trainer only, while it is ready: whether it sends cadence
+     * ([FtmsTrainerLink.sendsCadence]). Null otherwise: what a trainer can do is read on each
+     * connection. For Device details.
+     */
+    val sendsCadence: Boolean? = null,
+    /**
+     * The trainer only, while it is ready: whether the app can set its resistance with a
+     * target power, ERG ([FtmsTrainerLink.supportsTargetPower]). Null otherwise.
+     */
+    val targetPower: Boolean? = null,
 )
 
 /** The devices as the interface sees them. */
@@ -190,10 +201,15 @@ class Connections(
         return DevicesStatus(
             available = links != null,
             simulated = simulated,
-            trainer = if (links == null || t == null) null else DeviceStatus(
-                t.id, t.name, links.trainer.state,
-                links.trainer.phase.name.lowercase(), links.trainer.problem?.name?.lowercase(),
-            ),
+            trainer = if (links == null || t == null) null else links.trainer.let { link ->
+                val ready = link.phase == FtmsTrainerLink.Phase.READY
+                DeviceStatus(
+                    t.id, t.name, link.state,
+                    link.phase.name.lowercase(), link.problem?.name?.lowercase(),
+                    sendsCadence = if (ready) link.sendsCadence else null,
+                    targetPower = if (ready) link.supportsTargetPower else null,
+                )
+            },
             heartRate = if (links == null || h == null) null else DeviceStatus(
                 h.id, h.name, links.heartRate.state, null, links.heartRate.problem?.wire,
             ),

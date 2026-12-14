@@ -10,6 +10,9 @@ const ALLOWED_CALLERS: readonly string[] = [
   // The wrapper and its stand-in define it.
   "/src/platform/devices.ts",
   "/src/platform/devicesStandIn.ts",
+  // The Add device sheet's search (R0.3 slice 8), opened by Profile's Add device and Add, and
+  // by the first launch's "Connect your trainer".
+  "/src/features/devices/useDeviceSearch.ts",
 ];
 
 const sources = import.meta.glob<string>(["/src/**/*.{ts,tsx}", "!/src/**/*.test.{ts,tsx}"], {

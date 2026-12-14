@@ -70,6 +70,16 @@ export interface RememberedDevice {
    * Heart rate monitor: `cannot_connect`, `no_answer`, `lost`, `no_heart_rate`, among others.
    */
   problem: string | null;
+  /**
+   * The trainer only, while it is ready: whether it sends cadence. Null otherwise (not
+   * connected, or a heart rate monitor): what a trainer can do is read on each connection.
+   */
+  sendsCadence: boolean | null;
+  /**
+   * The trainer only, while it is ready: whether the app can set its resistance with a target
+   * power (ERG). Null otherwise.
+   */
+  targetPower: boolean | null;
 }
 
 /** The devices, as the engine sees them (R0.3 slice 7). */

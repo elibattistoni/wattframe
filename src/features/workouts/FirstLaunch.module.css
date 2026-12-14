@@ -62,6 +62,8 @@
 
 .stepText {
   display: block;
+  /* The trainer's name, once one is added, can be one long word. */
+  overflow-wrap: break-word;
   margin-top: 2px;
   font-size: 13px;
   line-height: 1.4;
@@ -78,4 +80,10 @@
   font: var(--text-detail);
   line-height: 1.5;
   color: var(--color-text-muted);
+}
+
+/* A step that is done: its number gives way to a check, in the "connected" green. */
+.number[data-done] {
+  background: var(--color-surface-raised);
+  color: var(--color-positive);
 }
