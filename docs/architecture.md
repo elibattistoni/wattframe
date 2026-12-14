@@ -608,8 +608,8 @@ front the phone does not sleep, and riding in the background has to revisit them
 ## Device search
 
 The rider's search for a trainer, a heart rate monitor or a cadence sensor, before connecting
-to one (R0.3 slice 2). It only lists devices: connecting is the engine's, in later slices. The
-Add device sheet that shows it comes in slice 8; until then nothing in the app calls it.
+to one (R0.3 slice 2). It only lists devices: connecting is the engine's (see "Device
+connections"). The Add device sheet shows it (slice 8, see "Device screens").
 
 ```
 src/platform/devices.ts ──▶ WattFrameDevicesPlugin ──▶ DeviceSearch ◀── AndroidSearchPlatform
@@ -941,8 +941,8 @@ WF-29.
 
 The real trainer (R0.3 slice 4): `engine/core` `ftms/`, on the Bluetooth layer above. It
 implements the same `TrainerLink` as the simulated trainer, so the engine cannot tell them
-apart. `Connections` (slice 7) gives it to the engine once the rider connects a real trainer;
-the Add device sheet that does so comes in slice 8.
+apart. `Connections` (slice 7) gives it to the engine once the rider connects a real trainer
+from the Add device sheet (slice 8).
 
 | File                 | What it holds                                                               |
 | -------------------- | --------------------------------------------------------------------------- |
@@ -1029,8 +1029,8 @@ known limit above).
 R0.3 slice 7: the real trainer and heart rate monitor, connected by the rider and used for
 rides. One owner, `Connections` (`engine/core` `connections/`), on the engine's thread; tested
 on the computer with the fake trainer (`FakeFtmsTrainer`) and a fake strap
-(`ConnectionsTest`). No screen uses it yet: the Devices rows and the Add device sheet come
-in slice 8, the device status pill in slice 9.
+(`ConnectionsTest`). Profile's Devices rows and the Add device sheet use it (slice 8, see
+"Device screens"); the device status pill comes in slice 9.
 
 ```
 engine.ts connectDevice … ──▶ Controller ──▶ Connections ──▶ TrainerSlot ──▶ SimulatedTrainer or FtmsTrainerLink
@@ -1122,6 +1122,57 @@ a remembered address without a search, Forget across a restart, no attempts whil
 after a ride, the `ftms` source and the trainer's cadence in a real ride, and the first
 resistance check (after slice 8 in an owner build that clearly shows the real trainer,
 otherwise after slice 9).
+
+## Device screens
+
+R0.3 slice 8: where the rider adds, connects and forgets devices, in `src/features/devices/`.
+They show only in a build with real devices (`devices.available`): a release build looks as
+before, with no Devices section and a one-step welcome.
+
+| File                     | What it is                                                                     |
+| ------------------------ | ------------------------------------------------------------------------------ |
+| `DevicesSection.tsx`     | Profile's Devices: a row for the trainer and one for the heart rate monitor    |
+| `AddDeviceSheet.tsx`     | The search's sheet: what it finds, each with Connect; permission and Bluetooth |
+| `DeviceDetailsSheet.tsx` | A remembered device: what it sends, ERG, Connect or Disconnect, Forget device  |
+| `useDeviceSearch.ts`     | Starts the search when the sheet opens, stops it when it closes                |
+| `useDeviceCommand.ts`    | Connect, Disconnect and Forget, one at a time, then reads the engine again     |
+| `deviceTexts.ts`         | Names, the three standings (connected, connecting, not connected), the reasons |
+
+- **Rows.** A device connected or connecting opens Device details. One not connected shows
+  Connect, which connects the remembered address with no search; its name still opens Device
+  details, where it can be forgotten. A kind never added shows Add, which opens the Add device
+  sheet. "You need a trainer to ride" shows while a remembered trainer is not connected: Start
+  is refused then. With no trainer remembered the row says rides use the simulated trainer,
+  which is true in a build with real devices (not the design's "needed to ride").
+- **Add device** asks for Nearby devices only because the rider opened it (Profile's Add
+  device and Add, the first launch's "Connect your trainer"): `useDeviceSearch.ts` is the only
+  caller of `startSearch` besides the wrapper (`devices.permission.test.ts`). The sheet stays
+  open after a Connect, so a trainer and a strap are added in one go; a device found that is
+  the remembered one of its kind shows its standing instead of Connect. Closing the sheet
+  stops the search.
+- **Only trainers and heart rate monitors are listed.** A device that is only a cadence sensor
+  is left out, and there is no Cadence sensor row: the engine connects cadence sensors from the
+  second WF-21 PR, which adds both (Elisa, 14 Dec 2026). A device that is a trainer and more is
+  connected as a trainer.
+- **Names.** A device that advertises no name is named by its kind and the last four hex digits
+  of its address ("Trainer 4F2A"), as the design names its devices.
+- **Device details** shows what the trainer sends and whether the app controls its resistance
+  (`sendsCadence`, `targetPower`, see "Device connections"), "Known once connected" before
+  that, and why the last attempt failed. The design's "Signal" and "Last data" are left out:
+  the engine has neither (Elisa, 14 Dec 2026). Forget closes the sheet. During a ride the
+  engine refuses to change or forget the trainer, and the sheet says so.
+- **Permission refused and Bluetooth off** follow the boards A-Perm-NearbyDenied and
+  A-Sheet-BluetoothOff. Bluetooth off leaves out the board's "devices reconnect by themselves":
+  only the rider connects (slice 7).
+- **First launch.** The welcome's second step, "Connect your trainer", opens the same sheet.
+  The welcome still stays until the FTP is set: a trainer is not needed to build workouts.
+  Once a trainer is remembered the step shows a check and its name (not on the design).
+
+Tested with the engine and the search faked (`DevicesSection.test.tsx`, `FirstLaunch.test.tsx`)
+and in the browser on the stand-ins (`e2e/devices.spec.ts`): a trainer and a strap in one open
+sheet, a restart (remembered, not connected), Disconnect and Forget across a restart, the
+settings route after a refusal, Bluetooth off, a release build, and the last control of each
+sheet above Android's buttons at 360 × 728 with no bounce.
 
 ## Storage
 

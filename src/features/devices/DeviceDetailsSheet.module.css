@@ -1,0 +1,49 @@
+/* Under the kind, as the design's "Smart trainer · Connected". */
+.standing {
+  margin-top: -12px;
+}
+
+.facts {
+  margin: -4px 0 0;
+}
+
+.fact {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 10px 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.label {
+  color: var(--color-text-muted);
+}
+
+.value {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.note {
+  font: var(--text-detail);
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+
+.problem {
+  font: var(--text-detail);
+  line-height: 1.5;
+  color: var(--color-danger-text);
+}
+
+.actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+/* Two buttons of 50 px side by side need their padding at 320 px. */
+.actions > button {
+  padding: 0 var(--space-2);
+}
