@@ -126,7 +126,7 @@ The parts that are kept:
 - **One `pump` function** advances the session. Both the timer and every packet from the
   trainer call it, so a late timer is caught up by the next packet.
 - **The gap rule.** If the trainer disconnects, sends nothing for 5 s, or the engine itself
-  was stopped for 3 s, the ride goes on hold: recording continues, nothing is sent to the
+  was stopped for 3 s, the ride goes on hold: recording continues, no target is sent to the
   trainer. Only the rider's Resume continues the workout.
 - **Every row is written to disk as it is recorded.** A missing value is an empty field,
   never 0.
@@ -162,6 +162,16 @@ Rules the engine keeps. Each one has a test named after it:
   for more than 3 s (also when the app asks for it), or the app may not set the trainer's
   resistance (`control_unavailable`). A trainer that comes back does not continue the ride,
   and Resume does nothing until it is back.
+- **A hold releases the resistance when the trainer may still hold the target** (WF-34,
+  14 Dec 2026, Elisa): after an interruption (the engine did not run, or the app asked) and
+  after a silent trainer, as Pause does, and "applied" is cleared. Nobody may be on the bike
+  to ride the target. A lost trainer has nothing to release, and `control_unavailable` does
+  not reset a trainer another app may control. Resume asks for control again first.
+- **The trainer is released once.** A ride that released it, and sent no target and no
+  request for control since, does not release it again: End after Pause or after a hold
+  sends no second Reset. A Reset without control is refused, and a refused Reset drops the
+  connection after `finish` stopped reconnecting, so the trainer would stay disconnected. A
+  release the link threw on may not have gone out: the next Pause or End tries again.
 - **A late wake never replays targets.** The engine sends only the target that is due now. A
   wake that is more than 3 s late counts as a gap, and that time is not ridden.
 - **One request at a time** (R0.3 slice 1). A trainer's answer does not say which target it
@@ -980,7 +990,8 @@ trainer).
   may still hold the app's last target, and a late answer must not count for a later request.
   Known limit: the engine times a request for control from when it hands it to the link, so
   a Resume tapped while a slow reset still waits has less than 3 s left. If the reset takes
-  almost 3 s, the connection drops and the ride stays paused until the next Resume. To check
+  almost 3 s, the connection drops and the ride stays paused (or on hold: a hold releases
+  too, see WF-34) until the next Resume. To check
   in WF-29 how fast the KICKR answers a reset.
 - **Control.** A new connection starts without it. A target is sent whatever the link thinks
   it holds: the trainer's "control not permitted" is the authority. The status "control
@@ -2085,8 +2096,8 @@ while one exists.
   sheet. On hold (the app left the front, the trainer was lost or went silent) the view
   stays, with a notice above the power ("Ride paused at 1:05 · WattFrame was interrupted",
   "Trainer connection lost", "Trainer reconnected") and Resume and End and save in place
-  of Pause. After a lost trainer the target reads "170 W after Resume": the app does not
-  assume the trainer still holds it.
+  of Pause. On hold the target reads "170 W after Resume": the trainer was lost, or the
+  engine released it (WF-34), so the app does not assume the trainer still holds it.
 - **When the ride ends**, `RideView` finds its end in `lastEnded` (also an end whose event
   it missed) and switches the Ride ready view to the tab of the mode ridden. After End and
   save, the ride's Completed workout view opens (`onSaved`, the `rideSaved` action), with
@@ -2117,8 +2128,9 @@ while one exists.
   offered.
 - **On hold after an interruption** (board 20) is the hold of the app leaving the front (see
   "Paused and on hold are different"): the notice "Ride paused at 30:18 · WattFrame was
-  interrupted · Resume when you are ready", live values, "Target 189 W" (the trainer was not
-  lost), Resume and End and save. The block list and the graph of the board are plan mode
+  interrupted · Resume when you are ready", live values, "189 W after Resume" (the board
+  says "Target 189 W", from before the engine released the trainer on hold: WF-34), Resume
+  and End and save. The block list and the graph of the board are plan mode
   (`PlannedRide`, above).
 - **The shell during a ride** (`App.tsx`): while a ride exists the bottom bar is hidden and
   the Ride destination is shown, also for a ride found when the app starts; when it ends,
