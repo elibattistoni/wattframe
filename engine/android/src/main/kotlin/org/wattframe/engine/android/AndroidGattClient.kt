@@ -71,8 +71,7 @@ class AndroidGattClient(private val context: Context, private val handler: Handl
         /**
          * The connection's `BluetoothGatt` after [close]. On Android 12 a close that comes
          * before Android has registered the attempt does not cancel it: the attempt may still
-         * connect later. If it does, it is disconnected and closed again, without telling the
-         * listener.
+         * connect, or fail, later. Either report closes it again, without telling the listener.
          */
         private var abandoned: BluetoothGatt? = null
 
@@ -154,8 +153,10 @@ class AndroidGattClient(private val context: Context, private val handler: Handl
 
         val callback = object : BluetoothGattCallback() {
             override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
-                if (closed && g === abandoned && newState == BluetoothProfile.STATE_CONNECTED) {
-                    Log.w(TAG, "a closed connection connected after all: closing it again")
+                if (closed && g === abandoned) {
+                    // Registered after the close, then connected or failed: either way Android now
+                    // holds a client for it, which only a second close frees.
+                    Log.w(TAG, "a closed connection reported state $newState: closing it again")
                     shut(g)
                     return
                 }

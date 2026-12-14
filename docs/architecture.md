@@ -711,8 +711,8 @@ confirms). The phone handles one such operation at a time per connection.
   connection drops every callback once it is closed (`close` calls none, not even a
   disconnect). A late callback of an old connection never reaches a newer one. On Android 12
   a `close` that comes before Android has registered the attempt does not cancel it; if that
-  attempt connects later, `AndroidGattClient` disconnects and closes it again, without
-  telling anyone.
+  attempt later connects or fails, `AndroidGattClient` closes it again, without telling
+  anyone.
 - **`connect` returns null** when the attempt cannot even start: Bluetooth off or missing,
   the Nearby devices permission not given (checked before Android is called), an address
   that is not one. `autoConnect` is Android's: with it the phone waits for the device with no
