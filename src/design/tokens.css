@@ -59,8 +59,8 @@
   --text-label: 600 15px / 1.35 var(--font-body); /* Buttons, section titles */
   --text-body: 400 14px / 1.45 var(--font-body); /* Body text and list rows */
   --text-detail: 400 13px / 1.45 var(--font-body); /* Secondary detail */
-  --text-field: 500 12px / 1.35 var(--font-body); /* Field labels; the smallest text */
-  --text-badge: 700 11px / 1.2 var(--font-body); /* Badges and bottom-bar labels only */
+  --text-field: 500 13px / 1.35 var(--font-body); /* Field labels; the smallest text */
+  --text-badge: 700 12px / 1.2 var(--font-body); /* Badges and bottom-bar labels only */
 
   /* Spacing scale. */
   --space-1: 4px;

@@ -63,7 +63,7 @@
 .stepText {
   display: block;
   margin-top: 2px;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.4;
   color: var(--color-text-muted);
 }
