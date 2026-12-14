@@ -57,6 +57,11 @@ npm run engine:test    # the session engine's tests, on the computer (needs only
 
 Browser tests check flows and layout. They do not replace a check on a real phone.
 
+On macOS, `npm run typecheck` skips `src/features/ride/BlockAlerts.test.tsx`: the file system
+ignores case, so TypeScript takes it for `blockAlerts.test.ts` and checks only that one. CI
+(Linux) checks both. After changing `EngineState` or another type that test uses, update its
+fixtures by hand: only CI reports a miss. (Found in WF-21's cadence sensor PR.)
+
 ### Installing on a phone
 
 1. On the phone, turn on Developer options and USB debugging, and connect it over USB.
