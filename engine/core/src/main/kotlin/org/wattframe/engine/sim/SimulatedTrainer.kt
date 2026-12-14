@@ -22,7 +22,7 @@ import org.wattframe.engine.TrainerListener
  * pedalling. The same [seed] always gives the same ride.
  *
  * The faults a test needs are methods here: [disconnect], [reconnect], [silent],
- * [ackDelayMs], [answerNextWith], [dropNextAnswer], and for control [controlOnConnect],
+ * [ackDelayMs], [answerNextWith], [dropNextAnswer], and for control [controlOnConnect], [loseControl],
  * [answerNextControlWith], [dropNextControlAnswer], [releaseDropsControl] and
  * [supportsTargetPower].
  *
@@ -127,6 +127,18 @@ class SimulatedTrainer(
     }
 
     fun reconnect() = connect()
+
+    /**
+     * Another app takes control, or the trainer is reset: the app's target no longer applies,
+     * and the trainer says so ([TrainerListener.onControlLost]). Nothing happens without
+     * control or a connection.
+     */
+    fun loseControl() {
+        if (state != LinkState.READY || !hasControl) return
+        hasControl = false
+        targetW = null
+        listener?.onControlLost()
+    }
 
     /** The next target gets this answer instead of SUCCESS. */
     fun answerNextWith(result: ControlResult) {

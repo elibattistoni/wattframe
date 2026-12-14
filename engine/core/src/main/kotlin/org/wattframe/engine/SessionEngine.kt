@@ -234,6 +234,8 @@ class SessionEngine(
             override fun onTargetResponse(result: ControlResult) = fromLink { onTargetAnswer(result) }
 
             override fun onControlResponse(result: ControlResult) = fromLink { onControlAnswer(result) }
+
+            override fun onControlLost() = fromLink { onTrainerControlLost() }
         }
         heartRate?.listener = object : HeartRateListener {
             override fun onLinkState(state: LinkState) = fromLink { onHeartRateState(state) }
@@ -947,6 +949,23 @@ class SessionEngine(
                 hold(r, HoldReason.TRAINER_DISCONNECTED)
             }
         }
+        pump()
+    }
+
+    /**
+     * The trainer says, unasked, that the app lost control (another app took it, a reset).
+     * Whatever it held for the app no longer counts. A running ride goes on hold until the
+     * rider's Resume, which asks for control again; a paused or held ride stays as it is, and
+     * its Resume asks too. A Resume that waits for control keeps waiting: the answer to its
+     * request comes after this, on the same connection. A start that waits needs nothing:
+     * it asks on its own request.
+     */
+    private fun onTrainerControlLost() {
+        val r = ride ?: return
+        event(r, Events.CONTROL_LOST, "state=${r.state}")
+        r.controlLost = true
+        r.appliedW = null
+        if (r.state == RideState.RUNNING) holdForControl(r)
         pump()
     }
 

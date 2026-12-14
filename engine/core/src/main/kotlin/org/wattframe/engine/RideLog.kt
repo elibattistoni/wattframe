@@ -109,6 +109,7 @@ object Events {
     const val CONTROL_ACK = "control_ack"
     const val CONTROL_FAIL = "control_fail"
     const val CONTROL_RESPONSE_UNEXPECTED = "control_response_unexpected"
+    const val CONTROL_LOST = "control_lost"
     const val LINK_INVALIDATE = "link_invalidate"
     const val PAUSE = "pause"
     const val RESUME = "resume"

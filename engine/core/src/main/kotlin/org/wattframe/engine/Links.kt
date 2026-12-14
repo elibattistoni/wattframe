@@ -101,6 +101,13 @@ interface TrainerListener {
 
     /** The answer to the last [TrainerLink.requestControl], and to nothing else. */
     fun onControlResponse(result: ControlResult)
+
+    /**
+     * The trainer says the app no longer holds control on this connection, without being
+     * asked: another app took it, or the trainer was reset. [TrainerLink.hasControl] is false
+     * from now on. Not called for a release, which says so through [TrainerLink.hasControl].
+     */
+    fun onControlLost() {}
 }
 
 /**
