@@ -1242,11 +1242,13 @@ the files but the ride summaries are read before the app is shown (`src/app/Star
 so no view has a loading state; the Completed list, which asks the engine, is the one
 exception.
 
-`ride.json` holds `{ version, mode, metrics, planMetrics, blockAlerts }`: the Ride ready
-view's tab, the values a free ride and a planned ride show (see "Shown while riding") and
-whether block change alerts are on (see "Block change alerts"). `metrics`, `planMetrics` and
-`blockAlerts` were added without raising the version: a file without them has the defaults
-(for `planMetrics`, board 3's four), and only `false` turns the alerts off. A list with an id
+`ride.json` holds `{ version, mode, metrics, planMetrics, blockAlerts, rideAlertsAsked }`: the
+Ride ready view's tab, the values a free ride and a planned ride show (see "Shown while
+riding"), whether block change alerts are on (see "Block change alerts") and whether the Ride
+alerts sheet had its turn (see "Ride alerts"). `metrics`, `planMetrics`, `blockAlerts` and
+`rideAlertsAsked` were added without raising the version: a file without them has the defaults
+(for `planMetrics`, board 3's four), only `false` turns the alerts off, and only `true` counts
+as asked. A list with an id
 this version does not know, one its kind of ride does not offer, an id twice or more than four
 is cleaned, not refused, so the tab chosen survives it.
 
@@ -2096,7 +2098,8 @@ while one exists.
       "Shown while riding") is on until the rider turns it off, applies at once and is
       written to `ride.json` (`blockAlerts`). The engine is told at once as well
       (`setBlockAlerts`), and every start carries it. Its line names the sound and the screen edge;
-      the notification joins it in R0.3. The design's row has no icon; here it has a bell,
+      the notification joins it in R0.3 slice 13. When alerts over other apps are off it
+      reads "In the app only: sound and screen edge" (see "Ride alerts"). The design's row has no icon; here it has a bell,
       as the "Shown while riding" row beside it has its icon.
   - **"In zone"** (`zoneClock.ts`): the time since the target entered its current zone, on
     the workout clock. A ±5 W step inside the zone does not restart it; a new step into
@@ -2232,6 +2235,51 @@ while one exists.
   planned workout. One line on the Ride ready view says that the trainer and
   the heart rate monitor are simulated, shown only while they are (`devices.simulated`);
   slice 9 replaces it with the device status pill.
+
+## Ride alerts
+
+R0.3 slice 11 (WF-25). The notifications of a ride over other apps (the ride notification,
+block change alerts over other apps, trainer loss) need Android's notification permission
+from Android 13. The design asks it once, before the first ride, after a sheet that says what
+it is for (boards A-Perm-NotifAsk and A-Perm-Notif), and Profile offers the way back when
+notifications are off (board 23, "Notifications blocked").
+
+| File                       | What it does                                                                                |
+| -------------------------- | ------------------------------------------------------------------------------------------- |
+| `WattFrameAlertsPlugin.kt` | `getNotifications`, `askNotifications` (Android's dialog), `openNotificationSettings`       |
+| `alertSound.ts`            | The plugin's interface and `NotificationState`: facts only                                  |
+| `alertSoundStandIn.ts`     | The browser's stand-in, scripted in `wattframe.standIn.notifications`                       |
+| `rideAlerts.ts`            | The rules: when the sheet comes, when alerts reach the rider, when Profile says they're off |
+| `RideAlertsSheet.tsx`      | The sheet, and `useRideAlertsGate`, which both start buttons call                           |
+| `useNotifications.ts`      | What Android allows, read again each time the app comes back to the front                   |
+
+- **The plugin reports facts, the interface decides.** `askable` (Android 13 or later),
+  `permission` (`granted`; `prompt` while Android may still show its dialog, also after a
+  first refusal; `denied` once it shows none) and `enabled` (`areNotificationsEnabled`: the
+  app's notifications on in Android's settings). Before Android 13 `permission` is always
+  `granted`. The rules live in `rideAlerts.ts`, tested in the unit tests.
+- **When the sheet comes:** before a start on a real trainer, on Android 13+, while the
+  permission is `prompt` and `ride.json`'s `rideAlertsAsked` is false. A simulated ride never
+  runs in the background, so it asks nothing. Continue marks it asked, opens Android's dialog
+  and starts the ride once the dialog closes, whatever the answer. Not now marks it asked and
+  starts the ride without the dialog. System back, a tap outside or a swipe closes the sheet
+  without a ride, and it comes again at the next start.
+- **One start per tap.** With nothing to ask, `beforeStart` answers `true` at once, so the
+  start goes out in the same tap as before (the double-tap tests in `RideView.test.tsx`
+  depend on it). While it asks Android or shows the sheet, a second tap gets `false`.
+- **Profile** ("While riding"): when alerts can't reach the rider (`permission` not granted, or
+  `enabled` false), in a build with real devices, it shows "Alerts over other apps are off ·
+  Notifications are blocked in Android settings" with Open settings
+  (`ACTION_APP_NOTIFICATION_SETTINGS`), and the switch's line reads "In the app only: sound
+  and screen edge". Not while the sheet may still come: the sheet does the asking.
+- **Not on the design:** the sheet's footnote and a note under Profile's row say that without
+  notifications nothing alerts the rider over other apps, not even a lost trainer (WF-25
+  decision, 13 Dec 2026). The ride is recorded either way, and every hold rule stays the same.
+- **Android 12** has no dialog: notifications are on unless the rider turned them off in
+  Android's settings, and then Profile says so.
+
+Not verified yet: Android's dialog and the settings page on Android 12 and 13 (only an API 37
+emulator was available), and on the phone.
 
 ## Sheets
 
