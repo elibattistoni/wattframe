@@ -1458,6 +1458,24 @@ When the destination changes, the shell moves the focus to the title of the new 
 `h1` that only screen readers see, `src/ui/ViewTitle.tsx`), because the control that had the
 focus may be gone. It does not move the focus at the start or when only a tab changes.
 
+**Focus marks only after a key (WF-34).** The view's focus mark (an outline around the
+view while its title has the focus) and a sheet's (it takes the focus itself) show only
+when the page's root element has `data-input="keyboard"`. `src/ui/inputMode.ts` sets it
+on a key press and removes it on any touch, pen or mouse press; `main.tsx` starts it. A key
+that types into a text field does not count (the on-screen keyboard sends keys there too),
+but Tab does. `:focus-visible` alone is not enough here: Chromium counts a focus set by a
+script as keyboard focus when nothing was pressed or touched since the page loaded, and in
+the Android WebView also after a touch on nothing focusable. On Android the page loads again
+with a ride or a sheet already there: after the navigation mode changes (the activity is
+recreated, and the ride comes back on hold) and when the app was closed during a ride (the
+Interrupted ride sheet). Checked on an API 37 emulator: in both cases the outline showed
+before the fix and is gone after it; a hardware key brings it back. Android's system back
+reaches the page as no key at all. Other focus marks follow a control that the rider
+focused (Tab or a tap) and keep the browser's own `:focus-visible`. Known limit: after a
+tap, Enter on a hardware keyboard in a text field (e.g. the workout name, which saves and
+changes the view) leaves the next view without its mark; the page cannot tell it from the
+on-screen keyboard's Enter, which must not count. Any other key brings the mark back.
+
 The app is locked to portrait (`android:screenOrientation="portrait"` in the manifest): the
 design has no landscape layout for phones. Android draws the app behind its status bar and
 navigation bar. Capacitor passes their sizes to CSS (`SystemBars`, `insetsHandling: "css"`);
