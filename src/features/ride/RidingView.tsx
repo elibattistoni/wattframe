@@ -274,10 +274,13 @@ export function RidingView({ state }: { state: EngineState }) {
   );
 }
 
-/** "Target 170 W"; after the trainer was lost, what Resume will apply. */
+/**
+ * "Target 170 W"; on hold, what Resume will apply: the trainer no longer holds it (it was
+ * lost, or the engine released it).
+ */
 function targetLine(state: EngineState): React.ReactNode {
   const watts = state.targetW === null ? "—" : `${state.targetW} W`;
-  if (state.state === "hold" && state.holdReason !== "interrupted") {
+  if (state.state === "hold") {
     return (
       <>
         <strong>{watts}</strong> after Resume
