@@ -122,7 +122,9 @@ class Controller(
                     forget(log)
                     discardQuietly(log)
                 }
-                output?.startSettled(started(result))
+                // The start it is about, by its ride's id: the state is the one of now, and a
+                // later start may already wait or ride (ids are never given out again).
+                output?.startSettled(started(result) + ("rideId" to (log as? FileRideLog)?.id))
             }
 
             override fun onBlockAlert(alert: BlockAlert) {

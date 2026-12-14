@@ -62,7 +62,11 @@ test("a start that waits for the trainer answers how it ended, from the event", 
   native.getState.mockResolvedValue(waiting);
   const answer = startAndSettle(free);
   await vi.advanceTimersByTimeAsync(SETTLE_POLL_MS * 2);
-  native.settled[0]?.({ result: "control_unavailable", state: { rideId: null, state: "none" } });
+  native.settled[0]?.({
+    result: "control_unavailable",
+    rideId: RIDE,
+    state: { rideId: null, state: "none" },
+  });
   await expect(answer).resolves.toMatchObject({ result: "control_unavailable" });
   await vi.advanceTimersByTimeAsync(0);
   expect(native.removed).toBe(1);
@@ -100,8 +104,54 @@ test("an event lost, and no ride: the start was refused", async () => {
     lastEnded: null,
   });
   const answer = startAndSettle(free);
-  await vi.advanceTimersByTimeAsync(SETTLE_POLL_MS);
+  // One more read for the event that says why, then the answer without it.
+  await vi.advanceTimersByTimeAsync(SETTLE_POLL_MS * 2);
   await expect(answer).resolves.toMatchObject({ result: "trainer_not_ready" });
+});
+
+test("a refusal sent a turn after the state changed still says why", async () => {
+  native.startRide.mockResolvedValue({ result: "starting", state: waiting });
+  native.getState.mockResolvedValue({
+    rideId: null,
+    state: "none",
+    starting: false,
+    lastEnded: null,
+  });
+  const answer = startAndSettle(free);
+  await vi.advanceTimersByTimeAsync(SETTLE_POLL_MS);
+  native.settled[0]?.({ result: "control_unavailable", rideId: RIDE, state: { rideId: null } });
+  await expect(answer).resolves.toMatchObject({ result: "control_unavailable" });
+});
+
+test("a refusal that comes during a read of the state still says why", async () => {
+  native.startRide.mockResolvedValue({ result: "starting", state: waiting });
+  native.getState.mockImplementation(() => {
+    native.settled[0]?.({ result: "control_unavailable", rideId: RIDE, state: { rideId: null } });
+    return Promise.resolve({ rideId: null, state: "none", starting: false, lastEnded: null });
+  });
+  const answer = startAndSettle(free);
+  await vi.advanceTimersByTimeAsync(SETTLE_POLL_MS);
+  await expect(answer).resolves.toMatchObject({ result: "control_unavailable" });
+});
+
+test("an earlier start's refusal that comes after this start's answer is not about it", async () => {
+  native.startRide.mockResolvedValue({ result: "starting", state: waiting });
+  native.getState.mockResolvedValue(waiting);
+  const answer = startAndSettle(free);
+  await vi.advanceTimersByTimeAsync(0);
+  // The earlier start's report, built with the state of now: this start's ride id in it.
+  native.settled[0]?.({
+    result: "control_unavailable",
+    rideId: "20261214-115959",
+    state: { ...waiting },
+  });
+  await vi.advanceTimersByTimeAsync(SETTLE_POLL_MS * 3);
+  native.settled[0]?.({
+    result: "started",
+    rideId: RIDE,
+    state: { rideId: RIDE, state: "running" },
+  });
+  await expect(answer).resolves.toMatchObject({ result: "started" });
 });
 
 test("an event that came before the start's answer is not about this start", async () => {
@@ -111,9 +161,17 @@ test("an event that came before the start's answer is not about this start", asy
   const answer = startAndSettle(free);
   await vi.advanceTimersByTimeAsync(0);
   // An earlier start's event, late.
-  native.settled[0]?.({ result: "trainer_not_ready", state: { rideId: null, state: "none" } });
+  native.settled[0]?.({
+    result: "trainer_not_ready",
+    rideId: "20261214-115959",
+    state: { rideId: null, state: "none" },
+  });
   answerStart({ result: "starting", state: waiting });
   await vi.advanceTimersByTimeAsync(SETTLE_POLL_MS * 3);
-  native.settled[0]?.({ result: "started", state: { rideId: RIDE, state: "running" } });
+  native.settled[0]?.({
+    result: "started",
+    rideId: RIDE,
+    state: { rideId: RIDE, state: "running" },
+  });
   await expect(answer).resolves.toMatchObject({ result: "started" });
 });

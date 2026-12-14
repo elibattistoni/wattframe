@@ -192,6 +192,11 @@ export interface SettledStartAnswer {
 /** How a start that answered `starting` ended: once per such start, after its answer. */
 export interface StartSettled {
   result: SettledResult;
+  /**
+   * The start it is about: the ride id its `starting` answer gave. Not the state's: the
+   * state is the one of now, where a later start may already wait or ride.
+   */
+  rideId: string | null;
   state: EngineState;
 }
 
@@ -414,35 +419,45 @@ export const SETTLE_POLL_MS = 1_000;
  * `started`, `trainer_not_ready` or `control_unavailable`. The engine settles such a start
  * within a few seconds (its 3 s answer timeout). The `startSettled` event ends the wait; the
  * state, read every second meanwhile, ends it too if the event was lost (the web view was
- * paused): a start that is no longer waiting began if its ride exists or has ended, and was
- * refused otherwise (left the front, or the trainer went).
+ * paused): a start that is no longer waiting began if its ride exists or has ended. One that
+ * was refused waits one more read for the event, which says why (the engine sends it a turn
+ * after the state changed); without it, the answer is `trainer_not_ready`. Only the event of
+ * this start counts, by its ride id: an earlier start's may still come.
  */
 export async function startAndSettle(request: StartRequest): Promise<SettledStartAnswer> {
-  let settled: StartSettled | null = null;
+  const events: StartSettled[] = [];
   let wake: (() => void) | null = null;
   const handle = engine.addListener("startSettled", (event) => {
-    settled = event;
+    events.push(event);
     wake?.();
   });
   try {
     const answer = await engine.startRide(request);
     if (answer.result !== "starting") return { result: answer.result, state: answer.state };
     const rideId = answer.state.rideId;
-    settled = null; // only what comes after the answer is about this start
-    for (;;) {
-      await new Promise<void>((resolve) => {
+    const settled = () =>
+      rideId === null ? undefined : events.find((event) => event.rideId === rideId);
+    const pause = () =>
+      new Promise<void>((resolve) => {
         wake = resolve;
         setTimeout(resolve, SETTLE_POLL_MS);
-      });
-      wake = null;
-      const event = settled as StartSettled | null;
-      if (event !== null) return { result: event.result, state: event.state };
+      }).finally(() => (wake = null));
+    let refusedOnce = false;
+    for (;;) {
+      if (settled() === undefined) await pause();
+      const before = settled();
+      if (before) return { result: before.result, state: before.state };
       const state = await engine.getState();
+      // The event may have come during the read.
+      const during = settled();
+      if (during) return { result: during.result, state: during.state };
       if (state.starting) continue;
       const began =
         rideId !== null &&
         ((state.rideId === rideId && state.state !== "none") || state.lastEnded?.rideId === rideId);
-      return { result: began ? "started" : "trainer_not_ready", state };
+      if (began) return { result: "started", state };
+      if (refusedOnce) return { result: "trainer_not_ready", state };
+      refusedOnce = true;
     }
   } finally {
     void handle.then((h) => h.remove());

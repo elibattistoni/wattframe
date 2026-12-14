@@ -826,6 +826,7 @@ class ControllerTest {
 
         time.advance(200)
         assertEquals("started", settled.single()["result"])
+        assertEquals(id, settled.single()["rideId"])
         assertEquals("running", stateOf(settled.single())["state"])
         assertEquals(id, controller.state()["rideId"])
         time.advance(16_000)
@@ -838,10 +839,13 @@ class ControllerTest {
         withoutControl()
         listenForStarts()
         trainer.answerNextControlWith(ControlResult.REJECTED)
-        assertEquals("starting", controller.start(plan)["result"])
+        val answer = controller.start(plan)
+        assertEquals("starting", answer["result"])
         time.advance(200)
 
         assertEquals("control_unavailable", settled.single()["result"])
+        // The refused start, by its own id, not the state's (none by now).
+        assertEquals(stateOf(answer)["rideId"], settled.single()["rideId"])
         assertNull(controller.state()["rideId"])
         assertEquals(emptyList(), store.ids())
         assertTrue(ended.isEmpty())

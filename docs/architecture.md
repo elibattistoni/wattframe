@@ -404,29 +404,29 @@ src/platform/engine.ts ──▶ WattFrameEnginePlugin ──▶ EngineHost ─�
                                                        thread)         tested on the JVM)
 ```
 
-| Method                       | Does                                                                   | Answers             |
-| ---------------------------- | ---------------------------------------------------------------------- | ------------------- |
-| `getState()`                 | Reads the state                                                        | the state           |
-| `startRide(request)`         | Starts a plan (`steps` from `expand()`) or a free ride                 | `{ result, state }` |
-| `setBlockAlerts({ on })`     | The rider turned block change alerts on or off                         | `{ done, state }`   |
-| `pause()`, `resume()`        | The rider's Pause and Resume (Resume also ends a hold)                 | `{ done, state }`   |
-| `end()`, `discard()`         | "End and save", "Discard ride"                                         | `{ done, state }`   |
-| `changeTarget(target)`       | Free mode: `{ watts }`, or a ramp `{ watts, toWatts, seconds }`        | `{ done, state }`   |
-| `listRides()`                | The completed rides, newest first                                      | `{ rides }`         |
-| `readRide({ id })`           | One recorded ride, whole                                               | `{ ride }` or null  |
-| `readRideSoFar()`            | The ride being recorded, as its files hold it now                      | `{ ride }` or null  |
-| `setRideInfo(request)`       | `{ id, info }`: replaces a recorded ride's `info.json` (rename)        | `{ done, state }`   |
-| `deleteRide({ id })`         | Removes a recorded ride's folder                                       | `{ done, state }`   |
-| `connectDevice(request)`     | `{ kind, id?, name? }`: the rider's Connect (see "Device connections") | `{ done, state }`   |
-| `disconnectDevice({ kind })` | The rider's Disconnect: the device stays remembered                    | `{ done, state }`   |
-| `forgetDevice({ kind })`     | The rider's Forget: disconnects and forgets the device                 | `{ done, state }`   |
-| `listInterrupted()`          | The rides that did not end properly, newest first                      | `{ rides }`         |
-| `finishInterrupted({ id })`  | "Save what was recorded": writes the ride's `end.csv`                  | `{ done }`          |
-| `discardInterrupted({ id })` | "Discard ride" at launch: removes a ride without an end                | `{ done }`          |
-| event `update`               | The state changed: at least once a second during a ride                | the state           |
-| event `rideEnded`            | A ride ended: by itself, by End or by Discard; once                    | how it ended        |
-| event `blockAlert`           | A block change in 5 s: once per change, on time only; not kept         | the change          |
-| event `startSettled`         | A start that answered `starting` began or was refused; not kept        | `{ result, state }` |
+| Method                       | Does                                                                   | Answers                     |
+| ---------------------------- | ---------------------------------------------------------------------- | --------------------------- |
+| `getState()`                 | Reads the state                                                        | the state                   |
+| `startRide(request)`         | Starts a plan (`steps` from `expand()`) or a free ride                 | `{ result, rideId, state }` |
+| `setBlockAlerts({ on })`     | The rider turned block change alerts on or off                         | `{ done, state }`           |
+| `pause()`, `resume()`        | The rider's Pause and Resume (Resume also ends a hold)                 | `{ done, state }`           |
+| `end()`, `discard()`         | "End and save", "Discard ride"                                         | `{ done, state }`           |
+| `changeTarget(target)`       | Free mode: `{ watts }`, or a ramp `{ watts, toWatts, seconds }`        | `{ done, state }`           |
+| `listRides()`                | The completed rides, newest first                                      | `{ rides }`                 |
+| `readRide({ id })`           | One recorded ride, whole                                               | `{ ride }` or null          |
+| `readRideSoFar()`            | The ride being recorded, as its files hold it now                      | `{ ride }` or null          |
+| `setRideInfo(request)`       | `{ id, info }`: replaces a recorded ride's `info.json` (rename)        | `{ done, state }`           |
+| `deleteRide({ id })`         | Removes a recorded ride's folder                                       | `{ done, state }`           |
+| `connectDevice(request)`     | `{ kind, id?, name? }`: the rider's Connect (see "Device connections") | `{ done, state }`           |
+| `disconnectDevice({ kind })` | The rider's Disconnect: the device stays remembered                    | `{ done, state }`           |
+| `forgetDevice({ kind })`     | The rider's Forget: disconnects and forgets the device                 | `{ done, state }`           |
+| `listInterrupted()`          | The rides that did not end properly, newest first                      | `{ rides }`                 |
+| `finishInterrupted({ id })`  | "Save what was recorded": writes the ride's `end.csv`                  | `{ done }`                  |
+| `discardInterrupted({ id })` | "Discard ride" at launch: removes a ride without an end                | `{ done }`                  |
+| event `update`               | The state changed: at least once a second during a ride                | the state                   |
+| event `rideEnded`            | A ride ended: by itself, by End or by Discard; once                    | how it ended                |
+| event `blockAlert`           | A block change in 5 s: once per change, on time only; not kept         | the change                  |
+| event `startSettled`         | A start that answered `starting` began or was refused; not kept        | `{ result, state }`         |
 
 `startRide` takes `blockAlerts` (true or false; left out, the alerts are on), and
 `setBlockAlerts` changes it from then on. The interface sends the Profile switch with each
@@ -492,9 +492,13 @@ says there is no ride.
   trainer causes any of this. The plugin sends the report as the `startSettled` event, not
   kept (a kept one would reach the listener of a later start). The views start through
   `startAndSettle` (`engine.ts`, used by `EngineContext`), which waits for a `starting`
-  start to settle: the event ends the wait, and so does the state, read every second
+  start to settle: its event ends the wait, and so does the state, read every second
   meanwhile, if the event was lost while the web view slept (a start no longer waiting
-  began if its ride exists or has ended, and was refused otherwise). The views then show
+  began if its ride exists or has ended; one refused waits one more read for the event,
+  which the engine sends a turn after the state changed, and says `trainer_not_ready`
+  without it). The event names its start by `rideId`, the id the `starting` answer gave:
+  its `state` is the one of now, where a later start may already wait, so an earlier
+  start's late refusal never settles a later one. The views then show
   `started`, or why it was refused: `control_unavailable` says "Trainer control
   unavailable", as the design's hold does. The state's `holdReason` can already be
   `control_unavailable` (in `engine.ts`); its view on the Ride screen comes with the R0.3
