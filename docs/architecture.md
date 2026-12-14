@@ -2280,15 +2280,21 @@ notifications are off (board 23, "Notifications blocked").
   permission is `prompt` and `ride.json`'s `rideAlertsAsked` is false. A simulated ride never
   runs in the background, so it asks nothing. Continue marks it asked, opens Android's dialog
   and starts the ride once the dialog closes, whatever the answer. Not now marks it asked and
-  starts the ride without the dialog. System back, a tap outside or a swipe closes the sheet
-  without a ride, and it comes again at the next start.
+  starts the ride without the dialog. Close (beside the title; not on the design, but both
+  buttons start the ride, so a screen reader needs a way out that starts nothing), system
+  back, a tap outside or a swipe closes the sheet without a ride, and it comes again at the
+  next start.
 - **One start per tap.** With nothing to ask, `beforeStart` answers `true` at once, so the
   start goes out in the same tap as before (the double-tap tests in `RideView.test.tsx`
-  depend on it). While it asks Android or shows the sheet, a second tap gets `false`.
+  depend on it). From the first tap until its answer (reading Android, the sheet, Android's
+  dialog after Continue) every other tap gets `false`, checked before the quick path, since
+  Continue already marks the sheet as asked. A view that goes meanwhile gets `false`: no ride
+  starts from a screen the rider left. `RideAlertsSheet.test.tsx` covers these.
 - **Profile** ("While riding"): when alerts can't reach the rider (`permission` not granted, or
   `enabled` false), in a build with real devices, it shows "Alerts over other apps are off ·
   Notifications are blocked in Android settings" with Open settings
-  (`ACTION_APP_NOTIFICATION_SETTINGS`), and the switch's line reads "In the app only: sound
+  (`ACTION_APP_NOTIFICATION_SETTINGS`; where a phone has no such page, the app's page in
+  Android's settings), and the switch's line reads "In the app only: sound
   and screen edge". Not while the sheet may still come: the sheet does the asking.
 - **Not on the design:** the sheet's footnote and a note under Profile's row say that without
   notifications nothing alerts the rider over other apps, not even a lost trainer (WF-25
