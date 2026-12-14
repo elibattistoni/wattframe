@@ -1,8 +1,8 @@
-import type { DeviceKind, RememberedDevice } from "../../platform/engine";
+import type { DeviceKind, Devices, RememberedDevice } from "../../platform/engine";
 import { SecondaryButton } from "../../ui/Button";
 import { Sheet } from "../../ui/Sheet";
 import { StandingLabel } from "./DeviceParts";
-import { deviceName, KIND_TITLE, problemText, standing } from "./deviceTexts";
+import { deviceName, KIND_TITLE, problemText, sensorUse, standing } from "./deviceTexts";
 import type { DeviceCommand } from "./useDeviceCommand";
 import styles from "./DeviceDetailsSheet.module.css";
 
@@ -10,6 +10,8 @@ interface DeviceDetailsSheetProps {
   kind: DeviceKind;
   /** The remembered device of [kind], as the engine has it now. */
   device: RememberedDevice;
+  /** All the devices: whether a cadence sensor's cadence is used depends on the trainer. */
+  devices: Devices;
   onClose: () => void;
   /** Profile's commands, so one runs at a time across Profile and its sheets. */
   command: DeviceCommand;
@@ -23,7 +25,13 @@ const NOT_KNOWN = "Known once connected";
  * Disconnect, and Forget device. Once forgotten the device is gone, and Profile closes the sheet. The design’s
  * "Signal" and "Last data" are left out: the engine has neither (Elisa, 14 Dec 2026).
  */
-export function DeviceDetailsSheet({ kind, device, onClose, command }: DeviceDetailsSheetProps) {
+export function DeviceDetailsSheet({
+  kind,
+  device,
+  devices,
+  onClose,
+  command,
+}: DeviceDetailsSheetProps) {
   const now = standing(device);
   const problem = now === "connected" ? null : problemText(device.problem);
 
@@ -43,7 +51,12 @@ export function DeviceDetailsSheet({ kind, device, onClose, command }: DeviceDet
             device.targetPower === null ? NOT_KNOWN : device.targetPower ? "Yes" : "No",
           ],
         ]
-      : [["Sends", "Heart rate"]];
+      : kind === "heart_rate"
+        ? [["Sends", "Heart rate"]]
+        : [
+            ["Sends", "Cadence"],
+            ["Used for the ride", sensorUse(devices)],
+          ];
 
   const act = (action: () => Promise<boolean>) => {
     if (!command.busy) void action();

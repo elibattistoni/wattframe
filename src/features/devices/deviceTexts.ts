@@ -7,17 +7,19 @@ import type { DeviceKind, Devices, RememberedDevice } from "../../platform/engin
  */
 
 /** The kinds the rider can connect, in the order the screens list them. */
-export const CONNECTABLE: readonly DeviceKind[] = ["trainer", "heart_rate"];
+export const CONNECTABLE: readonly DeviceKind[] = ["trainer", "heart_rate", "cadence"];
 
 export const KIND_TITLE: Record<DeviceKind, string> = {
   trainer: "Smart trainer",
   heart_rate: "Heart rate monitor",
+  cadence: "Cadence sensor",
 };
 
 /** Before the last four hex digits of the address, for a device that gives no name. */
 const UNNAMED: Record<DeviceKind, string> = {
   trainer: "Trainer",
   heart_rate: "HR monitor",
+  cadence: "Cadence",
 };
 
 /**
@@ -31,18 +33,32 @@ export function deviceName(kind: DeviceKind, device: { id: string; name: string 
 
 /**
  * What a found device would be connected as: a trainer if it can be one, else a heart rate
- * monitor. Null for a device that is neither, such as a cadence sensor alone: the engine
- * connects cadence sensors only from the second WF-21 PR (Elisa, 14 Dec 2026).
+ * monitor, else a cadence sensor. A device that is more than one is connected as the first.
  */
 export function connectAs(found: FoundDevice): DeviceKind | null {
   if (found.kinds.includes("trainer")) return "trainer";
   if (found.kinds.includes("heart_rate")) return "heart_rate";
+  if (found.kinds.includes("cadence")) return "cadence";
   return null;
 }
 
 /** The remembered device of [kind], or null. */
 export function rememberedOf(devices: Devices, kind: DeviceKind): RememberedDevice | null {
-  return kind === "trainer" ? devices.trainer : devices.heartRate;
+  if (kind === "trainer") return devices.trainer;
+  return kind === "heart_rate" ? devices.heartRate : devices.cadence;
+}
+
+/**
+ * Whether rides use the cadence sensor's cadence, for its Device details. The engine uses it
+ * only with the real trainer, and only if that trainer sends no cadence of its own.
+ */
+export function sensorUse(devices: Devices): string {
+  if (devices.simulated || devices.trainer === null)
+    return "No: the simulated trainer sends its own";
+  if (devices.trainer.sendsCadence === null) return "Known once the trainer is connected";
+  return devices.trainer.sendsCadence
+    ? "No: your trainer sends its own"
+    : "Yes: your trainer sends none";
 }
 
 /**
@@ -66,18 +82,19 @@ export const STANDING_TEXT: Record<Standing, string> = {
 
 /**
  * Why the last attempt failed or the connection went, for Device details; null when nothing
- * did. The trainer's and the heart rate monitor's reasons (`FtmsTrainerLink.Problem`,
- * `HeartRateProblem`) differ in name; a reason not listed here gets a general line.
+ * did. The trainer's, the heart rate monitor's and the cadence sensor's reasons
+ * (`FtmsTrainerLink.Problem`, `HeartRateProblem`, `CadenceProblem`) differ in name; a reason
+ * not listed here gets a general line.
  */
 export function problemText(problem: string | null): string | null {
   switch (problem) {
     case null:
       return null;
     case "cannot_connect": // the trainer's
-    case "cannot_start": // the heart rate monitor's
+    case "cannot_start": // the heart rate monitor's and the cadence sensor's
       return "Couldn’t try: Bluetooth is off, or Nearby devices isn’t allowed.";
     case "no_answer": // the trainer's
-    case "timeout": // the heart rate monitor's
+    case "timeout": // the heart rate monitor's and the cadence sensor's
       return "It didn’t answer. Pedal or put the strap on to wake it, and close other apps that may be connected to it.";
     case "lost":
       return "The connection was lost.";
@@ -85,6 +102,8 @@ export function problemText(problem: string | null): string | null {
       return "It answered, but not as a smart trainer.";
     case "no_heart_rate":
       return "It answered, but sends no heart rate.";
+    case "no_cadence":
+      return "It answered, but measures no cadence: it may be a speed sensor.";
     default:
       return "The last connection didn’t work.";
   }

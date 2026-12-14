@@ -23,14 +23,14 @@ const NOT_ADDED: Record<DeviceKind, string> = {
   // trainer until a real one is added (slice 7).
   trainer: "Not added · rides use the simulated trainer",
   heart_rate: "Not added · optional",
+  cadence: "Not added · optional, for a trainer without cadence",
 };
 
 /**
  * Profile's Devices (R0.3 slice 8): one row per kind the rider can connect. A device that is
  * connected or connecting opens Device details; one that is not shows Connect (its name still
  * opens Device details, where it can be forgotten); a kind never added shows Add, which opens
- * the Add device sheet. Shown only in a build with real devices (`devices.available`). The
- * cadence sensor's row comes with the second WF-21 PR (Elisa, 14 Dec 2026).
+ * the Add device sheet. Shown only in a build with real devices (`devices.available`).
  */
 export function DevicesSection() {
   const { state } = useEngine();
@@ -100,6 +100,7 @@ export function DevicesSection() {
         <DeviceDetailsSheet
           kind={details}
           device={detailsDevice}
+          devices={devices}
           onClose={() => setDetails(null)}
           command={command}
         />

@@ -71,6 +71,7 @@ beforeEach(() => {
 
 const KICKR = { id: "C4:7C:8D:6A:4F:2A", name: "KICKR CORE 4F2A" };
 const STRAP = { id: "E1:22:33:44:91:C0", name: "HRM-Pro 91C0" };
+const SENSOR = { id: "D0:11:22:33:77:D1", name: null };
 
 const trainer = (changes: Partial<RememberedDevice> = {}): RememberedDevice => ({
   ...KICKR,
@@ -113,6 +114,8 @@ function stateWith(devices: Devices, changes: Partial<EngineState> = {}): Engine
     heartRateBpm: null,
     trainer: "ready",
     heartRate: "ready",
+    cadenceSensor: null,
+    cadenceSource: null,
     rows: 0,
     missedSeconds: 0,
     writeErrors: 0,
@@ -128,6 +131,7 @@ const real = (changes: Partial<Devices> = {}): Devices => ({
   simulated: false,
   trainer: null,
   heartRate: null,
+  cadence: null,
   ...changes,
 });
 
@@ -183,15 +187,15 @@ test("nothing is shown until the engine is read, nor in a build without real dev
   expect(screen.queryByRole("region", { name: "Devices" })).toBeNull();
 });
 
-test("with nothing added: a trainer and a heart rate monitor row, each with Add, and no cadence row", () => {
+test("with nothing added: a trainer, a heart rate monitor and a cadence sensor row, each with Add", () => {
   renderSection(simulatedDevices);
 
   const rows = within(section()).getAllByRole("listitem");
   expect(rows.map((row) => row.textContent)).toEqual([
     "Smart trainer Not added · rides use the simulated trainerAdd",
     "Heart rate monitor Not added · optionalAdd",
+    "Cadence sensor Not added · optional, for a trainer without cadenceAdd",
   ]);
-  expect(screen.queryByText(/Cadence sensor/)).toBeNull();
   // No trainer remembered: rides use the simulated one, so the "need a trainer" note is not true.
   expect(screen.queryByText(/You need a trainer to ride/)).toBeNull();
 
@@ -296,7 +300,7 @@ test("Forget closes Device details; refused during a ride, it says why and stays
   expect(screen.queryByRole("dialog", { name: "KICKR CORE 4F2A" })).toBeNull();
 });
 
-test("Add device lists the trainers and straps found, connects one and stays open for the next", async () => {
+test("Add device lists the trainers, straps and cadence sensors found, connects one and stays open for the next", async () => {
   fake.startSearch.mockReturnValue(new Promise(() => {}));
   fake.stopSearch.mockResolvedValue({});
   renderSection(simulatedDevices);
@@ -310,13 +314,17 @@ test("Add device lists the trainers and straps found, connects one and stays ope
       { id: "D0:11:22:33:77:D1", name: null, kinds: ["cadence"] },
     ],
   });
-  expect(searchLine(sheet)).toBe("Searching nearby… 2 found");
+  expect(searchLine(sheet)).toBe("Searching nearby… 3 found");
   const found = within(sheet).getByRole("list", { name: "Devices found" });
   expect(
     within(found)
       .getAllByRole("listitem")
       .map((row) => row.textContent),
-  ).toEqual(["KICKR CORE 4F2ASmart trainerConnect", "HRM-Pro 91C0Heart rate monitorConnect"]);
+  ).toEqual([
+    "KICKR CORE 4F2ASmart trainerConnect",
+    "HRM-Pro 91C0Heart rate monitorConnect",
+    "Cadence 77D1Cadence sensorConnect",
+  ]);
 
   fake.connectDevice.mockResolvedValue(
     answer(real({ trainer: trainer({ state: "reconnecting", phase: "connecting" }) })),
@@ -411,6 +419,24 @@ test("a connected strap's details say it sends heart rate, with no trainer facts
     .getAllByRole("term")
     .map((term) => `${term.textContent}: ${term.nextElementSibling?.textContent}`);
   expect(facts).toEqual(["Sends: Heart rate"]);
+});
+
+test("a connected cadence sensor's details say whether the ride uses its cadence", () => {
+  const sensor: RememberedDevice = { ...strap(), ...SENSOR };
+  renderSection(real({ trainer: trainer({ sendsCadence: false }), cadence: sensor }));
+
+  fireEvent.click(
+    within(section()).getByRole("button", { name: "Cadence sensor Cadence 77D1 Connected" }),
+  );
+  const sheet = screen.getByRole("dialog", { name: "Cadence 77D1" });
+  const facts = () =>
+    within(sheet)
+      .getAllByRole("term")
+      .map((term) => `${term.textContent}: ${term.nextElementSibling?.textContent}`);
+  expect(facts()).toEqual(["Sends: Cadence", "Used for the ride: Yes: your trainer sends none"]);
+
+  engineSays(stateWith(real({ trainer: trainer(), cadence: sensor })));
+  expect(facts()).toEqual(["Sends: Cadence", "Used for the ride: No: your trainer sends its own"]);
 });
 
 test("one command at a time across Profile and its sheets", async () => {
