@@ -887,14 +887,15 @@ trainer).
   (`supportsTargetPower` false).
 - **Data.** Power and cadence from Indoor Bike Data, only while READY. A value the packet does
   not carry is null. A reading split over several packets (the "more data" flag) is passed on
-  once, when its last packet arrives; a packet whose fields do not fit is skipped, and the
-  split reading it ended with it. The
+  once, when its last packet arrives. A packet in which a field WattFrame reads (cadence,
+  power) does not fit is skipped, and the split reading it ended with it; fields after the
+  power are not checked. The
   trainer's cadence is the one slice 7 uses (14 Dec 2026).
 - **Recording.** The link reports what happens through `observer` (`connect_attempt`,
   `ready` with features and range, `cp_write`, `cp_response`, `release_failed`,
-  `control_lost`, ...), for slice 7 to write into the ride's events. The observer may call
-  back into the link (e.g. disconnect): the link then stops what it was doing for the dropped
-  connection.
+  `control_lost`, ...), for slice 7 to write into the ride's events. The observer only
+  records and shows: it must not call back into the link, which is in the middle of a change
+  when it calls it. (The engine, the link's listener, may: the link is built for that.)
 
 Tests: `FtmsTest` (packets built from the FTMS specification), `FtmsTrainerLinkTest` (the
 link on a fake device), `FtmsRideTest` (the session engine with the link, on a fake trainer
