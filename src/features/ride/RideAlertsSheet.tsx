@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRideSettings } from "../../app/RideSettingsContext";
 import { alerts } from "../../platform/alertSound";
 import { PrimaryButton, SecondaryButton } from "../../ui/Button";
@@ -12,7 +12,7 @@ interface RideAlertsSheetProps {
   onContinue: () => void;
   /** Not now: the ride starts without asking Android. */
   onNotNow: () => void;
-  /** System back, a tap outside, a swipe down: no ride starts, and the sheet comes again. */
+  /** Close, system back, a tap outside, a swipe down: no ride starts, and the sheet comes again. */
   onClose: () => void;
 }
 
@@ -22,7 +22,14 @@ interface RideAlertsSheetProps {
  */
 export function RideAlertsSheet({ onContinue, onNotNow, onClose }: RideAlertsSheetProps) {
   return (
-    <Sheet title="Ride alerts" subtitle="Asked once, before your first ride" onClose={onClose}>
+    // Close, beside the title (not on the design): both buttons start the ride, so a screen
+    // reader or a keyboard needs a way out that starts nothing, as system back has.
+    <Sheet
+      title="Ride alerts"
+      subtitle="Asked once, before your first ride"
+      onClose={onClose}
+      closeButton
+    >
       <ul className={styles.list}>
         <li className={styles.item}>
           <span className={styles.icon}>
@@ -68,24 +75,46 @@ export function RideAlertsSheet({ onContinue, onNotNow, onClose }: RideAlertsShe
  * start view holds one.
  *
  * With nothing to ask (a simulated ride, or the sheet had its turn) it answers `true` at
- * once, so the start goes out in the same tap. While it asks Android or shows the sheet, a
- * second tap gets `false`: one start only.
+ * once, so the start goes out in the same tap. While it asks Android, shows the sheet or
+ * waits for Android's dialog, every other tap gets `false`: one start only. A view that goes
+ * meanwhile (the rider left the Ride screen) gets `false`: no ride starts from it.
  */
 export function useRideAlertsGate(simulated: boolean): {
   beforeStart: () => boolean | Promise<boolean>;
   sheet: React.ReactNode;
 } {
   const { settings, markRideAlertsAsked } = useRideSettings();
-  const [answer, setAnswer] = useState<((start: boolean) => void) | null>(null);
+  const [showing, setShowing] = useState(false);
+  /** A start on its way through the gate, from the first tap until its answer. */
   const checking = useRef(false);
+  /** The answer of the start waiting for the sheet or Android's dialog. */
+  const pending = useRef<((start: boolean) => void) | null>(null);
+  const alive = useRef(true);
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      settle(false);
+    };
+  }, []);
+
+  function settle(start: boolean) {
+    const answer = pending.current;
+    pending.current = null;
+    setShowing(false);
+    answer?.(start);
+  }
 
   function beforeStart(): boolean | Promise<boolean> {
-    if (settings.rideAlertsAsked || simulated) return true;
     if (checking.current) return false;
+    if (settings.rideAlertsAsked || simulated) return true;
     checking.current = true;
-    return check().finally(() => {
-      checking.current = false;
-    });
+    return check()
+      .then((start) => start && alive.current)
+      .finally(() => {
+        checking.current = false;
+      });
   }
 
   async function check(): Promise<boolean> {
@@ -96,36 +125,35 @@ export function useRideAlertsGate(simulated: boolean): {
       // Android could not say: the ride is not held up for it, and the sheet comes next time.
       return true;
     }
+    if (!alive.current) return false;
     if (!asksBeforeStart(state, settings.rideAlertsAsked, simulated)) return true;
-    return new Promise<boolean>((resolve) => setAnswer(() => resolve));
-  }
-
-  function close(start: boolean) {
-    answer?.(start);
-    setAnswer(null);
+    return new Promise<boolean>((resolve) => {
+      pending.current = resolve;
+      setShowing(true);
+    });
   }
 
   async function continueToAndroid() {
     markRideAlertsAsked();
-    setAnswer(null);
+    // The sheet goes; the start waits for Android's dialog.
+    setShowing(false);
     try {
       await alerts.askNotifications();
     } catch {
       // No dialog: the ride starts all the same, and Profile shows what Android allows.
     }
-    answer?.(true);
+    settle(true);
   }
 
-  const sheet =
-    answer === null ? null : (
-      <RideAlertsSheet
-        onContinue={() => void continueToAndroid()}
-        onNotNow={() => {
-          markRideAlertsAsked();
-          close(true);
-        }}
-        onClose={() => close(false)}
-      />
-    );
+  const sheet = showing ? (
+    <RideAlertsSheet
+      onContinue={() => void continueToAndroid()}
+      onNotNow={() => {
+        markRideAlertsAsked();
+        settle(true);
+      }}
+      onClose={() => settle(false)}
+    />
+  ) : null;
   return { beforeStart, sheet };
 }
