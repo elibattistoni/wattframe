@@ -53,6 +53,8 @@ export function useDeviceCommand() {
   return {
     busy,
     problem,
+    /** Forgets what went wrong: a sheet that opens shows nothing from a command elsewhere. */
+    clearProblem: () => setProblem(null),
     /** Connects the device found by the search ([id]), or the remembered one without [id]. */
     connect: (kind: DeviceKind, found?: { id: string; name: string | null }) =>
       run(

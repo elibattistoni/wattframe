@@ -1,3 +1,4 @@
+import { useEffect, useEffectEvent, useRef, type FocusEvent } from "react";
 import type { DeviceKind } from "../../platform/engine";
 import { HeartIcon, TrainerIcon } from "../../ui/icons";
 import { STANDING_TEXT, type Standing } from "./deviceTexts";
@@ -21,10 +22,41 @@ export function StandingLabel({ standing }: { standing: Standing }) {
 }
 
 /**
- * Whether the focus went nowhere: the control that had it was removed. True also when it
- * is on something that is not a control, as after a removal in a dialog.
+ * Keeps the focus in a device row whose control changes: Connect gives way to the device's
+ * standing while it connects, and comes back if the connection fails. While the row had the
+ * focus, the control [target] names after each change of [shown] takes it, if the control that
+ * had it is gone. Spread the result on the row's element.
  */
-export function focusWasLost(): boolean {
+export function useRowFocus<T extends HTMLElement>(
+  shown: unknown,
+  target: () => HTMLElement | null,
+) {
+  const ref = useRef<T>(null);
+  const owns = useRef(false);
+  const settle = useEffectEvent(() => {
+    if (owns.current && focusWasLost()) target()?.focus();
+    // Nothing to take it (the device was forgotten), or it is elsewhere: the row lets it go.
+    owns.current = ref.current?.contains(document.activeElement) ?? false;
+  });
+  useEffect(() => settle(), [shown]);
+  return {
+    ref,
+    onFocus: () => {
+      owns.current = true;
+    },
+    onBlur: (event: FocusEvent) => {
+      // Only a move to another control outside the row: a removed control may say nothing.
+      const next = event.relatedTarget;
+      if (next instanceof Node && !event.currentTarget.contains(next)) owns.current = false;
+    },
+  };
+}
+
+/**
+ * Whether the focus went nowhere: the control that had it was removed. True also when it is on
+ * something that is not a control, as after a removal in a dialog.
+ */
+function focusWasLost(): boolean {
   const active = document.activeElement;
   return active === null || !active.matches("button, a, input, select, textarea, [tabindex]");
 }

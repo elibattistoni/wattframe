@@ -1,3 +1,4 @@
+import type { Ref } from "react";
 import styles from "./Button.module.css";
 
 interface ButtonProps {
@@ -13,6 +14,8 @@ interface ButtonProps {
   held?: boolean;
   /** The name a screen reader hears, when the text shown is shorter (SmallButton). */
   label?: string;
+  /** The button itself, to move the focus to it (SmallButton). */
+  ref?: Ref<HTMLButtonElement>;
 }
 
 /** The primary action: one per view or sheet. */
@@ -70,9 +73,10 @@ export function DangerButton({ children, onClick, type = "button", disabled }: B
 }
 
 /** A small action next to a value, such as "Edit FTP". It looks 32 px tall and is 44 px to tap. */
-export function SmallButton({ children, onClick, held, label }: ButtonProps) {
+export function SmallButton({ children, onClick, held, label, ref }: ButtonProps) {
   return (
     <button
+      ref={ref}
       type="button"
       className={styles.small}
       onClick={onClick}

@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useEngine } from "../../app/EngineContext";
 import type { DeviceKind, Devices } from "../../platform/engine";
 import { SmallButton } from "../../ui/Button";
 import { ChevronRightIcon, PlusIcon } from "../../ui/icons";
 import { AddDeviceSheet } from "./AddDeviceSheet";
 import { DeviceDetailsSheet } from "./DeviceDetailsSheet";
-import { DeviceIcon, focusWasLost, StandingLabel } from "./DeviceParts";
+import { DeviceIcon, StandingLabel, useRowFocus } from "./DeviceParts";
 import {
   CONNECTABLE,
   deviceName,
@@ -41,6 +41,18 @@ export function DevicesSection() {
 
   if (devices === null || !devices.available) return null;
   const detailsDevice = details === null ? null : rememberedOf(devices, details);
+  // Its device is gone (forgotten): Device details closes, and adding one again opens nothing.
+  if (details !== null && detailsDevice === null) setDetails(null);
+
+  // A sheet opens with no problem left from an earlier command elsewhere.
+  const openAdd = () => {
+    command.clearProblem();
+    setAdding(true);
+  };
+  const openDetails = (kind: DeviceKind) => {
+    command.clearProblem();
+    setDetails(kind);
+  };
   const trainerReady = devices.trainer !== null && devices.trainer.state === "ready";
 
   return (
@@ -49,7 +61,7 @@ export function DevicesSection() {
         <h2 id="profile-devices" className={styles.label}>
           Devices
         </h2>
-        <SmallButton onClick={() => setAdding(true)}>
+        <SmallButton onClick={openAdd}>
           <PlusIcon size={14} />
           Add device
         </SmallButton>
@@ -57,22 +69,17 @@ export function DevicesSection() {
 
       <ul className={styles.rows}>
         {CONNECTABLE.map((kind) => (
-          <li key={kind}>
-            <Row
-              kind={kind}
-              devices={devices}
-              busy={command.busy}
-              onAdd={() => setAdding(true)}
-              onDetails={() => setDetails(kind)}
-              onConnect={() => {
-                if (!command.busy) void command.connect(kind);
-              }}
-            />
-            {/* On the page all along, so a failure is announced when it appears. */}
-            <p role="status" className={styles.rowProblem}>
-              {failureOf(devices, kind)}
-            </p>
-          </li>
+          <Row
+            key={kind}
+            kind={kind}
+            devices={devices}
+            busy={command.busy}
+            onAdd={openAdd}
+            onDetails={() => openDetails(kind)}
+            onConnect={() => {
+              if (!command.busy) void command.connect(kind);
+            }}
+          />
         ))}
       </ul>
 
@@ -117,81 +124,76 @@ function failureOf(devices: Devices, kind: DeviceKind): string | null {
   return problemText(device.problem);
 }
 
+/**
+ * One kind's row, in its list item, with the reason its last connection failed under it. The
+ * focus follows Connect and the row button that takes its place while connecting
+ * (`useRowFocus`).
+ */
 function Row({ kind, devices, busy, onAdd, onDetails, onConnect }: RowProps) {
   const device = rememberedOf(devices, kind);
   const now = device === null ? null : standing(device);
-  // Connect goes once the device is connecting: if it had the focus, the row that takes its
-  // place gets it, so the focus is not lost.
-  const pressed = useRef(false);
-  const details = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (now === null || now === "not_connected" || !pressed.current) return;
-    pressed.current = false;
-    if (focusWasLost()) details.current?.focus();
-  }, [now]);
-
-  if (device === null || now === null) {
-    return (
-      <div className={styles.row}>
-        <DeviceIcon kind={kind} />
-        <span className={styles.texts}>
-          <strong className={styles.title}>{KIND_TITLE[kind]}</strong>{" "}
-          <span className={styles.detail}>{NOT_ADDED[kind]}</span>
-        </span>
-        <SmallButton label={`Add ${KIND_TITLE[kind].toLowerCase()}`} onClick={onAdd}>
-          Add
-        </SmallButton>
-      </div>
-    );
-  }
-
-  const name = deviceName(kind, device);
-  if (now !== "not_connected") {
-    return (
-      <button
-        ref={details}
-        type="button"
-        className={`${styles.row} ${styles.open}`}
-        onClick={onDetails}
-      >
-        <DeviceIcon kind={kind} />
-        <span className={styles.texts}>
-          <strong className={styles.title}>{KIND_TITLE[kind]}</strong>{" "}
-          <span className={styles.detail}>{name}</span>
-        </span>{" "}
-        <StandingLabel standing={now} />
-        <span className={styles.chevron}>
-          <ChevronRightIcon size={18} />
-        </span>
-      </button>
-    );
-  }
+  const connectRef = useRef<HTMLButtonElement>(null);
+  const detailsRef = useRef<HTMLButtonElement>(null);
+  const focus = useRowFocus<HTMLLIElement>(now, () => connectRef.current ?? detailsRef.current);
 
   return (
-    <div className={styles.row}>
-      <button
-        ref={details}
-        type="button"
-        className={`${styles.open} ${styles.part}`}
-        onClick={onDetails}
-      >
-        <DeviceIcon kind={kind} />
-        <span className={styles.texts}>
-          <strong className={styles.title}>{KIND_TITLE[kind]}</strong>{" "}
-          <span className={styles.detail}>{name} · not connected</span>
-        </span>
-      </button>
-      <SmallButton
-        label={`Connect ${name}`}
-        held={busy}
-        onClick={() => {
-          if (busy) return;
-          pressed.current = true;
-          onConnect();
-        }}
-      >
-        Connect
-      </SmallButton>
-    </div>
+    <li {...focus}>
+      {device === null || now === null ? (
+        <div className={styles.row}>
+          <DeviceIcon kind={kind} />
+          <span className={styles.texts}>
+            <strong className={styles.title}>{KIND_TITLE[kind]}</strong>{" "}
+            <span className={styles.detail}>{NOT_ADDED[kind]}</span>
+          </span>
+          <SmallButton label={`Add ${KIND_TITLE[kind].toLowerCase()}`} onClick={onAdd}>
+            Add
+          </SmallButton>
+        </div>
+      ) : now !== "not_connected" ? (
+        <button
+          ref={detailsRef}
+          type="button"
+          className={`${styles.row} ${styles.open}`}
+          onClick={onDetails}
+        >
+          <DeviceIcon kind={kind} />
+          <span className={styles.texts}>
+            <strong className={styles.title}>{KIND_TITLE[kind]}</strong>{" "}
+            <span className={styles.detail}>{deviceName(kind, device)}</span>
+          </span>{" "}
+          <StandingLabel standing={now} />
+          <span className={styles.chevron}>
+            <ChevronRightIcon size={18} />
+          </span>
+        </button>
+      ) : (
+        <div className={styles.row}>
+          <button
+            ref={detailsRef}
+            type="button"
+            className={`${styles.open} ${styles.part}`}
+            onClick={onDetails}
+          >
+            <DeviceIcon kind={kind} />
+            <span className={styles.texts}>
+              <strong className={styles.title}>{KIND_TITLE[kind]}</strong>{" "}
+              <span className={styles.detail}>{deviceName(kind, device)} · not connected</span>
+            </span>
+          </button>
+          <SmallButton
+            ref={connectRef}
+            label={`Connect ${deviceName(kind, device)}`}
+            held={busy}
+            onClick={onConnect}
+          >
+            Connect
+          </SmallButton>
+        </div>
+      )}
+      {/* On the page all along, so a failure is announced when it appears. */}
+      <p role="status" className={styles.rowProblem}>
+        {failureOf(devices, kind)}
+      </p>
+    </li>
   );
 }

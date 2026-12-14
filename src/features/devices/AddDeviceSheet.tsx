@@ -1,11 +1,11 @@
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import { useEngine } from "../../app/EngineContext";
 import type { DevicesState, FoundDevice } from "../../platform/devices";
 import type { DeviceKind, RememberedDevice } from "../../platform/engine";
 import { PrimaryButton, SecondaryButton, SmallButton } from "../../ui/Button";
 import { BluetoothIcon } from "../../ui/icons";
 import { Sheet } from "../../ui/Sheet";
-import { DeviceIcon, focusWasLost, StandingLabel } from "./DeviceParts";
+import { DeviceIcon, StandingLabel, useRowFocus } from "./DeviceParts";
 import {
   connectAs,
   deviceName,
@@ -170,26 +170,20 @@ interface FoundRowProps {
 
 /**
  * A device the search found. Once it is the remembered one and connecting or connected, its
- * standing takes Connect's place; if Connect had the focus, the standing takes it, so the
- * focus is not lost. If the connection then fails, the reason shows under its name.
+ * standing takes Connect's place; if the connection fails, Connect comes back and the reason
+ * shows under its name. The focus follows Connect and the standing (`useRowFocus`).
  */
 function FoundRow({ found, kind, remembered, command }: FoundRowProps) {
   const name = deviceName(kind, found);
   const mine = remembered !== null && remembered.id === found.id ? remembered : null;
   const now = mine === null ? null : standing(mine);
-  const connectShown = now === null || now === "not_connected";
   const problem = mine !== null && now === "not_connected" ? problemText(mine.problem) : null;
-  const pressed = useRef(false);
+  const connectRef = useRef<HTMLButtonElement>(null);
   const standingRef = useRef<HTMLSpanElement>(null);
-
-  useEffect(() => {
-    if (connectShown || !pressed.current) return;
-    pressed.current = false;
-    if (focusWasLost()) standingRef.current?.focus();
-  }, [connectShown]);
+  const focus = useRowFocus<HTMLLIElement>(now, () => connectRef.current ?? standingRef.current);
 
   return (
-    <li className={styles.row}>
+    <li className={styles.row} {...focus}>
       <DeviceIcon kind={kind} />
       <span className={styles.texts}>
         <strong className={styles.name}>{name}</strong>
@@ -198,14 +192,13 @@ function FoundRow({ found, kind, remembered, command }: FoundRowProps) {
           {problem}
         </span>
       </span>
-      {connectShown || now === null ? (
+      {now === null || now === "not_connected" ? (
         <SmallButton
+          ref={connectRef}
           label={`Connect ${name}`}
           held={command.busy}
           onClick={() => {
-            if (command.busy) return;
-            pressed.current = true;
-            void command.connect(kind, found);
+            if (!command.busy) void command.connect(kind, found);
           }}
         >
           Connect

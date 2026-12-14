@@ -291,6 +291,8 @@ test("Forget closes Device details; refused during a ride, it says why and stays
   fireEvent.click(screen.getByRole("button", { name: "Forget device" }));
   await flush();
   expect(fake.forgetDevice).toHaveBeenLastCalledWith({ kind: "trainer" });
+  // The engine, read again after the command, has no trainer: the sheet goes with it.
+  engineSays(stateWith(simulatedDevices));
   expect(screen.queryByRole("dialog", { name: "KICKR CORE 4F2A" })).toBeNull();
 });
 
@@ -548,4 +550,96 @@ test("Open Android settings that cannot open says so and keeps the instructions"
   expect(
     within(sheet).getByText("In settings: Permissions › Nearby devices › Allow."),
   ).toBeTruthy();
+});
+
+test("a device forgotten before Forget answers closes its details, and adding it again opens nothing", async () => {
+  renderSection(real({ trainer: trainer() }));
+  const forgetting = later<ReturnType<typeof answer>>();
+  fake.forgetDevice.mockReturnValue(forgetting.promise);
+  fireEvent.click(within(section()).getByRole("button", { name: /Smart trainer KICKR/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Forget device" }));
+
+  // The engine says the trainer is gone before it answers the command.
+  engineSays(stateWith(simulatedDevices));
+  expect(screen.queryByRole("dialog", { name: "KICKR CORE 4F2A" })).toBeNull();
+  forgetting.resolve(answer(simulatedDevices));
+  await flush();
+
+  engineSays(stateWith(real({ trainer: trainer() })));
+  expect(screen.queryByRole("dialog", { name: "KICKR CORE 4F2A" })).toBeNull();
+});
+
+test("the focus follows Connect through Connecting and back when the connection fails", async () => {
+  const idle = real({ trainer: trainer({ state: "idle", phase: "idle" }) });
+  const connecting = real({ trainer: trainer({ state: "reconnecting", phase: "connecting" }) });
+  const failed = real({ trainer: trainer({ state: "idle", phase: "idle", problem: "no_answer" }) });
+  fake.connectDevice.mockResolvedValue(answer(connecting));
+
+  // Profile: Connect → the row's button → Connect again.
+  renderSection(idle);
+  let connect = within(section()).getByRole("button", { name: "Connect KICKR CORE 4F2A" });
+  connect.focus();
+  fireEvent.click(connect);
+  await flush();
+  engineSays(stateWith(connecting));
+  engineSays(stateWith(failed));
+  expect(document.activeElement).toBe(
+    within(section()).getByRole("button", { name: "Connect KICKR CORE 4F2A" }),
+  );
+
+  // Add device: Connect → Connecting… → Connect again.
+  fireEvent.click(within(section()).getByRole("button", { name: "Add device" }));
+  const sheet = screen.getByRole("dialog", { name: "Add device" });
+  searchSays({ devices: [{ ...KICKR, kinds: ["trainer"] }] });
+  connect = within(sheet).getByRole("button", { name: "Connect KICKR CORE 4F2A" });
+  connect.focus();
+  fireEvent.click(connect);
+  await flush();
+  engineSays(stateWith(connecting));
+  expect(document.activeElement?.textContent).toBe("Connecting…");
+  engineSays(stateWith(failed));
+  expect(document.activeElement).toBe(
+    within(sheet).getByRole("button", { name: "Connect KICKR CORE 4F2A" }),
+  );
+});
+
+test("a sheet that opens shows no problem left from a command on another device", async () => {
+  renderSection(real({ trainer: trainer(), heartRate: strap() }));
+  fake.disconnectDevice.mockRejectedValue(new Error("bridge"));
+  fireEvent.click(within(section()).getByRole("button", { name: /Smart trainer KICKR/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
+  await flush();
+  expect(screen.getByRole("alert").textContent).toBe("Couldn’t disconnect it. Try again.");
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+
+  fireEvent.click(within(section()).getByRole("button", { name: /Heart rate monitor HRM-Pro/ }));
+  const sheet = screen.getByRole("dialog", { name: "HRM-Pro 91C0" });
+  expect(within(sheet).queryByRole("alert")).toBeNull();
+});
+
+test("a late settings failure does not show on the Bluetooth screen", async () => {
+  const settings = later<{ done: boolean; state: DevicesState }>();
+  fake.openSettings.mockReturnValue(settings.promise);
+  renderSection(simulatedDevices);
+  fireEvent.click(within(section()).getByRole("button", { name: "Add device" }));
+  searchSays({ permission: "refused", status: "needs_permission" });
+  const sheet = screen.getByRole("dialog", { name: "Add device" });
+  fireEvent.click(within(sheet).getByRole("button", { name: "Open Android settings" }));
+
+  // Back from settings with the permission allowed and Bluetooth off; then the late answer.
+  searchSays({ bluetooth: "off", status: "bluetooth_off", version: 3 });
+  settings.resolve({
+    done: false,
+    state: {
+      version: 2,
+      permission: "refused",
+      bluetooth: "on",
+      status: "needs_permission",
+      failure: null,
+      devices: [],
+    },
+  });
+  await flush();
+  expect(within(sheet).getByText("Bluetooth is switched off on this phone")).toBeTruthy();
+  expect(within(sheet).queryByText(/Couldn’t open Android settings/)).toBeNull();
 });
