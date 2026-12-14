@@ -126,16 +126,16 @@ class FtmsTrainerLink(
         private set
 
     /**
-     * The trainer says it measures cadence (Fitness Machine Feature), or it has sent one. A
-     * cadence sent counts for the trainer at [address] across its connections, so a trainer that
-     * forgets to say so does not lose its cadence to a sensor at each reconnect; connecting
-     * another trainer forgets it.
+     * The trainer says it measures cadence (Fitness Machine Feature), or it has sent one. Either
+     * counts for the trainer at [address] across its connections: a reconnect whose features
+     * cannot be read, or a trainer that forgets to say so, does not hand its cadence to a
+     * sensor. Connecting another trainer forgets it.
      */
     override val sendsCadence: Boolean
-        get() = features?.measuresCadence == true || (cadenceSeenFrom != null && cadenceSeenFrom == address)
+        get() = features?.measuresCadence == true || (cadenceKnownFor != null && cadenceKnownFor == address)
 
-    /** The trainer that sent a cadence, if any. */
-    private var cadenceSeenFrom: String? = null
+    /** The trainer known to send cadence, by what it said or sent; null if none. */
+    private var cadenceKnownFor: String? = null
 
     /**
      * Whether a lost connection is made again by itself. Its owner turns it on while a ride
@@ -404,6 +404,7 @@ class FtmsTrainerLink(
         val range = powerRange
         // Both are needed to send a target safely: the trainer says it takes one, and in what range.
         supportsTargetPower = f?.takesTargetPower == true && range != null
+        if (f?.measuresCadence == true) cadenceKnownFor = address
         hasControl = false
         attempts = 0
         retrying = false
@@ -439,7 +440,7 @@ class FtmsTrainerLink(
             return
         }
         partial = null
-        if (merged.cadenceRpm != null) cadenceSeenFrom = address
+        if (merged.cadenceRpm != null) cadenceKnownFor = address
         listener?.onData(TrainerData(merged.powerW, merged.cadenceRpm))
     }
 

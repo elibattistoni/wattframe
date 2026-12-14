@@ -89,8 +89,9 @@ class FtmsTrainerLinkTest {
         assertTrue(link.sendsCadence)
         assertTrue(events.any { it.startsWith("ready target_power=true cadence=true") }, events.toString())
 
-        val c = ready(feature = Packets.FEATURE_ERG_NO_CADENCE)
-        assertFalse(link.sendsCadence)
+        // A trainer that says nothing of cadence, until it sends one.
+        val c = readyAt("C4:00:00:00:00:01", Packets.FEATURE_ERG_NO_CADENCE)
+        assertFalse(link.sendsCadence, "another trainer: only its own word counts")
         c.notify(Ftms.INDOOR_BIKE_DATA, bytes(Packets.POWER_ONLY))
         assertFalse(link.sendsCadence, "a packet without a cadence says nothing")
         c.notify(Ftms.INDOOR_BIKE_DATA, bytes(Packets.SPEED_CADENCE_POWER))
@@ -98,17 +99,30 @@ class FtmsTrainerLinkTest {
 
         // The same trainer on a new connection: what it sent still counts.
         c.disconnected(8)
-        ready(feature = Packets.FEATURE_ERG_NO_CADENCE)
+        readyAt("C4:00:00:00:00:01", Packets.FEATURE_ERG_NO_CADENCE)
         assertTrue(link.sendsCadence)
 
-        // Another trainer: only its own word counts.
-        link.connect("C4:00:00:00:00:01")
-        val d = client.last
-        d.connected()
-        d.discovered(*allIds)
-        d.answerAll(mapOf(Ftms.FEATURE to bytes(Packets.FEATURE_ERG_NO_CADENCE), Ftms.SUPPORTED_POWER_RANGE to bytes(Packets.RANGE_0_2000)))
-        assertEquals(LinkState.READY, link.state)
+        // A trainer that said it has cadence, then features that cannot be read: what it said still counts.
+        readyAt("C4:00:00:00:00:02", Packets.FEATURE_ERG)
+        client.last.disconnected(8)
+        readyAt("C4:00:00:00:00:02", "02")
+        assertNull(link.features)
+        assertTrue(link.sendsCadence)
+
+        // Another trainer that says nothing of cadence.
+        readyAt("C4:00:00:00:00:03", Packets.FEATURE_ERG_NO_CADENCE)
         assertFalse(link.sendsCadence)
+    }
+
+    /** The rider connects the trainer at [address]; it answers every step of the setup. */
+    private fun readyAt(address: String, feature: String): FakeGattConnection {
+        link.connect(address)
+        val c = client.last
+        c.connected()
+        c.discovered(*allIds)
+        c.answerAll(mapOf(Ftms.FEATURE to bytes(feature), Ftms.SUPPORTED_POWER_RANGE to bytes(Packets.RANGE_0_2000)))
+        assertEquals(LinkState.READY, link.state)
+        return c
     }
 
     @Test

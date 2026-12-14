@@ -195,6 +195,25 @@ class CadenceRideTest {
     }
 
     @Test
+    fun `a reconnect whose features cannot be read keeps a trainer that said it sends cadence`() {
+        link.reconnectOnLoss = true
+        trainer.silent = true // nothing sent yet: only its word says it has cadence
+        sensor.ready()
+        connect()
+        ride()
+        assertEquals(CadenceSource.TRAINER, engine.snapshot().cadenceSource)
+
+        trainer.feature = "02" // too short to read
+        trainer.connection.disconnected(8)
+        time.advance(3_000)
+        assertEquals(LinkState.READY, link.state)
+        pedal(75.0, 3)
+        assertEquals(CadenceSource.TRAINER, engine.snapshot().cadenceSource)
+        assertNull(engine.snapshot().cadenceRpm, "the sensor does not fill in")
+        assertTrue(log.rows.none { it.cadenceRpm == 75.0 })
+    }
+
+    @Test
     fun `a real sensor whose time is stuck lets its last cadence age out`() {
         trainer.withoutCadence()
         val sensorGatt = FakeGattClient()
