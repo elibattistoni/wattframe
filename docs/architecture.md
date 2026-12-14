@@ -1011,7 +1011,10 @@ trainer).
     was already reset), but another app cannot take control until the ride ends; End then
     resets the trainer.
   - A trainer that lost control without saying so gets a Reset, refuses it, and the
-    connection drops.
+    connection drops. So does one that says so only after the Reset was handed to the phone:
+    if a reply arrives before the phone confirms the write it answers, the Reset already
+    waits in the GATT queue, and a "control lost" status in those milliseconds no longer
+    stops it (Codex round 2 on PR 57; not seen on a device).
 - **Control.** A new connection starts without it. A target is sent whatever the link thinks
   it holds: the trainer's "control not permitted" is the authority. The status "control
   permission lost", or a reset while the app holds control, is passed on as `onControlLost`,
