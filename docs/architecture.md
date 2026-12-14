@@ -407,7 +407,7 @@ src/platform/engine.ts ──▶ WattFrameEnginePlugin ──▶ EngineHost ─�
 | Method                       | Does                                                                   | Answers                     |
 | ---------------------------- | ---------------------------------------------------------------------- | --------------------------- |
 | `getState()`                 | Reads the state                                                        | the state                   |
-| `startRide(request)`         | Starts a plan (`steps` from `expand()`) or a free ride                 | `{ result, rideId, state }` |
+| `startRide(request)`         | Starts a plan (`steps` from `expand()`) or a free ride                 | `{ result, state }`         |
 | `setBlockAlerts({ on })`     | The rider turned block change alerts on or off                         | `{ done, state }`           |
 | `pause()`, `resume()`        | The rider's Pause and Resume (Resume also ends a hold)                 | `{ done, state }`           |
 | `end()`, `discard()`         | "End and save", "Discard ride"                                         | `{ done, state }`           |
@@ -426,7 +426,7 @@ src/platform/engine.ts ──▶ WattFrameEnginePlugin ──▶ EngineHost ─�
 | event `update`               | The state changed: at least once a second during a ride                | the state                   |
 | event `rideEnded`            | A ride ended: by itself, by End or by Discard; once                    | how it ended                |
 | event `blockAlert`           | A block change in 5 s: once per change, on time only; not kept         | the change                  |
-| event `startSettled`         | A start that answered `starting` began or was refused; not kept        | `{ result, state }`         |
+| event `startSettled`         | A start that answered `starting` began or was refused; not kept        | `{ result, rideId, state }` |
 
 `startRide` takes `blockAlerts` (true or false; left out, the alerts are on), and
 `setBlockAlerts` changes it from then on. The interface sends the Profile switch with each
@@ -970,8 +970,10 @@ Rules, each with a test:
 - **Retries only during a ride.** The engine says when a ride begins and ends
   (`TrainerLink.setRideActive`, as `HeartRateLink.setRideActive`): the trainer tries again
   after a loss only while a ride exists (`reconnectOnLoss`). The end of a ride stops every
-  attempt, also those after the engine's `invalidate` with reconnect; a trainer READY at
-  the end stays connected, and is not tried again once lost.
+  retry after a loss, also those after the engine's `invalidate` with reconnect; a trainer
+  READY at the end stays connected, and is not tried again once lost. The rider's own
+  Connect is not a retry: one made during a ride goes on after it ends, as it would outside
+  a ride.
 - **Recording.** A ride's header names its source: `simulated` or `ftms`, the version 1 field.
   The cadence is the trainer's own (Indoor Bike Data). What the real links in use report goes
   into the ride's `events.csv` (`ftms_connect_attempt`, `ftms_cp_write`, `ftms_cp_response`,

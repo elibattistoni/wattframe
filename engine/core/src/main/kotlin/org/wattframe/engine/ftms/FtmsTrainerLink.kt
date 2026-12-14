@@ -129,6 +129,7 @@ class FtmsTrainerLink(
      * Whether a lost connection is made again by itself. On while a ride exists
      * ([setRideActive]). Turning it off stops attempts that are under way after a loss, also
      * those after the engine's [invalidate] with reconnect: the ride they were for is over.
+     * The rider's own [connect] is not a retry, and goes on. Turning it on only notes it.
      */
     var reconnectOnLoss = false
         set(value) {
