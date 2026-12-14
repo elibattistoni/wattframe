@@ -1731,6 +1731,15 @@ focus) is checked in `e2e/`.
 design, as CSS variables. It is the only file in `src/` that may contain a raw colour value;
 `npm run lint` fails otherwise (`scripts/check-tokens.mjs`).
 
+The smallest text is 13 px (`--text-field`, also on the ride screens). 12 px is only for
+badges (bold) and the bottom bar's labels (`--text-badge`). This is 1 px above the design's
+first type scale (12 px, 11 px for badges), which proved hard to read on the phone (WF-12,
+14 Dec 2026). Graph labels are SVG text, scaled with the graph: their sizes are set so that
+they are at least 11 px on a 360 px screen, and they shrink with the graph on a narrower one.
+`e2e/text-size.spec.ts` checks all of this on the main views at 360 × 728 and 320 × 568. Where
+13 px text did not fit at 320 px, the layout gives way, not the size: the zone lists use 30 px
+badges and narrower gaps, and the "Ride in" hint takes two lines.
+
 The background colour is repeated in three places that are read before any CSS loads:
 `index.html` (theme colour), `capacitor.config.json` (web view background) and
 `android/app/src/main/res/values/colors.xml` (window and launch screen).
