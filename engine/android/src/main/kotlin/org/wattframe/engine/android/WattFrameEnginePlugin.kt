@@ -29,9 +29,9 @@ import org.wattframe.engine.bridge.RecordingFailed
  * Only the plugin attached to the engine acts: when the activity is made again, calls and
  * lifecycle callbacks still queued for the old one are ignored.
  *
- * The app leaving the front puts a running ride on hold: without a foreground service
- * (R0.3) nothing keeps the engine running in the background. While a ride exists, the
- * screen stays on.
+ * The app leaving the front puts a running ride on hold, unless [RideService] runs it (a ride
+ * on a real trainer, R0.3 slice 11): otherwise nothing keeps the engine running in the
+ * background. While a ride exists, the screen stays on.
  *
  * Errors: `BAD_REQUEST` (the request cannot be used; nothing was done), `RECORDING_FAILED`
  * (the ride's folder cannot be written; the ride did not start), `ENGINE_ERROR` (anything

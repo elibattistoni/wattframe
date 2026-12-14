@@ -11,8 +11,10 @@ import org.wattframe.engine.Scheduler
  *
  * The clock is `elapsedRealtime`: it never jumps and keeps counting while the phone sleeps,
  * as the engine's [Clock] requires. The timers are [Handler] timers, which count only the time
- * the phone is awake: with the app in front (R0.2) the phone does not sleep, and a late timer
- * is caught up by the engine all the same. Background riding (R0.3) has to revisit this.
+ * the phone is awake: with the app in front the phone does not sleep, and while a ride runs in
+ * the background [RideService] holds a partial wake lock, which keeps the processor awake
+ * with the screen off. A timer that is late all the same (Doze, a busy phone) is caught up
+ * by the engine; one late by more than 3 s puts the ride on hold (the engine's stall rule).
  */
 class AndroidTime(private val handler: Handler) : Clock, Scheduler {
 
