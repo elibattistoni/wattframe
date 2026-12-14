@@ -1736,9 +1736,15 @@ badges (bold) and the bottom bar's labels (`--text-badge`). This is 1 px above t
 first type scale (12 px, 11 px for badges), which proved hard to read on the phone (WF-12,
 14 Dec 2026). Graph labels are SVG text, scaled with the graph: their sizes are set so that
 they are at least 11 px on a 360 px screen, and they shrink with the graph on a narrower one.
-`e2e/text-size.spec.ts` checks all of this on the main views at 360 × 728 and 320 × 568. Where
-13 px text did not fit at 320 px, the layout gives way, not the size: the zone lists use 30 px
-badges and narrower gaps, and the "Ride in" hint takes two lines.
+Some graph code places labels by their width, so it holds numbers worked out for the label's
+size: the interval group label (`BlockShape.tsx`), the last time label (`ProfileGraph.tsx`,
+`RideCharts.tsx`) and the least gap between power labels (`RideCharts.tsx`). Change them
+together with the font sizes. `e2e/text-size.spec.ts` checks all of this on the main views at
+360 × 728 and 320 × 568: no text too small, and no graph label cut by its graph's edge or
+running into another, also for graphs at the limit (two interval blocks side by side, a
+2:04:30 workout, a ride with a sprint). Where 13 px text did not fit under 360 px, the layout
+gives way, not the size: the zone lists use 30 px badges and narrower gaps, and at 320 px the
+"Ride in" hint takes two lines.
 
 The background colour is repeated in three places that are read before any CSS loads:
 `index.html` (theme colour), `capacitor.config.json` (web view background) and
