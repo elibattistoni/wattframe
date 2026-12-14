@@ -33,6 +33,9 @@ object Packets {
     /** Fitness Machine Feature: cadence and power measured; target power and simulation taken. */
     const val FEATURE_ERG = "02400000 08200000"
 
+    /** A trainer that measures power but not cadence (bit 1 of the first field clear), and takes target power. */
+    const val FEATURE_ERG_NO_CADENCE = "00400000 08200000"
+
     /** The same trainer without target power (bit 3 of the second field clear). */
     const val FEATURE_NO_ERG = "02400000 00200000"
 
@@ -93,6 +96,12 @@ class FtmsTest {
         assertTrue(Ftms.features(bytes(Packets.FEATURE_ERG))!!.takesTargetPower)
         assertFalse(Ftms.features(bytes(Packets.FEATURE_NO_ERG))!!.takesTargetPower)
         assertNull(Ftms.features(bytes("02400000 0820")))
+    }
+
+    @Test
+    fun `features say whether the trainer measures cadence`() {
+        assertTrue(Ftms.features(bytes(Packets.FEATURE_ERG))!!.measuresCadence)
+        assertFalse(Ftms.features(bytes(Packets.FEATURE_ERG_NO_CADENCE))!!.measuresCadence)
     }
 
     @Test

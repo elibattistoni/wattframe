@@ -52,7 +52,7 @@ import org.wattframe.engine.ble.GattQueue
  *
  * **Data.** Power and cadence from Indoor Bike Data, while READY. A value the trainer does
  * not send is null. A reading split over several packets ("more data") is passed on once,
- * when its last packet arrives.
+ * when its last packet arrives. Whether the trainer sends cadence at all is [sendsCadence].
  */
 class FtmsTrainerLink(
     private val client: GattClient,
@@ -126,6 +126,18 @@ class FtmsTrainerLink(
         private set
 
     /**
+     * The trainer says it measures cadence (Fitness Machine Feature), or it has sent one. Either
+     * counts for the trainer at [address] across its connections: a reconnect whose features
+     * cannot be read, or a trainer that forgets to say so, does not hand its cadence to a
+     * sensor. Connecting another trainer forgets it.
+     */
+    override val sendsCadence: Boolean
+        get() = features?.measuresCadence == true || (cadenceKnownFor != null && cadenceKnownFor == address)
+
+    /** The trainer known to send cadence, by what it said or sent; null if none. */
+    private var cadenceKnownFor: String? = null
+
+    /**
      * Whether a lost connection is made again by itself. Its owner turns it on while a ride
      * exists. Turning it off stops attempts that are under way after a loss.
      */
@@ -174,6 +186,8 @@ class FtmsTrainerLink(
     fun connect(address: String) {
         if (wanted && address == this.address && phase != Phase.IDLE) return
         close()
+        // Another trainer: what the last one said or sent of cadence is not its.
+        if (address != this.address) cadenceKnownFor = null
         this.address = address
         wanted = true
         retrying = false
@@ -392,6 +406,7 @@ class FtmsTrainerLink(
         val range = powerRange
         // Both are needed to send a target safely: the trainer says it takes one, and in what range.
         supportsTargetPower = f?.takesTargetPower == true && range != null
+        if (f?.measuresCadence == true) cadenceKnownFor = address
         hasControl = false
         attempts = 0
         retrying = false
@@ -400,7 +415,7 @@ class FtmsTrainerLink(
         val mine = generation
         event(
             "ready",
-            "target_power=$supportsTargetPower features=${f?.let { "%08x/%08x".format(it.machine, it.targets) }} " +
+            "target_power=$supportsTargetPower cadence=$sendsCadence features=${f?.let { "%08x/%08x".format(it.machine, it.targets) }} " +
                 "range=${range?.let { "${it.minW}..${it.maxW}/${it.stepW}" }}",
         )
         if (mine == generation) setPhase(Phase.READY)
@@ -427,6 +442,7 @@ class FtmsTrainerLink(
             return
         }
         partial = null
+        if (merged.cadenceRpm != null) cadenceKnownFor = address
         listener?.onData(TrainerData(merged.powerW, merged.cadenceRpm))
     }
 

@@ -105,6 +105,7 @@ class EagerLink : TrainerLink {
     override val state = LinkState.READY
     override var listener: TrainerListener? = null
     override val supportsTargetPower = true
+    override val sendsCadence = true
     override val hasControl = true
     val targets = ArrayList<Int>()
     var releases = 0
@@ -139,6 +140,7 @@ class ScriptedLink : TrainerLink {
     override var state = LinkState.READY
     override var listener: TrainerListener? = null
     override var supportsTargetPower = true
+    override var sendsCadence = true
     override var hasControl = true
     val targets = ArrayList<Int>()
     var releases = 0
@@ -216,6 +218,32 @@ class ManualHeartRate : HeartRateLink {
 
     fun beat(bpm: Int) {
         listener?.onHeartRate(bpm)
+    }
+}
+
+/** A cadence sensor link a test drives by hand: its state, each reading, and what the engine told it. */
+class ManualCadence : CadenceLink {
+    override var state = LinkState.IDLE
+    override var listener: CadenceListener? = null
+
+    /** Each ride signal of the engine, in order. */
+    val rideActive = ArrayList<Boolean>()
+    var failRideSignal = false
+
+    override fun setRideActive(active: Boolean) {
+        rideActive.add(active)
+        if (failRideSignal) throw IllegalStateException("the link broke")
+    }
+
+    fun changeState(to: LinkState) {
+        state = to
+        listener?.onLinkState(to)
+    }
+
+    fun ready() = changeState(LinkState.READY)
+
+    fun reading(rpm: Double) {
+        listener?.onCadence(rpm)
     }
 }
 

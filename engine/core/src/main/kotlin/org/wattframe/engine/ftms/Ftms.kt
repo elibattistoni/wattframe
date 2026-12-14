@@ -48,9 +48,13 @@ object Ftms {
     /** Bit 3 of the target setting features: the trainer takes a target power. */
     private const val TARGET_POWER_BIT = 1L shl 3
 
+    /** Bit 1 of the machine features: the trainer measures cadence ("Cadence Supported"). */
+    private const val CADENCE_BIT = 1L shl 1
+
     /** What the trainer says it can do (Fitness Machine Feature). */
     data class Features(val machine: Long, val targets: Long) {
         val takesTargetPower: Boolean get() = targets and TARGET_POWER_BIT != 0L
+        val measuresCadence: Boolean get() = machine and CADENCE_BIT != 0L
     }
 
     /**

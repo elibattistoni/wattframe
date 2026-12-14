@@ -33,8 +33,9 @@ The core knows nothing about real time or Bluetooth. Four things are passed in:
 - `Clock` and `Scheduler`: the time, and "run this later". In the tests time moves only when
   the test says so (`VirtualTime`), so an hour of riding takes milliseconds and a stopped
   process can be reproduced exactly.
-- `TrainerLink` and `HeartRateLink`: the devices. `sim/SimulatedTrainer` and
-  `sim/SimulatedHeartRate` implement them in memory; the Bluetooth ones come in R0.3.
+- `TrainerLink`, `HeartRateLink` and `CadenceLink`: the devices. `sim/SimulatedTrainer` and
+  `sim/SimulatedHeartRate` implement them in memory; the Bluetooth ones (`ftms/`,
+  `heartrate/`, `cadence/`) are built in R0.3, and created in the app from slice 7.
 
 `SessionEngine` runs one ride at a time and hands every step, second and event to a
 `RideLog`. `recording/` writes them to the phone's files (`SessionStore` makes a ride's

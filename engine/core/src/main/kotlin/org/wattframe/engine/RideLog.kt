@@ -123,6 +123,8 @@ object Events {
     const val RELEASE = "release"
     const val LINK = "link"
     const val HR_LINK = "hr_link"
+    const val CADENCE_LINK = "cadence_link"
+    const val CADENCE_SOURCE = "cadence_source"
     const val LOG_ERROR = "log_error"
     const val LISTENER_ERROR = "listener_error"
     const val LINK_ERROR = "link_error"

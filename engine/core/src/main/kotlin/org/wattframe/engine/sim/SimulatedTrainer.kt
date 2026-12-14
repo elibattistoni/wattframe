@@ -57,6 +57,9 @@ class SimulatedTrainer(
 
     override var supportsTargetPower = true
 
+    /** The simulated trainer always sends a cadence. */
+    override val sendsCadence = true
+
     override var hasControl = false
         private set
 
