@@ -27,12 +27,12 @@ async function openBlockType(page: Page, type: RegExp) {
 }
 
 /**
- * The only places 12 px text is allowed: ZoneBadge and ZoneFill, the Workouts row's "New"
- * badge, and the bottom bar. A 12 px text anywhere else fails, bold or not. The build names
- * CSS module classes "_badge_<hash>", so they are matched by that part.
+ * The only places 12 px text is allowed: bold in ZoneBadge, ZoneFill and the Workouts row's
+ * "New" badge, and in the bottom bar's labels. A 12 px text anywhere else fails, bold or not.
+ * The build names CSS module classes "_badge_<hash>", so they are matched by that part.
  */
-const TWELVE_PX =
-  '[class*="_badge_"], [class*="_fill_"], [class*="_nameLine_"] > [class*="_new_"], nav[aria-label="Main"]';
+const BADGES = '[class*="_badge_"], [class*="_fill_"], [class*="_nameLine_"] > [class*="_new_"]';
+const BOTTOM_BAR = 'nav[aria-label="Main"]';
 
 /**
  * Every text on the page that is too small, as "size · text". Text in a closed sheet, or
@@ -41,32 +41,37 @@ const TWELVE_PX =
  */
 async function tooSmall(page: Page, view: string): Promise<string[]> {
   await page.evaluate(() => document.fonts.ready);
-  const found = await page.evaluate((twelvePx) => {
-    const checkGraphs = window.innerWidth >= 360;
-    const small: string[] = [];
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-    while (walker.nextNode()) {
-      const node = walker.currentNode;
-      const text = node.textContent?.trim();
-      const element = node.parentElement;
-      if (!text || !element || element.closest(".visually-hidden")) continue;
-      const range = document.createRange();
-      range.selectNodeContents(node);
-      const box = range.getBoundingClientRect();
-      if (box.width < 2 || box.height < 2) continue;
-      const style = getComputedStyle(element);
-      if (style.visibility === "hidden") continue;
-      const size = parseFloat(style.fontSize);
-      if (element instanceof SVGGraphicsElement) {
-        const scale = element.getScreenCTM();
-        const drawn = scale ? size * Math.hypot(scale.a, scale.b) : size;
-        if (checkGraphs && drawn < 11) small.push(`${drawn.toFixed(1)} px graph · ${text}`);
-      } else if (size < 13 && (size < 12 || !element.closest(twelvePx))) {
-        small.push(`${size} px · ${text}`);
+  const found = await page.evaluate(
+    ([badges, bottomBar]) => {
+      const checkGraphs = window.innerWidth >= 360;
+      const small: string[] = [];
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        const node = walker.currentNode;
+        const text = node.textContent?.trim();
+        const element = node.parentElement;
+        if (!text || !element || element.closest(".visually-hidden")) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const box = range.getBoundingClientRect();
+        if (box.width < 2 || box.height < 2) continue;
+        const style = getComputedStyle(element);
+        if (style.visibility === "hidden") continue;
+        const size = parseFloat(style.fontSize);
+        if (element instanceof SVGGraphicsElement) {
+          const scale = element.getScreenCTM();
+          const drawn = scale ? size * Math.hypot(scale.a, scale.b) : size;
+          if (checkGraphs && drawn < 11) small.push(`${drawn.toFixed(1)} px graph · ${text}`);
+        } else if (size < 13) {
+          const bold = Number(style.fontWeight) >= 700;
+          const allowed = (bold && element.closest(badges)) || element.closest(bottomBar);
+          if (size < 12 || !allowed) small.push(`${size} px · ${text}`);
+        }
       }
-    }
-    return small;
-  }, TWELVE_PX);
+      return small;
+    },
+    [BADGES, BOTTOM_BAR] as const,
+  );
   return found.map((line) => `${view}: ${line}`);
 }
 
@@ -100,7 +105,8 @@ async function labelClashes(page: Page, view: string): Promise<string[]> {
         for (const other of labels.slice(index + 1)) {
           const across = Math.min(one.right, other.right) - Math.max(one.left, other.left);
           const down = Math.min(one.bottom, other.bottom) - Math.max(one.top, other.top);
-          if (across > 0.5 && down > 0.5) clashes.push(`${one.text} over ${other.text}`);
+          // Over 1 px: a label's box has a little room beside its first and last letter.
+          if (across > 1 && down > 0.5) clashes.push(`${one.text} over ${other.text}`);
         }
       });
     }
@@ -274,9 +280,18 @@ async function graphsAtTheLimit(page: Page): Promise<string[]> {
     ftp: 205,
     name: "Steady ride",
   });
+  // 2:06:22: "120 min" centred just short of where it would end at its tick instead.
+  const longer = recordedRide(
+    [{ seconds: 7582, watts: 140, target: { watts: 140, label: "Z2" } }],
+    {
+      startedWallMs: at + 2 * 86_400_000,
+      ftp: 205,
+      name: "Long ride",
+    },
+  );
   await page.addInitScript(([key, text]) => localStorage.setItem(key, text), [
     STORE_KEY,
-    JSON.stringify([sprint, long]),
+    JSON.stringify([sprint, long, longer]),
   ] as const);
   await page.goto("/");
   await setFtp(page);
@@ -300,7 +315,7 @@ async function graphsAtTheLimit(page: Page): Promise<string[]> {
   await saveAndOpen(page, "Long");
   small.push(...(await problems(page, "planned workout, 2:04:30")));
 
-  for (const name of ["Sprint ride", "Steady ride"]) {
+  for (const name of ["Sprint ride", "Steady ride", "Long ride"]) {
     // A workout's or a ride's own view has no bottom bar.
     await page.goto("/");
     await goTo(page, "Workouts");
