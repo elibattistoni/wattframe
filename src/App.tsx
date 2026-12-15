@@ -105,14 +105,22 @@ function Shell() {
 
   // A cadence sensor added where nothing measured cadence: Cadence is offered again, switched
   // off. The rider turns it on in "Shown while riding".
+  // Only for the trainer that was seen to send none: while another one connects, the engine's
+  // cadence source is still the one of the trainer before it.
   const noCadence = cadenceUnavailable(engineState);
   const sensorAdded = engineState !== null && engineState.devices.cadence !== null;
-  const hadNoCadence = useRef(noCadence);
+  const trainerId = engineState?.devices.trainer?.id ?? null;
+  const trainerReady = engineState?.devices.trainer?.state === "ready";
+  const withoutCadence = useRef<string | null>(null);
   const onSensorAdded = useEffectEvent(forgetCadence);
   useEffect(() => {
-    if (hadNoCadence.current && sensorAdded) onSensorAdded();
-    hadNoCadence.current = noCadence;
-  }, [noCadence, sensorAdded]);
+    if (sensorAdded) {
+      if (withoutCadence.current !== null && withoutCadence.current === trainerId) onSensorAdded();
+      withoutCadence.current = null;
+    } else if (trainerReady) {
+      withoutCadence.current = noCadence ? trainerId : null;
+    }
+  }, [noCadence, sensorAdded, trainerId, trainerReady]);
 
   // The Devices sheet, over whatever view is open: the status pill opens it, the Ride ready
   // view's Connect, and Devices on a paused ride or one on hold.
