@@ -182,6 +182,7 @@ test("plan, 360 × 728: a ride on hold fits without scrolling, also with a refus
   expect(await hidden()).toBe(0);
   await play(page, { back: "trainer" });
   await button(page, "Resume").tap();
+  await expect(button(page, "Pause")).toBeVisible();
   await play(page, { control: "refuse" });
   await button(page, "Resume").tap();
   await expect(page.getByText(/refused control again/)).toBeVisible();
@@ -232,6 +233,36 @@ for (const size of SIZES) {
     await expect(paused.getByRole("alert")).toHaveCount(0);
     await paused.getByRole("button", { name: "Resume" }).tap();
     await expect(button(page, "Pause")).toBeVisible();
+  });
+}
+
+for (const answer of ["grant", "refuse"] as const) {
+  test(`Devices open over the Paused sheet while Resume waits (${answer}): one back, focus on the pill`, async ({
+    page,
+  }) => {
+    await ride(page, "free");
+    await button(page, "Pause").tap();
+    await page.getByRole("dialog").getByRole("button", { name: "Pause", exact: true }).tap();
+    const paused = page.getByRole("dialog", { name: "Paused" });
+    await expect(paused).toBeVisible();
+    await play(page, { control: answer });
+    // Both taps in one go: the trainer answers a second after Resume.
+    await paused.evaluate((sheet) => {
+      const named = (name: string) =>
+        [...sheet.querySelectorAll("button")].find((b) => b.textContent.trim() === name);
+      named("Resume")?.click();
+      named("Devices")?.focus();
+      named("Devices")?.click();
+    });
+    const devices = page.getByRole("dialog", { name: "Devices" });
+    await expect(devices).toBeVisible();
+    await expect(paused).toHaveCount(0);
+    await expect(devices).toBeVisible();
+
+    await page.keyboard.press("Escape");
+    await expect(devices).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Open devices$/ })).toBeFocused();
+    await expect(button(page, answer === "grant" ? "Pause" : "Resume")).toBeVisible();
   });
 }
 
