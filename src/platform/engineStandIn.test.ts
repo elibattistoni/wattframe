@@ -1239,3 +1239,15 @@ test("a trainer without cadence leaves it to a sensor, or to nobody", async () =
   await vi.advanceTimersByTimeAsync(1000);
   expect((await standIn.getState()).cadenceRpm).toBe(88);
 });
+
+test("a refusal of control stays with its trainer, also when the ride ended before it went", async () => {
+  await rideWithDevices();
+  sendStandInEvent({ control: "refuse" });
+  await standIn.end();
+  await standIn.connectDevice({ kind: "trainer", id: "D0:00:00:00:00:01", name: "B" });
+  await vi.advanceTimersByTimeAsync(1000);
+  await standIn.startRide(plan);
+  await vi.advanceTimersByTimeAsync(3000);
+  await standIn.pause();
+  expect(await resumed()).toBe("running");
+});
