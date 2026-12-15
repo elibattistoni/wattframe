@@ -2392,8 +2392,9 @@ while one exists.
     it as "Unavailable", without a switch. The stored choice is kept, because the source can
     read `sensor` for a moment before a trainer's first cadence; Cadence is dropped from it only
     when a fifth value needs the place, or when a sensor is added (`forgetCadence`): it then
-    comes back switched off in both modes. Only for the trainer that was seen to send none:
-    while another one connects, the engine's source is still the earlier trainer's.
+    comes back switched off in both modes. Between rides this is known only while the
+    trainer is connected: while another one connects, the engine's source is still the earlier
+    trainer's. So a sensor added between rides with the trainer away changes no choice.
   - **Bluetooth off, a moment early:** the notice can show while the last readings are still
     there. The engine drops readings older than 3 s; the app has no rule of its own for it.
   - Tested in `losses.test.tsx` and `e2e/ride-losses.spec.ts` (both modes, 360 × 728 and
