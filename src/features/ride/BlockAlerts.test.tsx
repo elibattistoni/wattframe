@@ -111,6 +111,7 @@ const riding = (changes: Partial<EngineState> = {}): EngineState => ({
   writeErrors: 0,
   starting: false,
   resuming: false,
+  refusedAgain: false,
   devices: simulatedDevices,
   lastEnded: null,
   ...changes,

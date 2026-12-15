@@ -1039,6 +1039,14 @@ test("device requests are checked as the engine checks them", async () => {
   await expect(standIn.forgetDevice({} as never)).rejects.toThrow();
 });
 
+/** Resume with the real trainer: it runs once the trainer has granted control. */
+async function resumed() {
+  const asked = await standIn.resume();
+  expect(asked.state.resuming).toBe(true);
+  await vi.advanceTimersByTimeAsync(1000);
+  return (await standIn.getState()).state;
+}
+
 test("with the real trainer gone, Resume is refused until it is back", async () => {
   await standIn.connectDevice({ kind: "trainer", ...KICKR });
   await vi.advanceTimersByTimeAsync(1000);
@@ -1051,7 +1059,7 @@ test("with the real trainer gone, Resume is refused until it is back", async () 
   expect(refused.state.state).toBe("hold");
   await standIn.connectDevice({ kind: "trainer" });
   await vi.advanceTimersByTimeAsync(1000);
-  expect((await standIn.resume()).state.state).toBe("running");
+  expect(await resumed()).toBe("running");
 });
 
 test("Disconnect while a start waits for control refuses that start, by its ride id", async () => {
@@ -1120,7 +1128,7 @@ test("a lost trainer holds the ride: power and cadence go, the pulse and the rec
   sendStandInEvent({ back: "trainer" });
   const back = await standIn.getState();
   expect(back).toMatchObject({ state: "hold", trainer: "ready", powerW: expect.any(Number) });
-  expect((await standIn.resume()).state.state).toBe("running");
+  expect(await resumed()).toBe("running");
 });
 
 test("a lost strap only empties the pulse, and its end of ride stops the retries", async () => {
@@ -1141,7 +1149,7 @@ test("Bluetooth off takes every device; a lost trainer leaves a paused ride paus
   expect(off).toMatchObject({ state: "paused", trainer: "reconnecting", heartRateBpm: null });
   expect((await standIn.resume()).done).toBe(false);
   sendStandInEvent({ bluetooth: "on" });
-  expect((await standIn.resume()).state.state).toBe("running");
+  expect(await resumed()).toBe("running");
 });
 
 test("a trainer that refuses control holds the ride until a Resume it grants", async () => {
@@ -1168,6 +1176,50 @@ test("a trainer that refuses control holds the ride until a Resume it grants", a
   await standIn.resume();
   await vi.advanceTimersByTimeAsync(1000);
   expect(await standIn.getState()).toMatchObject({ state: "running", resuming: false });
+});
+
+test("an ordinary Pause costs the real trainer's control: Resume asks for it", async () => {
+  await rideWithDevices();
+  await standIn.pause();
+  expect(await resumed()).toBe("running");
+});
+
+test("a Resume is answered a second after it, also when an earlier one was cut off", async () => {
+  await rideWithDevices();
+  await standIn.pause();
+  await standIn.resume();
+  await vi.advanceTimersByTimeAsync(500);
+  sendStandInEvent({ lose: "trainer" });
+  sendStandInEvent({ back: "trainer" });
+  await standIn.resume();
+  await vi.advanceTimersByTimeAsync(500);
+  expect(await standIn.getState()).toMatchObject({ state: "paused", resuming: true });
+  await vi.advanceTimersByTimeAsync(500);
+  expect((await standIn.getState()).state).toBe("running");
+});
+
+test("a refusal goes with its connection: the trainer comes back as a lost one", async () => {
+  await rideWithDevices();
+  sendStandInEvent({ control: "refuse" });
+  expect(await resumed()).toBe("hold");
+  expect((await standIn.getState()).refusedAgain).toBe(true);
+  sendStandInEvent({ lose: "trainer" });
+  sendStandInEvent({ back: "trainer" });
+  expect(await standIn.getState()).toMatchObject({
+    state: "hold",
+    holdReason: "trainer_disconnected",
+    refusedAgain: false,
+  });
+});
+
+test("a ride that ends with a strap away tells its end before the update without a ride", async () => {
+  await rideWithDevices();
+  sendStandInEvent({ lose: "heart_rate" });
+  const told: string[] = [];
+  await standIn.addListener("update", (state: { state: string }) => told.push(state.state));
+  await standIn.addListener("rideEnded", () => told.push("ended"));
+  await standIn.end();
+  expect(told).toEqual(["ended", "none"]);
 });
 
 test("a trainer without cadence leaves it to a sensor, or to nobody", async () => {

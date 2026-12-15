@@ -185,8 +185,10 @@ interface Ride {
   totalMs: number;
   state: RideState;
   holdReason: HoldReason | null;
-  /** A Resume waits a second for the trainer's control. */
+  /** A Resume waits a second for the real trainer's control. */
   resuming: boolean;
+  /** The last Resume of a ride on hold for control was refused. */
+  refusedAgain: boolean;
   /** Times on the clock that never jumps (`performance.now`). */
   startedMono: number;
   lastMono: number;
@@ -506,8 +508,10 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
   private problems: Partial<Record<DeviceKind, string | null>> = {};
   /** Connect timers: a device is ready a second after the rider's Connect. */
   private connecting: Partial<Record<DeviceKind, ReturnType<typeof setTimeout>>> = {};
-  /** What the trainer says to a request for control, once another app took it; null while held. */
-  private controlAnswer: "grant" | "refuse" | null = null;
+  /** Script: the trainer refuses every request for control of a Resume. */
+  private refusesControl = false;
+  /** The Resume that waits a second for the real trainer's answer. */
+  private resumeTimer: ReturnType<typeof setTimeout> | undefined;
   /** A start that waits a second for the real trainer's control: its ride, not begun yet. */
   private pending: { ride: Ride; timer: ReturnType<typeof setTimeout> } | null = null;
 
@@ -531,10 +535,8 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
         else this.lose(kind, kind === "trainer" ? "cannot_connect" : "cannot_start");
       }
     }
-    if (control === "grant") {
-      if (this.controlAnswer !== null) this.controlAnswer = "grant";
-    } else if (control !== undefined && !this.simulated()) {
-      this.controlAnswer = control === "refuse" ? "refuse" : "grant";
+    if (control !== undefined) this.refusesControl = control === "refuse";
+    if ((control === "lose" || control === "refuse") && !this.simulated()) {
       const ride = this.current();
       if (ride?.state === "running") this.holdForControl(ride);
       this.notifyListeners("update", this.state());
@@ -564,16 +566,22 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
   private holdForControl(ride: Ride): void {
     ride.state = "hold";
     ride.holdReason = "control_unavailable";
+  }
+
+  /** A Resume that waits is over: answered, or given up. */
+  private stopResuming(ride: Ride): void {
+    clearTimeout(this.resumeTimer);
     ride.resuming = false;
   }
 
   /** The trainer answers a Resume that asked for control, a second after it. */
   private answerControl(ride: Ride): void {
-    if (this.current() !== ride || !ride.resuming) return;
-    if (this.controlAnswer === "refuse") {
+    if (this.current() !== ride) return;
+    this.stopResuming(ride);
+    if (this.refusesControl) {
+      ride.refusedAgain = ride.holdReason === "control_unavailable";
       this.holdForControl(ride);
     } else {
-      this.controlAnswer = null;
       this.run(ride);
     }
     this.notifyListeners("update", this.state());
@@ -582,7 +590,6 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
   private run(ride: Ride): void {
     ride.state = "running";
     ride.holdReason = null;
-    ride.resuming = false;
   }
 
   getState(): Promise<EngineState> {
@@ -636,6 +643,7 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
         state: "running",
         holdReason: null,
         resuming: false,
+        refusedAgain: false,
         startedMono: now,
         lastMono: now,
         workoutMs: 0,
@@ -795,12 +803,16 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
     return true;
   }
 
-  private setLink(kind: DeviceKind, state: LinkState): void {
+  private putLink(kind: DeviceKind, state: LinkState): void {
     if (kind === "trainer") {
       this.trainerLink = state;
       if (state === "ready") this.trainerWasReady = true;
     } else if (kind === "heart_rate") this.heartRateLink = state;
     else this.cadenceLink = state;
+  }
+
+  private setLink(kind: DeviceKind, state: LinkState): void {
+    this.putLink(kind, state);
     // A trainer that goes while a start waits for its control refuses the start. There is no
     // ride to hold, and the refusal has told the listeners, who may have started another.
     if (kind === "trainer" && state !== "ready" && this.pending) {
@@ -808,12 +820,13 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
       return;
     }
     const ride = this.current();
-    // A trainer that goes during a ride holds it, as on the phone. A new connection starts
-    // without the other app's control.
+    // A trainer that goes during a ride holds it, as on the phone; a refusal of control goes
+    // with its connection.
     if (kind === "trainer" && ride && state !== "ready") {
-      this.controlAnswer = null;
-      ride.resuming = false;
-      if (ride.state === "running") {
+      this.refusesControl = false;
+      this.stopResuming(ride);
+      ride.refusedAgain = false;
+      if (ride.state === "running" || ride.holdReason === "control_unavailable") {
         ride.state = "hold";
         ride.holdReason = "trainer_disconnected";
       }
@@ -839,12 +852,14 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
       // As the engine: no Resume until the real trainer is back.
       if (!this.simulated() && this.trainerLink !== "ready") return false;
       if (ride.resuming) return false;
-      if (this.controlAnswer !== null) {
+      ride.refusedAgain = false;
+      if (this.simulated()) {
+        this.run(ride);
+      } else {
+        // Every pause and hold costs the app a real trainer's control: it is asked for first.
         ride.resuming = true;
-        setTimeout(() => this.answerControl(ride), TICK_MS);
-        return true;
+        this.resumeTimer = setTimeout(() => this.answerControl(ride), TICK_MS);
       }
-      this.run(ride);
       return true;
     });
   }
@@ -1056,8 +1071,12 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
     // A start that waits is given up when the page goes out of sight, as on the phone.
     if (this.cancelStart()) return true;
     const ride = this.current();
-    // A Resume that waits for control is given up too, as on the phone.
-    if (ride) ride.resuming = false;
+    // A Resume that waits for control is given up too, as on the phone: it was not refused.
+    if (ride?.resuming) {
+      this.stopResuming(ride);
+      this.notifyListeners("update", this.state());
+      return true;
+    }
     if (!ride || ride.state !== "running") return false;
     ride.state = "hold";
     ride.holdReason = "interrupted";
@@ -1132,9 +1151,11 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
     this.powerW = 0;
-    // The end of a ride stops every retry after a loss.
+    this.stopResuming(ride);
+    // The end of a ride stops every retry after a loss. No update of its own: the end is told
+    // first, then the update that says there is no ride.
     for (const kind of ["trainer", "heart_rate", "cadence"] as const) {
-      if (this.problems[kind] && this.linkOf(kind) === "reconnecting") this.setLink(kind, "idle");
+      if (this.problems[kind] && this.linkOf(kind) === "reconnecting") this.putLink(kind, "idle");
     }
     const ended: RideEnded = {
       rideId: ride.id,
@@ -1272,6 +1293,7 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
       lastEnded: this.lastEnded,
       starting: this.pending !== null,
       resuming: ride?.resuming ?? false,
+      refusedAgain: ride?.refusedAgain ?? false,
       devices,
     };
     if (!ride) {

@@ -121,6 +121,7 @@ function stateWith(devices: Devices, changes: Partial<EngineState> = {}): Engine
     writeErrors: 0,
     starting: false,
     resuming: false,
+    refusedAgain: false,
     devices,
     lastEnded: null,
     ...changes,

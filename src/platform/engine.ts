@@ -154,6 +154,11 @@ export interface EngineState {
    * hold, and runs once it is granted. Refused, it is on hold with `control_unavailable`.
    */
   resuming: boolean;
+  /**
+   * The last Resume of a ride already on hold for control was refused control, so the ride is
+   * as it was before it. Until the next Resume, or until the trainer is lost.
+   */
+  refusedAgain: boolean;
   /** The devices. */
   devices: Devices;
   /**
