@@ -1311,7 +1311,8 @@ class SessionEngineTest {
         engine.start(RideSetup(RideMode.PLAN, listOf(steady(60, 200))), log)
 
         assertEquals(RideState.HOLD, engine.snapshot().state)
-        assertEquals(HoldReason.CONTROL_UNAVAILABLE, engine.snapshot().holdReason)
+        // The refusal went with its connection.
+        assertEquals(HoldReason.TRAINER_DISCONNECTED, engine.snapshot().holdReason)
         assertEquals(listOf(200), link.targets)
         assertEquals(0, link.controlRequests)
 
@@ -1656,6 +1657,7 @@ class SessionEngineTest {
 
         b.time.advance(300)
         assertFalse(b.snap.resuming)
+        assertTrue(b.snap.refusedAgain)
         assertEquals(RideState.HOLD, b.snap.state)
         assertEquals(HoldReason.CONTROL_UNAVAILABLE, b.snap.holdReason)
         assertEquals(2_000, b.snap.workoutMs)
@@ -1663,6 +1665,65 @@ class SessionEngineTest {
         assertEquals(listOf(100), b.trainer.targetsReceived)
         // The trainer is connected: what it and the strap measure is still there.
         assertNotNull(b.snap.powerW)
+    }
+
+    @Test
+    fun `a control request that fails at once is a refusal too, and the next Resume clears it`() {
+        val time = VirtualTime()
+        val link = ScriptedLink()
+        val engine = SessionEngine(time, time, link)
+        engine.start(RideSetup(RideMode.PLAN, listOf(steady(60, 200))), MemoryLog())
+        time.advance(100)
+        link.answer(ControlResult.SUCCESS)
+        engine.pause()
+        link.hasControl = false
+        // The phone could not even send the request: the answer comes from inside it.
+        link.duringControl = { answerControl(ControlResult.REJECTED) }
+        engine.resume()
+        assertEquals(HoldReason.CONTROL_UNAVAILABLE, engine.snapshot().holdReason)
+        // The first refusal brought the hold, which says it: not "again".
+        assertFalse(engine.snapshot().refusedAgain)
+
+        engine.resume()
+        assertFalse(engine.snapshot().resuming)
+        assertTrue(engine.snapshot().refusedAgain)
+
+        link.duringControl = null
+        engine.resume()
+        assertTrue(engine.snapshot().resuming)
+        assertFalse(engine.snapshot().refusedAgain)
+    }
+
+    @Test
+    fun `a Resume cancelled by leaving the app was not refused`() {
+        val b = Bench()
+        b.startPlan(steady(60, 100))
+        b.time.advance(2_000)
+        b.trainer.loseControl()
+        b.engine.resume()
+        assertTrue(b.snap.resuming)
+        assertTrue(b.engine.holdForInterruption())
+        b.time.advance(5_000)
+        assertFalse(b.snap.resuming)
+        assertFalse(b.snap.refusedAgain)
+    }
+
+    @Test
+    fun `a trainer lost during a control hold comes back as a lost trainer`() {
+        val b = Bench()
+        b.startPlan(steady(60, 100))
+        b.time.advance(2_000)
+        b.trainer.loseControl()
+        b.trainer.disconnect()
+        assertEquals(HoldReason.TRAINER_DISCONNECTED, b.snap.holdReason)
+        b.trainer.reconnect()
+        b.time.advance(2_000)
+        // Nothing continues by itself, and the new connection has refused nothing.
+        assertEquals(RideState.HOLD, b.snap.state)
+        assertEquals(HoldReason.TRAINER_DISCONNECTED, b.snap.holdReason)
+        b.engine.resume()
+        b.time.advance(500)
+        assertEquals(RideState.RUNNING, b.snap.state)
     }
 
     @Test

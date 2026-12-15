@@ -162,6 +162,9 @@ class SessionEngine(
         /** The rider's Resume waits for the trainer to grant control. */
         var resuming = false
 
+        /** The last Resume of a ride already on hold for control was refused control. */
+        var refusedAgain = false
+
         /**
          * The trainer said the app does not have control, or refused it. The next Resume asks
          * for control, whatever the link says it holds.
@@ -391,6 +394,7 @@ class SessionEngine(
             return@act false
         }
         event(r, Events.RESUME, "from=${r.state} reason=${r.holdReason ?: ""}")
+        r.refusedAgain = false
         if (!trainer.hasControl || r.controlLost) {
             r.resuming = true
             pump()
@@ -511,7 +515,7 @@ class SessionEngine(
             trainer = trainer.state, heartRate = heartRate?.state,
             rows = r.rows, missedSeconds = r.missedSeconds, logErrors = r.logErrors,
             cadenceSensor = cadence?.state, cadenceSource = cadenceSource,
-            resuming = r.resuming,
+            resuming = r.resuming, refusedAgain = r.refusedAgain,
         )
     }
 
@@ -961,6 +965,7 @@ class SessionEngine(
         val r = ride ?: return
         r.resuming = false
         r.controlLost = true
+        r.refusedAgain = r.state == RideState.HOLD && r.holdReason == HoldReason.CONTROL_UNAVAILABLE
         event(r, Events.CONTROL_FAIL, detail)
         holdForControl(r)
     }
@@ -993,7 +998,6 @@ class SessionEngine(
             dropRequest()
             if (linkTrust == LinkTrust.AWAIT_DROP) linkTrust = LinkTrust.AWAIT_READY
             settleStart(StartResult.TRAINER_NOT_READY)
-            r?.resuming = false
         } else if (linkTrust == LinkTrust.AWAIT_READY) {
             linkTrust = LinkTrust.TRUSTED
         }
@@ -1001,9 +1005,7 @@ class SessionEngine(
         if (state == LinkState.READY) {
             chooseCadenceSource("trainer_ready")
         } else if (r != null) {
-            // Whatever the trainer held is gone with the connection.
-            r.appliedW = null
-            hold(r, HoldReason.TRAINER_DISCONNECTED)
+            holdForLostTrainer(r)
         }
         pump()
     }
@@ -1135,6 +1137,25 @@ class SessionEngine(
     }
 
     /**
+     * The trainer's connection is gone, and with it whatever the trainer held, a Resume that
+     * waited on it and a refusal of control: a new connection has not been asked yet, so a ride
+     * on hold for control is now on hold for the lost trainer.
+     */
+    private fun holdForLostTrainer(r: Ride) {
+        r.resuming = false
+        r.refusedAgain = false
+        r.appliedW = null
+        if (r.state == RideState.HOLD && r.holdReason == HoldReason.CONTROL_UNAVAILABLE) {
+            r.holdReason = HoldReason.TRAINER_DISCONNECTED
+            event(
+                r, Events.HOLD,
+                "reason=${r.holdReason} from=${HoldReason.CONTROL_UNAVAILABLE} step=${r.stepIndex} trainer=${trainer.state}",
+            )
+        }
+        hold(r, HoldReason.TRAINER_DISCONNECTED)
+    }
+
+    /**
      * Drops the trainer's connection after a request got no answer in time. A ride keeps its
      * link reconnecting; without one the link stays down until the rider connects it. Until a
      * fresh connection is READY, nothing is written and Resume does nothing.
@@ -1146,9 +1167,7 @@ class SessionEngine(
         settleStart(StartResult.TRAINER_NOT_READY)
         if (r != null) {
             event(r, Events.LINK_INVALIDATE, "reconnect=$reconnect")
-            r.resuming = false
-            r.appliedW = null
-            hold(r, HoldReason.TRAINER_DISCONNECTED)
+            holdForLostTrainer(r)
         }
         linkCall(r, "invalidate") { trainer.invalidate(reconnect) }
     }

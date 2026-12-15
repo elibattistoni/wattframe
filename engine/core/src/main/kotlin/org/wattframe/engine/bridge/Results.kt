@@ -45,6 +45,7 @@ object Results {
         "writeErrors" to s.logErrors,
         "starting" to s.starting,
         "resuming" to s.resuming,
+        "refusedAgain" to s.refusedAgain,
     )
 
     /**

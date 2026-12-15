@@ -50,6 +50,12 @@ data class Snapshot(
      * ([HoldReason.CONTROL_UNAVAILABLE]).
      */
     val resuming: Boolean = false,
+    /**
+     * The last Resume of a ride already on hold for control was refused control: the ride is as
+     * it was before it. Until the next Resume, or until the trainer is lost. A Resume that was
+     * cancelled was not refused.
+     */
+    val refusedAgain: Boolean = false,
 )
 
 /** How a ride ended, handed to the listener once. */
