@@ -120,6 +120,7 @@ function stateWith(devices: Devices, changes: Partial<EngineState> = {}): Engine
     missedSeconds: 0,
     writeErrors: 0,
     starting: false,
+    resuming: false,
     devices,
     lastEnded: null,
     ...changes,

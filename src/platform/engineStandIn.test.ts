@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { EngineState, RideEnded, StartRequest } from "./engine";
 import { interruptedRide, recordedRide } from "../test/recordedRide";
 import { DEVICES_KEY, EngineStandIn, STORE_KEY } from "./engineStandIn";
+import { sendStandInEvent } from "./standInEvents";
 
 const plan: StartRequest = {
   mode: "plan",
@@ -108,7 +109,8 @@ test("pause and a hold stop the workout clock; only Resume continues", async () 
     state: "hold",
     holdReason: "interrupted",
     workoutMs: 4_000,
-    powerW: null,
+    // The trainer is still connected: what it measures is there, as on the phone.
+    powerW: expect.any(Number),
   });
   vi.advanceTimersByTime(5_000);
   expect((await standIn.getState()).workoutMs).toBe(4_000);
@@ -1084,4 +1086,104 @@ test("a ride started by the listener of a refused start is not held by the Disco
   await standIn.disconnectDevice({ kind: "trainer" });
   expect(replaced).toBe(true);
   expect((await standIn.getState()).state).toBe("running");
+});
+
+// Losses, played from outside (`standInEvents.ts`).
+
+/** A ride with the KICKR and the strap connected, two seconds in. */
+async function rideWithDevices() {
+  await standIn.connectDevice({ kind: "trainer", ...KICKR });
+  await standIn.connectDevice({ kind: "heart_rate", id: "E1:22:33:44:91:C0", name: "HRM-Pro" });
+  await vi.advanceTimersByTimeAsync(1000);
+  await standIn.startRide(plan);
+  await vi.advanceTimersByTimeAsync(3000);
+}
+
+test("a lost trainer holds the ride: power and cadence go, the pulse and the recording go on", async () => {
+  await rideWithDevices();
+  sendStandInEvent({ lose: "trainer" });
+  const lost = await standIn.getState();
+  expect(lost).toMatchObject({
+    state: "hold",
+    holdReason: "trainer_disconnected",
+    trainer: "reconnecting",
+    powerW: null,
+    cadenceRpm: null,
+    heartRateBpm: expect.any(Number),
+  });
+  expect(lost.devices.trainer?.problem).toBe("lost");
+  await vi.advanceTimersByTimeAsync(5000);
+  const later = await standIn.getState();
+  expect(later.workoutMs).toBe(lost.workoutMs);
+  expect(later.rows).toBe(lost.rows + 5);
+
+  sendStandInEvent({ back: "trainer" });
+  const back = await standIn.getState();
+  expect(back).toMatchObject({ state: "hold", trainer: "ready", powerW: expect.any(Number) });
+  expect((await standIn.resume()).state.state).toBe("running");
+});
+
+test("a lost strap only empties the pulse, and its end of ride stops the retries", async () => {
+  await rideWithDevices();
+  sendStandInEvent({ lose: "heart_rate" });
+  const lost = await standIn.getState();
+  expect(lost).toMatchObject({ state: "running", heartRateBpm: null });
+  expect(lost.devices.heartRate).toMatchObject({ state: "reconnecting", problem: "lost" });
+  await standIn.end();
+  expect((await standIn.getState()).devices.heartRate?.state).toBe("idle");
+});
+
+test("Bluetooth off takes every device; a lost trainer leaves a paused ride paused", async () => {
+  await rideWithDevices();
+  await standIn.pause();
+  sendStandInEvent({ bluetooth: "off" });
+  const off = await standIn.getState();
+  expect(off).toMatchObject({ state: "paused", trainer: "reconnecting", heartRateBpm: null });
+  expect((await standIn.resume()).done).toBe(false);
+  sendStandInEvent({ bluetooth: "on" });
+  expect((await standIn.resume()).state.state).toBe("running");
+});
+
+test("a trainer that refuses control holds the ride until a Resume it grants", async () => {
+  await rideWithDevices();
+  sendStandInEvent({ control: "refuse" });
+  expect(await standIn.getState()).toMatchObject({
+    state: "hold",
+    holdReason: "control_unavailable",
+    trainer: "ready",
+    appliedW: null,
+    powerW: expect.any(Number),
+  });
+  const asked = await standIn.resume();
+  expect(asked.done).toBe(true);
+  expect(asked.state).toMatchObject({ state: "hold", resuming: true });
+  expect((await standIn.resume()).done).toBe(false);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(await standIn.getState()).toMatchObject({ state: "hold", resuming: false });
+
+  sendStandInEvent({ control: "grant" });
+  await vi.advanceTimersByTimeAsync(5000);
+  // Control that is free again continues nothing: only Resume does.
+  expect((await standIn.getState()).state).toBe("hold");
+  await standIn.resume();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(await standIn.getState()).toMatchObject({ state: "running", resuming: false });
+});
+
+test("a trainer without cadence leaves it to a sensor, or to nobody", async () => {
+  localStorage.setItem(
+    DEVICES_KEY,
+    JSON.stringify({ trainer: KICKR, trainerWithoutCadence: true }),
+  );
+  standIn = new EngineStandIn();
+  expect((await standIn.getState()).cadenceSource).toBeNull();
+  await rideWithDevices();
+  expect(await standIn.getState()).toMatchObject({
+    cadenceSource: "sensor",
+    cadenceRpm: null,
+    powerW: expect.any(Number),
+  });
+  await standIn.connectDevice({ kind: "cadence", ...SENSOR });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect((await standIn.getState()).cadenceRpm).toBe(88);
 });

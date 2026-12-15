@@ -66,6 +66,7 @@ const noRide: EngineState = {
   missedSeconds: 0,
   writeErrors: 0,
   starting: false,
+  resuming: false,
   devices: simulatedDevices,
   lastEnded: null,
 };

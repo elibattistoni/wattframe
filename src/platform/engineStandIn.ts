@@ -20,6 +20,7 @@ import type {
   StartRequest,
   WattFrameEnginePlugin,
 } from "./engine";
+import { onStandInEvent, type StandInEvent } from "./standInEvents";
 
 /**
  * The engine in a browser, where there is none: `npm run dev` and the browser tests. It is
@@ -53,6 +54,11 @@ import type {
  * a second later; nothing connects by itself. The remembered devices are kept in local
  * storage (`DEVICES_KEY`), where the browser tests can put them, with `available: false` for a
  * build without real devices.
+ *
+ * Losses (R0.3 slice 10) are played from outside, with a window event (`standInEvents.ts`): a
+ * device that goes and comes back, Bluetooth off, a trainer whose control another app takes.
+ * The rules are the engine's: a lost trainer holds a running ride and leaves a paused one
+ * paused, a lost sensor only empties its value, and only Resume continues a ride on hold.
  */
 
 const TICK_MS = 1000;
@@ -90,6 +96,8 @@ interface StoredDevices {
   cadence: StoredDevice | null;
   /** Script: no device answers a Connect, which gives up after a second with `no_answer`. */
   noAnswer?: boolean;
+  /** Script: the trainer sends no cadence of its own, so the ride's comes from a sensor. */
+  trainerWithoutCadence?: boolean;
 }
 
 function storedDevice(value: unknown): StoredDevice | null {
@@ -111,6 +119,7 @@ function loadDevices(): StoredDevices {
       heartRate: available ? storedDevice(value.heartRate) : null,
       cadence: available ? storedDevice(value.cadence) : null,
       noAnswer: value.noAnswer === true,
+      trainerWithoutCadence: value.trainerWithoutCadence === true,
     };
   } catch {
     return { available: true, trainer: null, heartRate: null, cadence: null };
@@ -176,6 +185,8 @@ interface Ride {
   totalMs: number;
   state: RideState;
   holdReason: HoldReason | null;
+  /** A Resume waits a second for the trainer's control. */
+  resuming: boolean;
   /** Times on the clock that never jumps (`performance.now`). */
   startedMono: number;
   lastMono: number;
@@ -495,6 +506,8 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
   private problems: Partial<Record<DeviceKind, string | null>> = {};
   /** Connect timers: a device is ready a second after the rider's Connect. */
   private connecting: Partial<Record<DeviceKind, ReturnType<typeof setTimeout>>> = {};
+  /** What the trainer says to a request for control, once another app took it; null while held. */
+  private controlAnswer: "grant" | "refuse" | null = null;
   /** A start that waits a second for the real trainer's control: its ride, not begun yet. */
   private pending: { ride: Ride; timer: ReturnType<typeof setTimeout> } | null = null;
 
@@ -505,6 +518,71 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
         if (outOfSight()) this.hold();
       });
     }
+    onStandInEvent((event) => this.play(event));
+  }
+
+  /** Something goes wrong, or right again (`standInEvents.ts`). Only real devices are lost. */
+  private play({ lose, back, control, bluetooth }: StandInEvent): void {
+    if (lose) this.lose(lose, "lost");
+    if (back) this.comeBack(back);
+    if (bluetooth !== undefined) {
+      for (const kind of ["trainer", "heart_rate", "cadence"] as const) {
+        if (bluetooth === "on") this.comeBack(kind);
+        else this.lose(kind, kind === "trainer" ? "cannot_connect" : "cannot_start");
+      }
+    }
+    if (control === "grant") {
+      if (this.controlAnswer !== null) this.controlAnswer = "grant";
+    } else if (control !== undefined && !this.simulated()) {
+      this.controlAnswer = control === "refuse" ? "refuse" : "grant";
+      const ride = this.current();
+      if (ride?.state === "running") this.holdForControl(ride);
+      this.notifyListeners("update", this.state());
+    }
+  }
+
+  private linkOf(kind: DeviceKind): LinkState {
+    if (kind === "trainer") return this.trainerLink;
+    return kind === "heart_rate" ? this.heartRateLink : this.cadenceLink;
+  }
+
+  /** A connection goes: tried again only during a ride, as the engine's links do. */
+  private lose(kind: DeviceKind, problem: string): void {
+    if (this.linkOf(kind) === "idle") return;
+    clearTimeout(this.connecting[kind]);
+    this.problems[kind] = problem;
+    this.setLink(kind, this.ride !== null ? "reconnecting" : "idle");
+  }
+
+  private comeBack(kind: DeviceKind): void {
+    if (this.linkOf(kind) !== "reconnecting") return;
+    clearTimeout(this.connecting[kind]);
+    this.problems[kind] = null;
+    this.setLink(kind, "ready");
+  }
+
+  private holdForControl(ride: Ride): void {
+    ride.state = "hold";
+    ride.holdReason = "control_unavailable";
+    ride.resuming = false;
+  }
+
+  /** The trainer answers a Resume that asked for control, a second after it. */
+  private answerControl(ride: Ride): void {
+    if (this.current() !== ride || !ride.resuming) return;
+    if (this.controlAnswer === "refuse") {
+      this.holdForControl(ride);
+    } else {
+      this.controlAnswer = null;
+      this.run(ride);
+    }
+    this.notifyListeners("update", this.state());
+  }
+
+  private run(ride: Ride): void {
+    ride.state = "running";
+    ride.holdReason = null;
+    ride.resuming = false;
   }
 
   getState(): Promise<EngineState> {
@@ -557,6 +635,7 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
         totalMs: at,
         state: "running",
         holdReason: null,
+        resuming: false,
         startedMono: now,
         lastMono: now,
         workoutMs: 0,
@@ -729,10 +808,15 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
       return;
     }
     const ride = this.current();
-    // A trainer that goes during a ride holds it, as on the phone.
-    if (kind === "trainer" && ride && state !== "ready" && ride.state === "running") {
-      ride.state = "hold";
-      ride.holdReason = "trainer_disconnected";
+    // A trainer that goes during a ride holds it, as on the phone. A new connection starts
+    // without the other app's control.
+    if (kind === "trainer" && ride && state !== "ready") {
+      this.controlAnswer = null;
+      ride.resuming = false;
+      if (ride.state === "running") {
+        ride.state = "hold";
+        ride.holdReason = "trainer_disconnected";
+      }
     }
     this.notifyListeners("update", this.state());
   }
@@ -754,8 +838,13 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
       if ((ride.state !== "paused" && ride.state !== "hold") || outOfSight()) return false;
       // As the engine: no Resume until the real trainer is back.
       if (!this.simulated() && this.trainerLink !== "ready") return false;
-      ride.state = "running";
-      ride.holdReason = null;
+      if (ride.resuming) return false;
+      if (this.controlAnswer !== null) {
+        ride.resuming = true;
+        setTimeout(() => this.answerControl(ride), TICK_MS);
+        return true;
+      }
+      this.run(ride);
       return true;
     });
   }
@@ -967,6 +1056,8 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
     // A start that waits is given up when the page goes out of sight, as on the phone.
     if (this.cancelStart()) return true;
     const ride = this.current();
+    // A Resume that waits for control is given up too, as on the phone.
+    if (ride) ride.resuming = false;
     if (!ride || ride.state !== "running") return false;
     ride.state = "hold";
     ride.holdReason = "interrupted";
@@ -1041,6 +1132,10 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
     this.powerW = 0;
+    // The end of a ride stops every retry after a loss.
+    for (const kind of ["trainer", "heart_rate", "cadence"] as const) {
+      if (this.problems[kind] && this.linkOf(kind) === "reconnecting") this.setLink(kind, "idle");
+    }
     const ended: RideEnded = {
       rideId: ride.id,
       reason,
@@ -1116,8 +1211,11 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
 
   private state(): EngineState {
     const ride = this.ride;
-    const measured = ride !== null && ride.state !== "hold";
     const simulated = this.simulated();
+    // As on the phone: a ride on hold still shows what a connected trainer measures.
+    const measured = ride !== null && (simulated || this.trainerLink === "ready");
+    const trainerCadence = simulated || this.devices.trainerWithoutCadence !== true;
+    const cadenceThere = trainerCadence ? measured : this.cadenceLink === "ready";
     const heartRate: LinkState = simulated ? "ready" : this.heartRateLink;
     const devices: Devices = {
       available: this.devices.available,
@@ -1127,8 +1225,9 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
         state: this.trainerLink,
         phase: this.trainerLink === "reconnecting" ? "connecting" : this.trainerLink,
         problem: this.problems.trainer ?? null,
-        // The stand-in's trainer is a KICKR CORE: cadence and ERG, known once it is ready.
-        sendsCadence: this.trainerLink === "ready" ? true : null,
+        // The stand-in's trainer is a KICKR CORE, cadence (unless the script says not) and ERG,
+        // known once it is ready.
+        sendsCadence: this.trainerLink === "ready" ? trainerCadence : null,
         targetPower: this.trainerLink === "ready" ? true : null,
       },
       heartRate: this.devices.heartRate && {
@@ -1157,16 +1256,22 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
         : simulated
           ? ("idle" as const)
           : this.cadenceLink,
-      // The stand-in's trainers send their own cadence, so a sensor's is never used. As in the
-      // engine, the source stays chosen once a trainer was ready, also while it is gone.
-      cadenceSource: simulated || this.trainerWasReady ? ("trainer" as const) : null,
+      // As in the engine, the source stays chosen once a trainer was ready, also while it is
+      // gone; a sensor's cadence is used only for a trainer that sends none.
+      cadenceSource:
+        simulated || this.trainerWasReady
+          ? trainerCadence
+            ? ("trainer" as const)
+            : ("sensor" as const)
+          : null,
       powerW: measured ? Math.round(this.powerW) : null,
-      cadenceRpm: measured ? (this.powerW > 5 ? 88 : 0) : null,
+      cadenceRpm: ride && cadenceThere ? (this.powerW > 5 ? 88 : 0) : null,
       heartRateBpm: ride && heartRate === "ready" ? Math.round(this.heartRateBpm) : null,
       missedSeconds: 0,
       writeErrors: 0,
       lastEnded: this.lastEnded,
       starting: this.pending !== null,
+      resuming: ride?.resuming ?? false,
       devices,
     };
     if (!ride) {

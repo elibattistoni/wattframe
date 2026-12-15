@@ -70,6 +70,7 @@ const ready = {
   missedSeconds: 0,
   writeErrors: 0,
   starting: false,
+  resuming: false,
   devices: { ...simulatedDevices, simulated: false },
   lastEnded: null,
 } satisfies EngineState;
