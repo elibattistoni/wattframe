@@ -18,7 +18,6 @@ import {
   rideTime,
   TRAINER_NOT_CONNECTED,
 } from "./rideTexts";
-import { useRefusedAgain } from "./useRefusedAgain";
 import { useRideCommand } from "./useRideCommand";
 import { useTargetStep } from "./useTargetStep";
 import { followZone, inZoneMs, type ZoneClock } from "./zoneClock";
@@ -120,8 +119,7 @@ export function RidingView({ state, bluetooth, onOpenDevices }: RidingViewProps)
   if (choosing && !running) setChoosing(false);
 
   const holdCommand = useRideCommand(state);
-  const refusedAgain = useRefusedAgain(state);
-  const problem = holdCommand.problem ?? (refusedAgain ? REFUSED_AGAIN : null);
+  const problem = holdCommand.problem ?? (hold && state.refusedAgain ? REFUSED_AGAIN : null);
 
   // One notice at a time: why the ride is on hold matters more than a lost strap. On a paused
   // ride nothing "continues": the status pill and the missing pulse show it.

@@ -178,7 +178,7 @@ test.each(MODES)(
     expect(alerts()).toHaveLength(1);
 
     // Refused again: it says so, and Resume can be tapped again.
-    engineSays(refusedControl(mode));
+    engineSays(refusedControl(mode, { refusedAgain: true }));
     expect(alerts()).toContain("The trainer refused control again.");
     expect(resume().getAttribute("aria-disabled")).toBeNull();
 
@@ -189,6 +189,21 @@ test.each(MODES)(
     expect(alerts()).toEqual([]);
   },
 );
+
+test("a Resume refused at once says so, and one given up by leaving the app does not", async () => {
+  view(refusedControl("free"));
+  // The answer to the tap is already the refusal: the view never sees Resume waiting.
+  const refused = refusedControl("free", { refusedAgain: true });
+  fake.resume.mockResolvedValue({ done: true, state: refused });
+  fireEvent.click(resume());
+  await flush();
+  engineSays(refused);
+  expect(alerts()).toContain("The trainer refused control again.");
+
+  engineSays(refusedControl("free", { resuming: true }));
+  engineSays(refusedControl("free"));
+  expect(alerts()).toHaveLength(1);
+});
 
 test("control refused from another hold says it with the notice alone", () => {
   view(riding("free", { state: "hold", holdReason: "interrupted" }));
