@@ -70,7 +70,7 @@ export interface RememberedDevice {
   /**
    * Why the last attempt failed or the connection went; null if nothing did. Trainer:
    * `cannot_connect` (Bluetooth off, no permission), `no_answer`, `lost`, `not_a_trainer`.
-   * Heart rate monitor: `cannot_connect`, `no_answer`, `lost`, `no_heart_rate`, among others.
+   * Heart rate monitor: `cannot_start`, `timeout`, `lost`, `no_heart_rate`.
    * Cadence sensor: `cannot_start`, `timeout`, `lost`, `no_cadence` (it measures no crank).
    */
   problem: string | null;

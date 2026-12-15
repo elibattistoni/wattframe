@@ -28,7 +28,7 @@ enum class CadenceProblem(val wire: String) {
     /** A step of the connection got no answer in time. */
     TIMEOUT("timeout"),
 
-    /** The connection failed or was lost, or a step of it was refused. */
+    /** A connection that was made was lost, or a step of it was refused. */
     LOST("lost"),
 }
 
@@ -238,6 +238,9 @@ class CadenceSensorConnection(
         var connection: GattConnection? = null
         var queue: GattQueue? = null
         private var watchdog: Cancellable? = null
+
+        /** The sensor answered: from here on a disconnect is a loss. */
+        private var reached = false
         private val cadence = CrankCadence()
 
         private val live: Boolean get() = current === this
@@ -266,6 +269,7 @@ class CadenceSensorConnection(
         }
 
         override fun onConnected() {
+            reached = true
             if (!live || !calm { event("cadence_connected", "") }) return
             watch(SETUP_TIMEOUT_MS, "setup")
             if (connection?.discoverServices() != true) failed(CadenceProblem.LOST, " step=discover")
@@ -273,7 +277,9 @@ class CadenceSensorConnection(
 
         override fun onDisconnected(status: Int) {
             if (!live) return
-            failed(CadenceProblem.LOST, " status=$status was=${state.name.lowercase()}")
+            // Before any answer it is Android giving up the attempt, sooner than the link's limit.
+            val why = if (reached) CadenceProblem.LOST else CadenceProblem.TIMEOUT
+            failed(why, " status=$status was=${state.name.lowercase()}")
         }
 
         override fun onServicesDiscovered(ok: Boolean) {

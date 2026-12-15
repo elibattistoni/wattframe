@@ -121,6 +121,33 @@ class HeartRateConnectionTest {
     }
 
     @Test
+    fun `an attempt Android gives up before the strap answered is no answer, a lost connection is lost`() {
+        val r = Rig()
+        // Android's own give-up, after about 30 s: before the link's limit.
+        r.link.connect(strap)
+        r.time.advance(30_000)
+        r.gatt.last.disconnected(133)
+        assertEquals(LinkState.IDLE, r.link.state)
+        assertEquals(HeartRateProblem.TIMEOUT, r.link.problem)
+
+        // It answered, then went during the setup.
+        r.link.connect(strap)
+        r.gatt.last.connected()
+        r.gatt.last.disconnected(8)
+        assertEquals(HeartRateProblem.LOST, r.link.problem)
+
+        // It was in use, then went; the rider's next Connect finds it off.
+        r.link.connect(strap)
+        r.accept()
+        assertEquals(LinkState.READY, r.link.state)
+        r.gatt.last.disconnected(8)
+        assertEquals(HeartRateProblem.LOST, r.link.problem)
+        r.link.connect(strap)
+        r.gatt.last.disconnected(133)
+        assertEquals(HeartRateProblem.TIMEOUT, r.link.problem)
+    }
+
+    @Test
     fun `without a ride a failed attempt is not tried again`() {
         val r = Rig()
         r.link.connect(strap)
