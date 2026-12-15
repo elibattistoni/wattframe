@@ -1,0 +1,85 @@
+/* The Devices sheet: Android v1 boards 10 (Bluetooth on) and 16 (Bluetooth off). */
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.row {
+  min-height: 64px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  box-sizing: border-box;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 14px;
+  background: var(--color-bg);
+}
+
+.texts {
+  flex: 1;
+  min-width: 0;
+}
+
+.title {
+  display: block;
+  font-weight: 600;
+}
+
+.detail {
+  display: block;
+  margin-top: 2px;
+  font: var(--text-detail);
+  color: var(--color-text-muted);
+  /* A device name can be one long word. */
+  overflow-wrap: anywhere;
+}
+
+.rowProblem {
+  display: block;
+  font: var(--text-detail);
+  line-height: 1.4;
+  color: var(--color-danger-text);
+}
+
+.standing {
+  flex: none;
+}
+
+.lost {
+  font: var(--text-field);
+  font-weight: 600;
+  color: var(--color-danger-text);
+}
+
+.hint,
+.problem {
+  font: var(--text-detail);
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+
+.problem {
+  color: var(--color-danger-text);
+}
+
+/* Kept on the page while empty, so what it later says is announced; the gap stays one. */
+.problem:empty {
+  margin-top: -14px;
+}
+
+/* One button, as wide as the sheet. */
+.manage {
+  display: grid;
+}

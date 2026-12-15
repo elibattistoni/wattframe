@@ -1,0 +1,83 @@
+/* The device status pill: canvas page Foundations, board "Components". */
+
+/* It looks 34 px tall and is 44 px to tap. */
+.target {
+  flex: none;
+  height: var(--touch-min);
+  padding: 0 var(--space-2);
+  display: inline-flex;
+  align-items: center;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  cursor: pointer;
+}
+
+.pill {
+  height: 34px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 17px;
+  background: var(--color-surface);
+}
+
+.pill[data-alert] {
+  border-color: var(--color-danger);
+}
+
+.bluetooth {
+  display: inline-flex;
+  color: var(--color-text-secondary);
+}
+
+.divider {
+  width: 1px;
+  height: 16px;
+  margin: 0 -2px;
+  background: var(--color-border-strong);
+}
+
+.device {
+  position: relative;
+  display: inline-flex;
+  color: var(--color-text-muted);
+}
+
+.device[data-mark="connected"] {
+  color: var(--color-positive);
+}
+
+.device[data-mark="lost"] {
+  color: var(--color-danger-text);
+}
+
+.dot,
+.lost {
+  position: absolute;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--color-surface);
+}
+
+.dot {
+  top: -1px;
+  right: -2px;
+  width: 7px;
+  height: 7px;
+  background: var(--color-positive);
+}
+
+.lost {
+  top: -3px;
+  right: -4px;
+  width: 11px;
+  height: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-danger-text);
+  color: var(--color-on-primary);
+}

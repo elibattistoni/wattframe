@@ -7,13 +7,15 @@ interface TopBarProps {
    * "‹ Workouts" over a planned workout. Without it the bar shows the app's name.
    */
   back?: { label: string; onClick: () => void };
+  /** At the right end: the device status pill. */
+  children?: React.ReactNode;
 }
 
 /**
- * The bar at the top of every view outside a ride.
- * The device status pill of the design joins it when devices arrive (R0.3).
+ * The bar at the top of every view, also during a ride: the app's name or the way back, and
+ * the device status pill.
  */
-export function TopBar({ back }: TopBarProps) {
+export function TopBar({ back, children }: TopBarProps) {
   return (
     <header className={back ? `${styles.bar} ${styles.withBack}` : styles.bar}>
       {back ? (
@@ -27,6 +29,7 @@ export function TopBar({ back }: TopBarProps) {
           <span className={styles.name}>WattFrame</span>
         </div>
       )}
+      {children}
     </header>
   );
 }
