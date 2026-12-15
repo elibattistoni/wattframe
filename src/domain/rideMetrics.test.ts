@@ -6,6 +6,7 @@ import {
   MAX_RIDE_METRICS,
   normalizeRideMetrics,
   rideMetricsFor,
+  shownRideMetrics,
   toggleRideMetric,
 } from "./rideMetrics";
 
@@ -93,4 +94,12 @@ test("in a planned ride, with four on, a fifth does not turn on", () => {
     "cadence",
     "elapsed",
   ]);
+});
+
+test("without a cadence to measure, Cadence gives its place and the rest stays", () => {
+  expect(shownRideMetrics(["heartRate", "cadence", "elapsed"], true)).toEqual([
+    "heartRate",
+    "elapsed",
+  ]);
+  expect(shownRideMetrics(["heartRate", "cadence"], false)).toEqual(["heartRate", "cadence"]);
 });

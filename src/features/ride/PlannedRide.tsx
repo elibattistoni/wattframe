@@ -1,12 +1,13 @@
 import { useEffect, useRef } from "react";
 import { useProfile } from "../../app/ProfileContext";
 import { useRideSettings } from "../../app/RideSettingsContext";
-import type { RideMetricId } from "../../domain/rideMetrics";
+import { shownRideMetrics, type RideMetricId } from "../../domain/rideMetrics";
 import { formatDuration, zoneOfWatts } from "../../domain/workout";
 import type { ZoneId } from "../../domain/zones";
 import type { EngineState } from "../../platform/engine";
 import { CheckIcon } from "../../ui/icons";
 import { ZoneFill } from "../../ui/ZoneBadge";
+import { cadenceUnavailable } from "../devices/deviceStatus";
 import { BlockChangeEdge } from "./BlockChangeEdge";
 import { planPlace, secondsLeft, stepProgress, workoutLeftMs, type PlanRow } from "./planProgress";
 import { RideProgressGraph } from "./RideProgressGraph";
@@ -213,7 +214,7 @@ export function PlannedRide({
             <dd className={styles.bigValue}>{left === null ? "—" : formatDuration(left)}</dd>
           </dl>
           <dl className={styles.metrics}>
-            {planMetrics.map((id) => {
+            {shownRideMetrics(planMetrics, cadenceUnavailable(state)).map((id) => {
               const shown = metric(id);
               return shown ? (
                 <div key={id}>

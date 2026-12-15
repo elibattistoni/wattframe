@@ -1,12 +1,13 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useProfile } from "../../app/ProfileContext";
 import { useRideSettings } from "../../app/RideSettingsContext";
+import { shownRideMetrics } from "../../domain/rideMetrics";
 import { formatDuration, percentOfFtp, zoneOfWatts } from "../../domain/workout";
 import type { BluetoothState } from "../../platform/devices";
 import { engine, type EngineState } from "../../platform/engine";
 import { SmallButton, StepButton } from "../../ui/Button";
 import { ZoneTag } from "../../ui/ZoneBadge";
-import { markOf, trainerAway } from "../devices/deviceStatus";
+import { cadenceUnavailable, markOf, trainerAway } from "../devices/deviceStatus";
 import { PauseIcon, PlayIcon, StopIcon } from "./rideIcons";
 import { HoldNotice, StrapNotice } from "./RideNotice";
 import { PausedSheet, PauseOrEndSheet } from "./RideSheets";
@@ -112,7 +113,7 @@ export function RidingView({ state, bluetooth, onOpenDevices }: RidingViewProps)
 
   /** "Shown while riding": a rider's choice of values, and the sheet that changes it. */
   const { settings } = useRideSettings();
-  const metrics = settings.metrics;
+  const metrics = shownRideMetrics(settings.metrics, cadenceUnavailable(state));
   const [choosing, setChoosing] = useState(false);
   // Like "Pause or end?", the sheet is for a running ride: a pause or a hold closes it, so
   // it never covers the Paused sheet, nor the hold reason with Resume and End and save.

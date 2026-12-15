@@ -10,6 +10,7 @@ import { useWorkouts, WorkoutsProvider } from "./app/WorkoutsContext";
 import { workoutFtp } from "./domain/ftp";
 import { BuilderView } from "./features/builder/BuilderView";
 import { DevicePill } from "./features/devices/DevicePill";
+import { cadenceUnavailable } from "./features/devices/deviceStatus";
 import { useBluetooth } from "./features/devices/useBluetooth";
 import { ProfileView } from "./features/profile/ProfileView";
 import { InterruptedRides } from "./features/ride/InterruptedRideSheet";
@@ -75,7 +76,7 @@ function Shell() {
   const go = (destination: Destination) => dispatch({ type: "go", destination });
   const { workouts } = useWorkouts();
   const { ftp } = useProfile().profile;
-  const { chooseMode } = useRideSettings();
+  const { chooseMode, forgetCadence } = useRideSettings();
   // The planned workout whose view fills the screen. Its watts need an FTP.
   const open =
     nav.destination === "workouts" && ftp !== null
@@ -102,8 +103,19 @@ function Shell() {
     }
   }, [rideOn, nav.destination, nav.openWorkout, nav.picking]);
 
-  // The Devices sheet, over whatever view is open: the status pill opens it, and the Ride
-  // ready view's Connect.
+  // A cadence sensor added where nothing measured cadence: Cadence is offered again, switched
+  // off. The rider turns it on in "Shown while riding".
+  const noCadence = cadenceUnavailable(engineState);
+  const sensorAdded = engineState !== null && engineState.devices.cadence !== null;
+  const hadNoCadence = useRef(noCadence);
+  const onSensorAdded = useEffectEvent(forgetCadence);
+  useEffect(() => {
+    if (hadNoCadence.current && sensorAdded) onSensorAdded();
+    hadNoCadence.current = noCadence;
+  }, [noCadence, sensorAdded]);
+
+  // The Devices sheet, over whatever view is open: the status pill opens it, the Ride ready
+  // view's Connect, and Devices on a paused ride or one on hold.
   const [devicesOpen, setDevicesOpen] = useState(false);
   // Read once for both, so the pill and Start never disagree about Bluetooth.
   const phone = useBluetooth();

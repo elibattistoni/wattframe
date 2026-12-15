@@ -67,6 +67,27 @@
   font-weight: 600;
 }
 
+/* Cadence while nothing measures it: no switch, so not a button to tap. */
+.unavailable {
+  padding-top: var(--space-2);
+  padding-bottom: var(--space-2);
+  color: var(--color-text-secondary);
+  cursor: default;
+}
+
+.why {
+  display: block;
+  font: var(--text-field);
+  font-weight: 400;
+  color: var(--color-text-muted);
+}
+
+.state {
+  flex: none;
+  font: var(--text-field);
+  color: var(--color-text-muted);
+}
+
 .track {
   flex: none;
   width: 46px;

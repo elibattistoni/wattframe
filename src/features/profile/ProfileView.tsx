@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useEngine } from "../../app/EngineContext";
 import { useProfile } from "../../app/ProfileContext";
 import { useRideSettings } from "../../app/RideSettingsContext";
-import { MAX_RIDE_METRICS } from "../../domain/rideMetrics";
+import { MAX_RIDE_METRICS, shownRideMetrics } from "../../domain/rideMetrics";
 import { characters } from "../../domain/characters";
 import { formatRange, zoneRanges } from "../../domain/zones";
 import { SmallButton } from "../../ui/Button";
@@ -12,6 +12,7 @@ import { AlertIcon, BellIcon, PencilIcon, ProfileIcon, SlidersIcon } from "../..
 import { SwitchRow } from "../../ui/SwitchRow";
 import { ViewTitle } from "../../ui/ViewTitle";
 import { ZoneBadge } from "../../ui/ZoneBadge";
+import { cadenceUnavailable } from "../devices/deviceStatus";
 import { DevicesSection } from "../devices/DevicesSection";
 import { showsAlertsOff } from "../ride/rideAlerts";
 import { ShownWhileRidingSheet } from "../ride/ShownWhileRidingSheet";
@@ -36,6 +37,10 @@ export function ProfileView() {
   const { settings, setBlockAlerts } = useRideSettings();
   const { ftp, name } = profile;
   const { state } = useEngine();
+  // As the sheet counts them: a Cadence nothing measures takes no place.
+  const noCadence = cadenceUnavailable(state);
+  const freeCount = shownRideMetrics(settings.metrics, noCadence).length;
+  const planCount = shownRideMetrics(settings.planMetrics, noCadence).length;
   const { notifications, refresh } = useNotifications();
   // Only where rides can run in the background: a build with real devices.
   const alertsOff =
@@ -111,7 +116,7 @@ export function ProfileView() {
         <OptionRow
           icon={<SlidersIcon size={20} />}
           title="Shown while riding"
-          detail={`Free ride ${settings.metrics.length} of ${MAX_RIDE_METRICS} · planned ride ${settings.planMetrics.length} of ${MAX_RIDE_METRICS}`}
+          detail={`Free ride ${freeCount} of ${MAX_RIDE_METRICS} · planned ride ${planCount} of ${MAX_RIDE_METRICS}`}
           onClick={() => setChoosingMetrics(true)}
         />
         {/* The notification over other apps joins this switch in R0.3 slice 13. */}

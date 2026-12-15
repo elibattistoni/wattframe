@@ -48,6 +48,15 @@ export function trainerAway(state: EngineState, bluetooth: BluetoothState | null
   return !state.devices.simulated && (bluetooth === "off" || bluetooth === "unavailable");
 }
 
+/**
+ * Whether a ride can have no cadence at all: the trainer sends none and no sensor was added.
+ * Known once the trainer was connected, and it stays known while the trainer is lost. A sensor
+ * that was added but is away is another thing: its cadence is missing, "—".
+ */
+export function cadenceUnavailable(state: EngineState | null): boolean {
+  return state !== null && state.cadenceSource === "sensor" && state.devices.cadence === null;
+}
+
 /** The kinds on the pill, in its order: a cadence sensor only once one was added. */
 export function shownKinds(state: EngineState): DeviceKind[] {
   const always: DeviceKind[] = ["trainer", "heart_rate"];

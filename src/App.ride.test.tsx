@@ -4,7 +4,7 @@ import { App, BACK_NOTE_MS } from "./App";
 import type { EngineState } from "./platform/engine";
 import { leaveApp, listenToSystemBack } from "./platform/systemBack";
 import { memoryFileStore } from "./storage/fileStore";
-import { simulatedDevices } from "./test/devices";
+import { aSensor, realDevices, simulatedDevices } from "./test/devices";
 
 // The shell during a ride. The engine is faked: the app's follower and what it is told.
 const fake = vi.hoisted(() => ({
@@ -179,5 +179,34 @@ test("after the ride, system back follows the usual rules again", () => {
   // From the Ride view, back goes to the Workouts list.
   pressBack();
   expect(screen.getByRole("heading", { name: "No planned workouts yet" })).toBeTruthy();
+  stop();
+});
+
+test("a cadence sensor added where nothing measured cadence brings Cadence back switched off", () => {
+  const stop = renderApp();
+  const switches = () => screen.getAllByRole("switch", { name: "Cadence" });
+  engineSays({ ...noRide, cadenceSource: "sensor", devices: realDevices() });
+  engineSays({
+    ...noRide,
+    cadenceSource: "sensor",
+    cadenceSensor: "ready",
+    devices: realDevices({ cadence: aSensor() }),
+  });
+  fireEvent.click(
+    within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", {
+      name: "Profile",
+    }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: /^Shown while riding/ }));
+  expect(switches().map((item) => item.ariaChecked)).toEqual(["false", "false"]);
+  stop();
+});
+
+test("a trainer that comes with its own cadence keeps Cadence as the rider chose it", () => {
+  const stop = renderApp();
+  engineSays({ ...noRide, cadenceSource: "sensor", devices: realDevices() });
+  engineSays({ ...noRide, cadenceSource: "trainer", devices: realDevices() });
+  engineSays(riding({ cadenceRpm: 88, devices: realDevices() }));
+  expect(screen.getByText("Cadence", { selector: "dt" })).toBeTruthy();
   stop();
 });
