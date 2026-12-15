@@ -1,16 +1,17 @@
 import { useEffect, useRef } from "react";
 import { useProfile } from "../../app/ProfileContext";
 import { useRideSettings } from "../../app/RideSettingsContext";
-import type { RideMetricId } from "../../domain/rideMetrics";
+import { shownRideMetrics, type RideMetricId } from "../../domain/rideMetrics";
 import { formatDuration, zoneOfWatts } from "../../domain/workout";
 import type { ZoneId } from "../../domain/zones";
 import type { EngineState } from "../../platform/engine";
 import { CheckIcon } from "../../ui/icons";
 import { ZoneFill } from "../../ui/ZoneBadge";
+import { cadenceUnavailable } from "../devices/deviceStatus";
 import { BlockChangeEdge } from "./BlockChangeEdge";
 import { planPlace, secondsLeft, stepProgress, workoutLeftMs, type PlanRow } from "./planProgress";
 import { RideProgressGraph } from "./RideProgressGraph";
-import { rideTime } from "./RideSheets";
+import { rideTime } from "./rideTexts";
 import { ShownWhileRidingButton } from "./ShownWhileRidingSheet";
 import { useBlockCountdown } from "./useBlockCountdown";
 import { usePlannedRide } from "./usePlannedRide";
@@ -18,8 +19,13 @@ import styles from "./PlannedRide.module.css";
 
 interface PlannedRideProps {
   state: EngineState;
-  /** Why the ride is on hold, above the rest, when it is. */
+  /** The notices' place, above the rest: why the ride is on hold, or a lost strap. */
   notice: React.ReactNode;
+  /**
+   * The graph gives its room to a notice: false while one shows, on every phone. The numbers
+   * then move closer together, so a refused Resume has its line too at 360 × 728.
+   */
+  showGraph: boolean;
   /** "Target 189 W", or what Resume will apply after the trainer was lost. */
   target: React.ReactNode;
   /** The energy the view has added up (`rideTotals`), or null before there is any. */
@@ -62,7 +68,14 @@ function zoneLabel(row: PlanRow): string {
  * pulses the edge of the screen and plays the alert sound (board 19 of "Android v1"), unless
  * "Block change alerts" is off.
  */
-export function PlannedRide({ state, notice, target, energyKj, onChooseShown }: PlannedRideProps) {
+export function PlannedRide({
+  state,
+  notice,
+  showGraph,
+  target,
+  energyKj,
+  onChooseShown,
+}: PlannedRideProps) {
   const { ftp: profileFtp } = useProfile().profile;
   const { blockAlerts, planMetrics } = useRideSettings().settings;
   const ride = usePlannedRide(state, profileFtp);
@@ -184,7 +197,7 @@ export function PlannedRide({ state, notice, target, energyKj, onChooseShown }: 
           })}
         </ol>
 
-        <div className={styles.side}>
+        <div className={styles.side} data-tight={!showGraph || undefined}>
           <dl className={styles.big}>
             <dt className={styles.label}>Power</dt>
             <dd className={styles.bigValue}>
@@ -201,7 +214,7 @@ export function PlannedRide({ state, notice, target, energyKj, onChooseShown }: 
             <dd className={styles.bigValue}>{left === null ? "—" : formatDuration(left)}</dd>
           </dl>
           <dl className={styles.metrics}>
-            {planMetrics.map((id) => {
+            {shownRideMetrics(planMetrics, cadenceUnavailable(state)).map((id) => {
               const shown = metric(id);
               return shown ? (
                 <div key={id}>
@@ -214,7 +227,7 @@ export function PlannedRide({ state, notice, target, energyKj, onChooseShown }: 
         </div>
       </div>
 
-      {ride ? (
+      {ride && showGraph ? (
         <div className={styles.graph}>
           <RideProgressGraph
             steps={ride.steps}

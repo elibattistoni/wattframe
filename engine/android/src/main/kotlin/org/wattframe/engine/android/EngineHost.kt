@@ -27,8 +27,8 @@ import org.wattframe.engine.sim.SimulatedTrainer
  * The devices (R0.3 slice 7): [Connections] owns them. With no real trainer remembered, rides
  * use the simulated trainer and heart rate, connected at once. A debug build also has the real
  * trainer, heart rate and cadence sensor links, on Android's Bluetooth: the rider connects
- * them, and they are remembered in `devices.csv`. A release build has no real devices until the loss states work
- * (WF-24): real riding stays in the owner's test build.
+ * them, and they are remembered in `devices.csv`. A release build has no real devices until
+ * the evidence from real rides is there (WF-29): real riding stays in the owner's test build.
  *
  * A ride on a real trainer keeps running while the app is out of the front, in [RideService]
  * (R0.3 slice 11); a simulated ride goes on hold, as in R0.2.

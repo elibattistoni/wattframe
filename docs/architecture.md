@@ -224,6 +224,9 @@ Rules the engine keeps. Each one has a test named after it:
     ride goes on hold (`control_unavailable`) and "applied" is cleared; a paused or held
     ride stays as it is. Either way the next Resume asks for control. A `control_lost` event
     is recorded.
+  - **A trainer lost during a hold for control** (R0.3 slice 10) changes the hold's reason to
+    `trainer_disconnected` (a second `hold` event with `from=`): the refusal went with its
+    connection, and the new one has not been asked yet.
 - **The engine finishes one thing before it starts the next.** A callback of a link that
   arrives while the engine is busy (a link may call back from inside a target or a release)
   waits until the engine is done. A ride is over before the trainer is released, so nothing
@@ -513,9 +516,14 @@ says there is no ride.
   its `state` is the one of now, where a later start may already wait, so an earlier
   start's late refusal never settles a later one. The views then show
   `started`, or why it was refused: `control_unavailable` says "Trainer control
-  unavailable", as the design's hold does. The state's `holdReason` can already be
-  `control_unavailable` (in `engine.ts`); its view on the Ride screen comes with the R0.3
-  device states.
+  unavailable", as the design's hold does.
+- **A Resume that waits for control** (R0.3 slice 10): the state's `resuming` is true from
+  Resume until the trainer answers; the ride stays paused or on hold meanwhile. Granted, it
+  runs; refused, it is on hold with `control_unavailable`. A ride already on hold for control
+  looks the same before and after a refused Resume, so the engine also says it:
+  `refusedAgain`, true until the next Resume or until the trainer is lost. The app does not
+  work it out from `resuming`: a request the phone cannot send is refused before any state
+  with `resuming` goes out, and a Resume given up when the app leaves the front was not refused.
 - **The app leaving the front puts a running ride on hold** (`handleOnStop`, which also runs
   when the screen is turned off), unless the foreground service runs it (a ride on a real
   trainer, see "Riding in the background"). Otherwise nothing keeps the engine running in
@@ -931,8 +939,9 @@ the crank's turns so far and the time of the last turn (in 1/1024 s), about once
   `CadenceSlot`, see "Device connections"), so its rides have `cadence_source` even with no
   sensor in use; a release build has none.
 - **The snapshot** gives `cadenceSource` and `cadenceSensor` (the link's state); the bridge
-  passes both to the interface (`EngineState`). No view shows them yet: Device details reads
-  the trainer's `sendsCadence` instead, and the device status pill shows the devices' own state.
+  passes both to the interface (`EngineState`). `cadenceSource` tells the Ride view when nothing
+  measures cadence (see "Devices lost during a ride"); Device details reads the trainer's
+  `sendsCadence`, and the device status pill shows the devices' own state.
 
 Decisions (14 Dec 2026):
 
@@ -1143,8 +1152,8 @@ Rules, each with a test:
 - **Only in debug builds** (Elisa, 14 Dec 2026). `EngineHost` creates the real links when the
   app is debuggable (`FLAG_DEBUGGABLE`, no build setting needed). A release build has no real
   devices (`devices.available` false), refuses Connect, Disconnect and Forget, and does not
-  read `devices.csv`: real riding stays in the owner's test build until the loss states work
-  (WF-24).
+  read `devices.csv`: real riding stays in the owner's test build until the evidence from real
+  rides is there (WF-29). The loss states (WF-24) are built, but not yet seen on a phone.
 - **`devices.csv` and the cadence sensor.** The sensor is a third `kind` (`cadence`). A file
   written before it reads as it was. A file with a `cadence` line, read by an app built
   before this change, reads as nothing remembered (an unknown kind): only debug builds
@@ -1153,7 +1162,10 @@ Rules, each with a test:
   second after Connect, and a start with a real trainer waits a second for control
   (`starting`, then `startSettled`). The remembered devices are in local storage
   (`wattframe.standIn.connections`), where the browser tests put them; `available: false`
-  plays a release build.
+  plays a release build, `trainerWithoutCadence: true` a trainer that sends none. Losses are
+  played with a window event (`standInEvents.ts`), also from the console of `npm run dev`:
+  `dispatchEvent(new CustomEvent("wattframe.standIn", { detail: { lose: "trainer" } }))`; also
+  `back`, `control` (`lose`, `refuse`, `grant`) and `bluetooth` (`off`, `on`).
 
 Decisions (14 Dec 2026):
 
@@ -1264,7 +1276,8 @@ Devices sheet it opens. Only in a build with real devices, like the device scree
   trainer that is not is lost. A sensor may never have been connected: it is lost while the
   engine tries to get it back and has a reason (`problem`). Known limit: a strap first
   connected during a ride, whose first attempt fails, also shows as lost. Only a lost trainer
-  gives the pill a red border. The ride's own notices are slice 10 (WF-24).
+  gives the pill a red border. The ride's own notices: "Devices lost
+  during a ride".
 - **With Bluetooth off no device shows as connected**, even before the engine hears that the
   connection went, and the Ride ready view's Start is off too: both use the shell's one reading.
 - **It only reads Bluetooth** (`followDevices`): no search, so it never asks for Nearby
@@ -2349,11 +2362,44 @@ while one exists.
   else closes it (a locked sheet, see "Sheets"). Discard ride asks first ("Discard this
   ride?": Keep ride, Discard). `end()` keeps the recording, `discard()` keeps nothing.
 - **Paused and on hold are different.** Paused is the rider's choice and shows the Paused
-  sheet. On hold (the app left the front, the trainer was lost or went silent) the view
-  stays, with a notice above the power ("Ride paused at 1:05 · WattFrame was interrupted",
-  "Trainer connection lost", "Trainer reconnected") and Resume and End and save in place
-  of Pause. On hold the target reads "170 W after Resume": the trainer was lost, or the
+  sheet. On hold (the app left the front, the trainer was lost, went silent or refused
+  control) the view stays, with a notice above the power (`RideNotice.tsx`) and Resume and
+  End and save in place of Pause. On hold the target reads "170 W after Resume": the trainer was lost, or the
   engine released it (WF-34), so the app does not assume the trainer still holds it.
+- **Devices lost during a ride** (R0.3 slice 10, WF-24; the same in both modes). One notice at
+  a time, under the head; the engine's rules are in "Session engine" and "Device connections".
+  - **Trainer away** (not connected, or Bluetooth off, which the app may hear of before the
+    engine): "Trainer connection lost · Paused at 30:18 · reconnecting…", whatever put the ride
+    on hold, since Resume does nothing without it. "Bluetooth is off" or "connect it again in
+    Devices" take the place of "reconnecting…" when nothing is trying. Power and cadence show
+    "—", the target line "No data from trainer"; the pulse and the recording go on. Back, it
+    says "Trainer reconnected", and the target comes only with Resume.
+  - **Control refused** (`control_unavailable`): "Trainer control unavailable · Close other apps
+    that use the trainer, then Resume". The trainer is connected, so its readings stay. A
+    Resume refused again says so (the state's `refusedAgain`).
+  - **Heart rate monitor lost** (the pill's `lost`): a neutral notice on a running ride, "The
+    ride continues. Reconnecting…", and "—". A monitor never added has no notice, nor has a
+    real one during a ride on the simulated trainer, whose pulse is simulated; a lost
+    cadence sensor has none either (not on the design): the pill and "—" show it.
+  - **The workout graph is hidden while a notice shows**, on every phone (Elisa, 8 Dec 2026):
+    the values and both buttons then fit 360 × 728 without scrolling, also with a refused Resume.
+  - **The Paused sheet** covers the pill, so it shows the lost trainer itself and has a
+    **Devices** button, always, in builds with real devices (Elisa, 15 Dec 2026). The Devices
+    sheet opens over it; system back closes that one and the ride is still paused. On hold,
+    Devices is offered beside "The trainer is not connected yet."
+  - **No cadence** (`cadenceUnavailable`: the trainer sends none and no sensor was added):
+    Cadence leaves the Ride view and frees its place among the four; "Shown while riding" lists
+    it as "Unavailable", without a switch. The stored choice is kept, because the source can
+    read `sensor` for a moment before a trainer's first cadence; Cadence is dropped from it only
+    when a fifth value needs the place, or when a sensor is added (`forgetCadence`): it then
+    comes back switched off in both modes. Between rides this is known only while the
+    trainer is connected: while another one connects, the engine's source is still the earlier
+    trainer's. So a sensor added between rides with the trainer away changes no choice.
+  - **Bluetooth off, a moment early:** the notice can show while the last readings are still
+    there. The engine drops readings older than 3 s; the app has no rule of its own for it.
+  - Tested in `losses.test.tsx` and `e2e/ride-losses.spec.ts` (both modes, 360 × 728 and
+    320 × 568, four values on). Not verified without a device: every real loss and return, and
+    whether Android reports the lost connections when Bluetooth goes off.
 - **When the ride ends**, `RideView` finds its end in `lastEnded` (also an end whose event
   it missed) and switches the Ride ready view to the tab of the mode ridden. After End and
   save, the ride's Completed workout view opens (`onSaved`, the `rideSaved` action), with

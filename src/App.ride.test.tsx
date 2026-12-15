@@ -4,7 +4,7 @@ import { App, BACK_NOTE_MS } from "./App";
 import type { EngineState } from "./platform/engine";
 import { leaveApp, listenToSystemBack } from "./platform/systemBack";
 import { memoryFileStore } from "./storage/fileStore";
-import { simulatedDevices } from "./test/devices";
+import { aSensor, aTrainer, realDevices, simulatedDevices } from "./test/devices";
 
 // The shell during a ride. The engine is faked: the app's follower and what it is told.
 const fake = vi.hoisted(() => ({
@@ -62,6 +62,8 @@ const noRide: EngineState = {
   missedSeconds: 0,
   writeErrors: 0,
   starting: false,
+  resuming: false,
+  refusedAgain: false,
   devices: simulatedDevices,
   lastEnded: null,
 };
@@ -178,5 +180,94 @@ test("after the ride, system back follows the usual rules again", () => {
   // From the Ride view, back goes to the Workouts list.
   pressBack();
   expect(screen.getByRole("heading", { name: "No planned workouts yet" })).toBeTruthy();
+  stop();
+});
+
+test("a cadence sensor added where nothing measured cadence brings Cadence back switched off", () => {
+  const stop = renderApp();
+  const switches = () => screen.getAllByRole("switch", { name: "Cadence" });
+  engineSays({ ...noRide, cadenceSource: "sensor", devices: realDevices() });
+  engineSays({
+    ...noRide,
+    cadenceSource: "sensor",
+    cadenceSensor: "ready",
+    devices: realDevices({ cadence: aSensor() }),
+  });
+  fireEvent.click(
+    within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", {
+      name: "Profile",
+    }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: /^Shown while riding/ }));
+  expect(switches().map((item) => item.ariaChecked)).toEqual(["false", "false"]);
+  stop();
+});
+
+test("a sensor added while another trainer connects leaves Cadence as the rider chose it", () => {
+  const stop = renderApp();
+  const other = (phase: "connecting" | "ready") =>
+    aTrainer({
+      id: "D0:00:00:00:00:01",
+      name: "Other",
+      state: phase === "ready" ? "ready" : "idle",
+      phase,
+    });
+  engineSays({ ...noRide, cadenceSource: "sensor", devices: realDevices() });
+  // The source is still the first trainer's until the other one is connected.
+  engineSays({
+    ...noRide,
+    cadenceSource: "sensor",
+    devices: realDevices({ trainer: other("connecting") }),
+  });
+  const cadence = aSensor();
+  engineSays({
+    ...noRide,
+    cadenceSource: "sensor",
+    devices: realDevices({ trainer: other("connecting"), cadence }),
+  });
+  const devices = realDevices({ trainer: other("ready"), cadence });
+  engineSays({ ...noRide, cadenceSource: "trainer", devices });
+  engineSays(riding({ cadenceRpm: 88, devices }));
+  expect(screen.getByText("Cadence", { selector: "dt" })).toBeTruthy();
+  stop();
+});
+
+test("a sensor added just as the trainer's first cadence arrives leaves Cadence as it was", () => {
+  const stop = renderApp();
+  engineSays({ ...noRide, cadenceSource: "sensor", devices: realDevices() });
+  const devices = realDevices({ cadence: aSensor() });
+  engineSays({ ...noRide, cadenceSource: "trainer", devices });
+  engineSays(riding({ cadenceRpm: 88, devices }));
+  expect(screen.getByText("Cadence", { selector: "dt" })).toBeTruthy();
+  stop();
+});
+
+test("while another trainer connects, Profile still offers Cadence", () => {
+  const stop = renderApp();
+  engineSays({ ...noRide, cadenceSource: "sensor", devices: realDevices() });
+  engineSays({
+    ...noRide,
+    cadenceSource: "sensor",
+    devices: realDevices({
+      trainer: aTrainer({ id: "D0:00:00:00:00:01", state: "idle", phase: "connecting" }),
+    }),
+  });
+  fireEvent.click(
+    within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", {
+      name: "Profile",
+    }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: /^Shown while riding/ }));
+  expect(screen.queryAllByText("Unavailable")).toHaveLength(0);
+  expect(screen.getAllByRole("switch", { name: "Cadence" })).toHaveLength(2);
+  stop();
+});
+
+test("a trainer that comes with its own cadence keeps Cadence as the rider chose it", () => {
+  const stop = renderApp();
+  engineSays({ ...noRide, cadenceSource: "sensor", devices: realDevices() });
+  engineSays({ ...noRide, cadenceSource: "trainer", devices: realDevices() });
+  engineSays(riding({ cadenceRpm: 88, devices: realDevices() }));
+  expect(screen.getByText("Cadence", { selector: "dt" })).toBeTruthy();
   stop();
 });

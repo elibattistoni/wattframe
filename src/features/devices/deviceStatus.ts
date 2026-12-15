@@ -39,6 +39,28 @@ export function markOf(
   return now === "not_connected" ? "off" : now;
 }
 
+/**
+ * Whether the ride's trainer is away: not connected, or Bluetooth is off, which Android may
+ * tell the engine later than the app. The simulated trainer needs no Bluetooth.
+ */
+export function trainerAway(state: EngineState, bluetooth: BluetoothState | null): boolean {
+  if (state.trainer !== "ready") return true;
+  return !state.devices.simulated && (bluetooth === "off" || bluetooth === "unavailable");
+}
+
+/**
+ * Whether a ride can have no cadence at all: the trainer sends none and no sensor was added.
+ * Known while the trainer is connected, and during a ride also while it is lost: a ride never
+ * changes trainer. A sensor that was added but is away is another thing: its cadence is
+ * missing, "—".
+ */
+export function cadenceUnavailable(state: EngineState | null): boolean {
+  if (state === null || state.devices.cadence !== null) return false;
+  // Between rides the engine keeps the last trainer's source while another one connects.
+  const known = rideOn(state) || state.devices.trainer?.state === "ready";
+  return known && state.cadenceSource === "sensor";
+}
+
 /** The kinds on the pill, in its order: a cadence sensor only once one was added. */
 export function shownKinds(state: EngineState): DeviceKind[] {
   const always: DeviceKind[] = ["trainer", "heart_rate"];

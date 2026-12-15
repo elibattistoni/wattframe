@@ -78,6 +78,8 @@ export const noRideWith = (devices: Devices, changes: Partial<EngineState> = {})
   missedSeconds: 0,
   writeErrors: 0,
   starting: false,
+  resuming: false,
+  refusedAgain: false,
   devices,
   lastEnded: null,
   ...changes,

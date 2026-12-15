@@ -9,6 +9,7 @@ import type {
   SearchStatus,
   WattFrameDevicesPlugin,
 } from "./devices";
+import { onStandInEvent, sendStandInEvent } from "./standInEvents";
 
 /**
  * The device search in a browser, where there is no Bluetooth: `npm run dev` and the browser
@@ -99,6 +100,17 @@ export class DevicesStandIn extends WebPlugin implements WattFrameDevicesPlugin 
   private version = 0;
   private last = "";
 
+  constructor() {
+    super();
+    // Bluetooth switched in Quick Settings, played by a script (`standInEvents.ts`).
+    onStandInEvent(({ bluetooth }) => {
+      if (bluetooth === undefined || bluetooth === this.bluetooth) return;
+      this.bluetooth = bluetooth;
+      this.evaluate();
+      this.publish();
+    });
+  }
+
   getState(): Promise<DevicesState> {
     return Promise.resolve(this.publish());
   }
@@ -131,6 +143,8 @@ export class DevicesStandIn extends WebPlugin implements WattFrameDevicesPlugin 
     if (this.bluetooth === "off" && this.permission === "granted") {
       this.bluetooth = "on";
       this.evaluate();
+      // The engine's stand-in hears it too: a ride's devices come back.
+      sendStandInEvent({ bluetooth: "on" });
     }
     return Promise.resolve({ done: this.bluetooth === "on", state: this.publish() });
   }

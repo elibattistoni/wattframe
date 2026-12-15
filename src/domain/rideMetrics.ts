@@ -65,6 +65,17 @@ export function normalizeRideMetrics(
 }
 
 /**
+ * The chosen metrics a ride can show: without Cadence while nothing measures it (the trainer
+ * sends none and there is no sensor), so that its place is free. The choice itself is kept.
+ */
+export function shownRideMetrics(
+  chosen: readonly RideMetricId[],
+  noCadence: boolean,
+): RideMetricId[] {
+  return noCadence ? chosen.filter((id) => id !== "cadence") : [...chosen];
+}
+
+/**
  * The list with a metric turned on or off. A fifth switch on, or one the mode does not offer,
  * changes nothing.
  */

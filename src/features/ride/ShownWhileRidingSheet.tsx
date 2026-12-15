@@ -1,8 +1,15 @@
 import { useId } from "react";
+import { useEngine } from "../../app/EngineContext";
 import { useRideSettings } from "../../app/RideSettingsContext";
-import { MAX_RIDE_METRICS, rideMetricsFor, type RideMetricMode } from "../../domain/rideMetrics";
+import {
+  MAX_RIDE_METRICS,
+  rideMetricsFor,
+  shownRideMetrics,
+  type RideMetricMode,
+} from "../../domain/rideMetrics";
 import { SlidersIcon } from "../../ui/icons";
 import { Sheet } from "../../ui/Sheet";
+import { cadenceUnavailable } from "../devices/deviceStatus";
 import styles from "./ShownWhileRidingSheet.module.css";
 
 /** What each kind of ride always shows, besides the rider's choice. */
@@ -102,10 +109,17 @@ function MetricSection({ mode }: { mode: RideMetricMode }) {
  * The counter and the switches of one kind of ride. [named]: in Profile's sheet, where two
  * counters sit one above the other, each says which kind of ride it counts, so a screen
  * reader that announces it alone still tells them apart.
+ *
+ * While nothing measures cadence (the trainer sends none and no sensor was added), Cadence is
+ * listed without a switch and takes none of the four places.
  */
 function MetricSwitches({ mode, named = false }: { mode: RideMetricMode; named?: boolean }) {
   const { settings, toggleMetric } = useRideSettings();
-  const chosen = mode === "plan" ? settings.planMetrics : settings.metrics;
+  const noCadence = cadenceUnavailable(useEngine().state);
+  const chosen = shownRideMetrics(
+    mode === "plan" ? settings.planMetrics : settings.metrics,
+    noCadence,
+  );
   const full = chosen.length >= MAX_RIDE_METRICS;
 
   return (
@@ -117,6 +131,19 @@ function MetricSwitches({ mode, named = false }: { mode: RideMetricMode; named?:
       </p>
       <ul className={styles.list}>
         {rideMetricsFor(mode).map(({ id, label }) => {
+          if (id === "cadence" && noCadence) {
+            return (
+              <li key={id} className={`${styles.row} ${styles.unavailable}`}>
+                <span>
+                  <span className={styles.label}>{label}</span>{" "}
+                  <span className={styles.why}>
+                    Your trainer does not send it. Add a cadence sensor in Profile.
+                  </span>
+                </span>
+                <span className={styles.state}>Unavailable</span>
+              </li>
+            );
+          }
           const on = chosen.includes(id);
           // A fifth cannot be turned on; one that is on can always be turned off.
           const waiting = full && !on;
@@ -128,7 +155,7 @@ function MetricSwitches({ mode, named = false }: { mode: RideMetricMode; named?:
                 aria-checked={on}
                 disabled={waiting}
                 className={styles.row}
-                onClick={() => toggleMetric(mode, id, !on)}
+                onClick={() => toggleMetric(mode, id, !on, noCadence)}
               >
                 <span className={styles.label}>{label}</span>
                 <span className={styles.track} aria-hidden="true">

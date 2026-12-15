@@ -2,7 +2,13 @@ import { createContext, use, useRef, useState } from "react";
 import type { FreeStart } from "../features/ride/freeStart";
 import { engine } from "../platform/engine";
 import type { FileStore } from "../storage/fileStore";
-import { toggleRideMetric, type RideMetricId, type RideMetricMode } from "../domain/rideMetrics";
+import {
+  MAX_RIDE_METRICS,
+  shownRideMetrics,
+  toggleRideMetric,
+  type RideMetricId,
+  type RideMetricMode,
+} from "../domain/rideMetrics";
 import { saveRideSettings, type RideReadyMode, type RideSettings } from "../storage/rideFile";
 
 interface RideSettingsContextValue {
@@ -15,9 +21,12 @@ interface RideSettingsContextValue {
   /**
    * Turns a value shown on the Ride view of a free or a planned ride on or off, at once, and
    * writes it. At four on, a fifth does not turn on. Each change starts from the one before
-   * it, so two taps before the screen draws again both count.
+   * it, so two taps before the screen draws again both count. [noCadence]: Cadence cannot be
+   * shown now, so a value turned on may take its place among the four.
    */
-  toggleMetric: (mode: RideMetricMode, id: RideMetricId, on: boolean) => void;
+  toggleMetric: (mode: RideMetricMode, id: RideMetricId, on: boolean, noCadence?: boolean) => void;
+  /** Turns Cadence off in both modes: a sensor was added where nothing measured it before. */
+  forgetCadence: () => void;
   /**
    * Turns the block change alerts (sound and screen edge) on or off, at once, and writes it.
    * The engine is told at once too: it times the alerts, also while the web view sleeps. A
@@ -70,12 +79,23 @@ export function RideSettingsProvider({ store, initial, children }: RideSettingsP
     if (mode !== latest.current.mode) change({ mode });
   }
 
-  function toggleMetric(mode: RideMetricMode, id: RideMetricId, on: boolean) {
+  function toggleMetric(mode: RideMetricMode, id: RideMetricId, on: boolean, noCadence = false) {
     const key = mode === "plan" ? "planMetrics" : "metrics";
     const before = latest.current[key];
-    const after = toggleRideMetric(before, id, on, mode);
+    // Cadence gives up its place only when it is needed: otherwise the choice is kept.
+    const needed = on && noCadence && before.length >= MAX_RIDE_METRICS;
+    const after = toggleRideMetric(shownRideMetrics(before, needed), id, on, mode);
     if (after.length === before.length && after.every((other, i) => other === before[i])) return;
     change({ [key]: after });
+  }
+
+  function forgetCadence() {
+    const { metrics, planMetrics } = latest.current;
+    if (!metrics.includes("cadence") && !planMetrics.includes("cadence")) return;
+    change({
+      metrics: shownRideMetrics(metrics, true),
+      planMetrics: shownRideMetrics(planMetrics, true),
+    });
   }
 
   function setBlockAlerts(on: boolean) {
@@ -94,6 +114,7 @@ export function RideSettingsProvider({ store, initial, children }: RideSettingsP
         settings,
         chooseMode,
         toggleMetric,
+        forgetCadence,
         setBlockAlerts,
         markRideAlertsAsked,
         freeStart,

@@ -196,9 +196,23 @@
   font-size: 15px;
 }
 
-.button:disabled {
+.button:disabled,
+.button[aria-disabled="true"] {
   opacity: 0.4;
   cursor: default;
+}
+
+/* "The trainer is not connected yet." with the way to Devices beside it. */
+.refused {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+}
+
+/* It looks 32 px tall and is 44 px to tap: the row is as tall as it looks. */
+.refused > button {
+  margin: -6px 0;
 }
 
 .problem {
@@ -208,48 +222,9 @@
   text-align: center;
 }
 
-.notice {
+/* A notice's place, under the head. */
+.notice > :not(:empty) {
   margin: 10px var(--gutter) 0;
-  padding: 10px var(--space-3);
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-button);
-  background: var(--color-surface);
-}
-
-.alert {
-  border-color: var(--color-danger);
-  background: var(--color-danger-surface);
-}
-
-.noticeIcon {
-  flex: none;
-  display: inline-flex;
-  color: var(--color-text-secondary);
-}
-
-.positive {
-  color: var(--color-positive);
-}
-
-.danger {
-  color: var(--color-danger-text);
-}
-
-.noticeText {
-  flex: 1;
-  font: var(--text-detail);
-  line-height: 1.4;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-secondary);
-}
-
-.noticeText strong {
-  display: block;
-  font-weight: 600;
-  color: var(--color-text);
 }
 
 .rideIn {

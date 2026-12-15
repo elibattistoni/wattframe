@@ -1,0 +1,45 @@
+/* Why a ride is on hold, or what was lost, on the Ride view and the Paused sheet. The view
+   that shows a notice places it. */
+
+.notice {
+  padding: 10px var(--space-3);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-button);
+  background: var(--color-surface);
+}
+
+.alert {
+  border-color: var(--color-danger);
+  background: var(--color-danger-surface);
+}
+
+.icon {
+  flex: none;
+  display: inline-flex;
+  color: var(--color-text-secondary);
+}
+
+.positive {
+  color: var(--color-positive);
+}
+
+.danger {
+  color: var(--color-danger-text);
+}
+
+.text {
+  flex: 1;
+  font: var(--text-detail);
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
+}
+
+.text strong {
+  display: block;
+  font-weight: 600;
+  color: var(--color-text);
+}

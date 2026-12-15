@@ -17,7 +17,7 @@ import type { Step } from "../domain/workout";
 export type RideState = "none" | "running" | "paused" | "hold";
 /**
  * `control_unavailable`: the trainer is connected but the app may not set its resistance.
- * Only a real trainer causes it; its view on the Ride screen comes with the R0.3 device states.
+ * Only a real trainer causes it.
  */
 export type HoldReason =
   "trainer_disconnected" | "trainer_silent" | "interrupted" | "control_unavailable";
@@ -149,6 +149,16 @@ export interface EngineState {
   writeErrors: number;
   /** A start waits for the trainer to grant control (`starting`): there is no ride yet. */
   starting: boolean;
+  /**
+   * The rider's Resume waits for the trainer to grant control: the ride is still paused or on
+   * hold, and runs once it is granted. Refused, it is on hold with `control_unavailable`.
+   */
+  resuming: boolean;
+  /**
+   * The last Resume of a ride already on hold for control was refused control, so the ride is
+   * as it was before it. Until the next Resume, or until the trainer is lost.
+   */
+  refusedAgain: boolean;
   /** The devices. */
   devices: Devices;
   /**
