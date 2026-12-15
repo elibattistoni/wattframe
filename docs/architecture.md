@@ -224,6 +224,9 @@ Rules the engine keeps. Each one has a test named after it:
     ride goes on hold (`control_unavailable`) and "applied" is cleared; a paused or held
     ride stays as it is. Either way the next Resume asks for control. A `control_lost` event
     is recorded.
+  - **A trainer lost during a hold for control** (R0.3 slice 10) changes the hold's reason to
+    `trainer_disconnected` (a second `hold` event with `from=`): the refusal went with its
+    connection, and the new one has not been asked yet.
 - **The engine finishes one thing before it starts the next.** A callback of a link that
   arrives while the engine is busy (a link may call back from inside a target or a release)
   waits until the engine is done. A ride is over before the trainer is released, so nothing
@@ -516,8 +519,11 @@ says there is no ride.
   unavailable", as the design's hold does.
 - **A Resume that waits for control** (R0.3 slice 10): the state's `resuming` is true from
   Resume until the trainer answers; the ride stays paused or on hold meanwhile. Granted, it
-  runs; refused, it is on hold with `control_unavailable`. Without the field a ride already on
-  hold for control would look the same before and after a refused Resume.
+  runs; refused, it is on hold with `control_unavailable`. A ride already on hold for control
+  looks the same before and after a refused Resume, so the engine also says it:
+  `refusedAgain`, true until the next Resume or until the trainer is lost. The app does not
+  work it out from `resuming`: a request the phone cannot send is refused before any state
+  with `resuming` goes out, and a Resume given up when the app leaves the front was not refused.
 - **The app leaving the front puts a running ride on hold** (`handleOnStop`, which also runs
   when the screen is turned off), unless the foreground service runs it (a ride on a real
   trainer, see "Riding in the background"). Otherwise nothing keeps the engine running in
@@ -2370,9 +2376,10 @@ while one exists.
     says "Trainer reconnected", and the target comes only with Resume.
   - **Control refused** (`control_unavailable`): "Trainer control unavailable · Close other apps
     that use the trainer, then Resume". The trainer is connected, so its readings stay. A
-    Resume refused again says so (`useRefusedAgain.ts`, from the state's `resuming`).
+    Resume refused again says so (the state's `refusedAgain`).
   - **Heart rate monitor lost** (the pill's `lost`): a neutral notice on a running ride, "The
-    ride continues. Reconnecting…", and "—". A monitor never added has no notice; a lost
+    ride continues. Reconnecting…", and "—". A monitor never added has no notice, nor has a
+    real one during a ride on the simulated trainer, whose pulse is simulated; a lost
     cadence sensor has none either (not on the design): the pill and "—" show it.
   - **The workout graph is hidden while a notice shows**, on every phone (Elisa, 8 Dec 2026):
     the values and both buttons then fit 360 × 728 without scrolling, also with a refused Resume.
@@ -2385,7 +2392,10 @@ while one exists.
     it as "Unavailable", without a switch. The stored choice is kept, because the source can
     read `sensor` for a moment before a trainer's first cadence; Cadence is dropped from it only
     when a fifth value needs the place, or when a sensor is added (`forgetCadence`): it then
-    comes back switched off in both modes.
+    comes back switched off in both modes. Only for the trainer that was seen to send none:
+    while another one connects, the engine's source is still the earlier trainer's.
+  - **Bluetooth off, a moment early:** the notice can show while the last readings are still
+    there. The engine drops readings older than 3 s; the app has no rule of its own for it.
   - Tested in `losses.test.tsx` and `e2e/ride-losses.spec.ts` (both modes, 360 × 728 and
     320 × 568, four values on). Not verified without a device: every real loss and return, and
     whether Android reports the lost connections when Bluetooth goes off.
