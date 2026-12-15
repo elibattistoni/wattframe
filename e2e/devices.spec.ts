@@ -74,7 +74,7 @@ test("a trainer, a strap and a cadence sensor are added in one open sheet, and s
   await expect(section.getByText("HRM-Pro 91C0 · not connected")).toBeVisible();
   await expect(section.getByText("Cadence 77D1 · not connected")).toBeVisible();
   await expect(
-    section.getByText("You need a trainer to ride. You can build workouts without one."),
+    section.getByText("Connect your trainer to ride. You can build workouts without it."),
   ).toBeVisible();
   await page.waitForTimeout(1_500);
   await expect(section.getByText("KICKR CORE 4F2A · not connected")).toBeVisible();

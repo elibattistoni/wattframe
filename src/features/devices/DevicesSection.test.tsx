@@ -199,7 +199,7 @@ test("with nothing added: a trainer, a heart rate monitor and a cadence sensor r
     "Cadence sensor Not added · optional, for a trainer without cadenceAdd",
   ]);
   // No trainer remembered: rides use the simulated one, so the "need a trainer" note is not true.
-  expect(screen.queryByText(/You need a trainer to ride/)).toBeNull();
+  expect(screen.queryByText(/Connect your trainer to ride/)).toBeNull();
 
   fireEvent.click(within(section()).getByRole("button", { name: "Add smart trainer" }));
   expect(screen.getByRole("dialog", { name: "Add device" })).toBeTruthy();
@@ -258,7 +258,7 @@ test("a remembered trainer not connected shows Connect, which connects it again 
   const row = within(section()).getAllByRole("listitem")[0] as HTMLElement;
   expect(row.textContent).toContain("KICKR CORE 4F2A · not connected");
   expect(
-    screen.getByText("You need a trainer to ride. You can build workouts without one."),
+    screen.getByText("Connect your trainer to ride. You can build workouts without it."),
   ).toBeTruthy();
 
   fake.connectDevice.mockResolvedValue(
@@ -344,6 +344,35 @@ test("Add device lists the trainers, straps and cadence sensors found, connects 
 
   fireEvent.click(within(sheet).getByRole("button", { name: "Close" }));
   expect(fake.stopSearch).toHaveBeenCalledTimes(1);
+});
+
+test("a forgotten strap found again connects while the search runs and the trainer connects", async () => {
+  fake.startSearch.mockReturnValue(new Promise(() => {}));
+  fake.forgetDevice.mockResolvedValue(answer(simulatedDevices));
+  renderSection(real({ heartRate: { ...trainer({ phase: null }), ...STRAP } }));
+  fireEvent.click(within(section()).getByRole("button", { name: /Heart rate monitor HRM/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Forget device" }));
+  await flush();
+  engineSays(stateWith(simulatedDevices));
+
+  fireEvent.click(within(section()).getByRole("button", { name: "Add device" }));
+  const sheet = screen.getByRole("dialog", { name: "Add device" });
+  searchSays({
+    devices: [
+      { ...KICKR, kinds: ["trainer"] },
+      { ...STRAP, kinds: ["heart_rate"] },
+    ],
+  });
+  const connecting = real({ trainer: trainer({ state: "reconnecting", phase: "connecting" }) });
+  fake.connectDevice.mockResolvedValue(answer(connecting));
+  fireEvent.click(within(sheet).getByRole("button", { name: "Connect KICKR CORE 4F2A" }));
+  await flush();
+  engineSays(stateWith(connecting));
+
+  expect(searchLine(sheet)).toBe("Searching nearby… 2 found");
+  fireEvent.click(within(sheet).getByRole("button", { name: "Connect HRM-Pro 91C0" }));
+  await flush();
+  expect(fake.connectDevice).toHaveBeenLastCalledWith({ kind: "heart_rate", ...STRAP });
 });
 
 test("a device that gives no name is named by its kind and the end of its address", () => {

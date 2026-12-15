@@ -83,7 +83,7 @@ export function DevicesSection() {
       ) : null}
       {devices.trainer !== null && !trainerReady ? (
         <p className={styles.note}>
-          You need a trainer to ride. You can build workouts without one.
+          Connect your trainer to ride. You can build workouts without it.
         </p>
       ) : null}
 

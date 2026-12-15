@@ -1209,7 +1209,7 @@ before, with no Devices section and a one-step welcome.
 - **Rows.** A device connected or connecting opens Device details. One not connected shows
   Connect, which connects the remembered address with no search; its name still opens Device
   details, where it can be forgotten. A kind never added shows Add, which opens the Add device
-  sheet. "You need a trainer to ride" shows while a remembered trainer is not connected: Start
+  sheet. "Connect your trainer to ride" shows while a remembered trainer is not connected: Start
   is refused then. With no trainer remembered the row says rides use the simulated trainer,
   which is true in a build with real devices (not the design's "needed to ride").
 - **Add device** asks for Nearby devices only because the rider opened it (Profile's Add
