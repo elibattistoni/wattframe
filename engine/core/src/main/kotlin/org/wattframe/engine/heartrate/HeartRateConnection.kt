@@ -24,7 +24,7 @@ enum class HeartRateProblem(val wire: String) {
     /** A step of the connection got no answer in time. */
     TIMEOUT("timeout"),
 
-    /** The connection failed or was lost, or a step of it was refused. */
+    /** A connection that was made was lost, or a step of it was refused. */
     LOST("lost"),
 }
 
@@ -227,6 +227,9 @@ class HeartRateConnection(
         var queue: GattQueue? = null
         private var watchdog: Cancellable? = null
 
+        /** The strap answered: from here on a disconnect is a loss. */
+        private var reached = false
+
         private val live: Boolean get() = current === this
 
         fun watch(ms: Long, step: String) {
@@ -253,6 +256,7 @@ class HeartRateConnection(
         }
 
         override fun onConnected() {
+            reached = true
             if (!live || !calm { event("hr_connected", "") }) return
             watch(SETUP_TIMEOUT_MS, "setup")
             if (connection?.discoverServices() != true) failed(HeartRateProblem.LOST, " step=discover")
@@ -260,7 +264,9 @@ class HeartRateConnection(
 
         override fun onDisconnected(status: Int) {
             if (!live) return
-            failed(HeartRateProblem.LOST, " status=$status was=${state.name.lowercase()}")
+            // Before any answer it is Android giving up the attempt, sooner than the link's limit.
+            val why = if (reached) HeartRateProblem.LOST else HeartRateProblem.TIMEOUT
+            failed(why, " status=$status was=${state.name.lowercase()}")
         }
 
         override fun onServicesDiscovered(ok: Boolean) {

@@ -826,6 +826,11 @@ heart rate to the engine. Nothing else is ever written to the strap. Rules, each
   30 s by itself), 45 s in the background (Android never does), 10 s from connected to READY,
   and the queue's 5 s for switching on notifications. A refused step counts as a lost
   connection.
+- **No answer or lost (WF-36).** Android's own give-up arrives as a disconnect, before the
+  35 s are over. A disconnect before the device ever connected is therefore `timeout`
+  (`no_answer` for the trainer), like the link's own limit; one after it connected is `lost`.
+  `problem` is always the last attempt's: a ride that ends while a lost device is being tried
+  again leaves the reason of the last try. The trainer and the cadence sensor do the same.
 - **A device without the Heart Rate service is given up** (`no_heart_rate`), ride or no ride.
 - **A lost strap changes only the heart rate.** The engine records the link's state
   (`hr_link`); the clocks, the target and the ride's state go on. A heart rate older than 3 s
@@ -1204,7 +1209,7 @@ before, with no Devices section and a one-step welcome.
 - **Rows.** A device connected or connecting opens Device details. One not connected shows
   Connect, which connects the remembered address with no search; its name still opens Device
   details, where it can be forgotten. A kind never added shows Add, which opens the Add device
-  sheet. "You need a trainer to ride" shows while a remembered trainer is not connected: Start
+  sheet. "Connect your trainer to ride" shows while a remembered trainer is not connected: Start
   is refused then. With no trainer remembered the row says rides use the simulated trainer,
   which is true in a build with real devices (not the design's "needed to ride").
 - **Add device** asks for Nearby devices only because the rider opened it (Profile's Add

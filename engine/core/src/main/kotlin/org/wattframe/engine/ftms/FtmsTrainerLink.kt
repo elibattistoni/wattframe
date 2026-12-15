@@ -80,10 +80,10 @@ class FtmsTrainerLink(
         /** The attempt could not even start: Bluetooth off, no permission, a bad address. */
         CANNOT_CONNECT,
 
-        /** The device was not found, or did not answer in time. */
+        /** The device was not found, or did not answer before the link or Android gave up. */
         NO_ANSWER,
 
-        /** The connection dropped, or a step of the setup failed. */
+        /** A connection that was made dropped, or a step of the setup failed. */
         LOST,
 
         /** The device has no Fitness Machine Service with data and a control point. Not tried again. */
@@ -612,12 +612,17 @@ class FtmsTrainerLink(
     private inner class Callbacks(private val mine: Int) : GattListener {
         private val current: Boolean get() = mine == generation
 
+        /** The trainer answered: from here on a disconnect is a loss. */
+        private var reached = false
+
         override fun onConnected() {
+            reached = true
             if (current) onConnected(mine)
         }
 
         override fun onDisconnected(status: Int) {
-            if (current) lost(Problem.LOST, "disconnected", "status=$status")
+            // Before any answer it is Android giving up the attempt, sooner than the link's limit.
+            if (current) lost(if (reached) Problem.LOST else Problem.NO_ANSWER, "disconnected", "status=$status")
         }
 
         override fun onServicesDiscovered(ok: Boolean) {

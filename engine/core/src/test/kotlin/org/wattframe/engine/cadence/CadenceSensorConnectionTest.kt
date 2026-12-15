@@ -155,6 +155,33 @@ class CadenceSensorConnectionTest {
     }
 
     @Test
+    fun `an attempt Android gives up before the sensor answered is no answer, a lost connection is lost`() {
+        val r = Rig()
+        // Android's own give-up, after about 30 s: before the link's limit.
+        r.link.connect(sensor)
+        r.time.advance(30_000)
+        r.gatt.last.disconnected(133)
+        assertEquals(LinkState.IDLE, r.link.state)
+        assertEquals(CadenceProblem.TIMEOUT, r.link.problem)
+
+        // It answered, then went during the setup.
+        r.link.connect(sensor)
+        r.gatt.last.connected()
+        r.gatt.last.disconnected(8)
+        assertEquals(CadenceProblem.LOST, r.link.problem)
+
+        // It was in use, then went; the rider's next Connect finds it off.
+        r.link.connect(sensor)
+        r.accept()
+        assertEquals(LinkState.READY, r.link.state)
+        r.gatt.last.disconnected(8)
+        assertEquals(CadenceProblem.LOST, r.link.problem)
+        r.link.connect(sensor)
+        r.gatt.last.disconnected(133)
+        assertEquals(CadenceProblem.TIMEOUT, r.link.problem)
+    }
+
+    @Test
     fun `a failed read of CSC Feature counts as a lost connection, a short one does not`() {
         val r = Rig()
         r.link.setRideActive(true)

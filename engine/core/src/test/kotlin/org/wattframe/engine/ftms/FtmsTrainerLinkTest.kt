@@ -246,6 +246,31 @@ class FtmsTrainerLinkTest {
     }
 
     @Test
+    fun `an attempt Android gives up before the trainer answered is no answer, a lost connection is lost`() {
+        // Android's own give-up, after about 30 s: before the link's limit.
+        link.connect(trainer)
+        time.advance(30_000)
+        client.last.disconnected(133)
+        assertEquals(LinkState.IDLE, link.state)
+        assertEquals(FtmsTrainerLink.Problem.NO_ANSWER, link.problem)
+
+        // It answered, then went during the setup.
+        link.connect(trainer)
+        client.last.connected()
+        client.last.disconnected(8)
+        assertEquals(FtmsTrainerLink.Problem.LOST, link.problem)
+
+        // It was in use, then went; the rider's next Connect finds it off.
+        ready().disconnected(8)
+        assertEquals(LinkState.IDLE, link.state)
+        assertEquals(FtmsTrainerLink.Problem.LOST, link.problem)
+        link.connect(trainer)
+        assertNull(link.problem)
+        client.last.disconnected(133)
+        assertEquals(FtmsTrainerLink.Problem.NO_ANSWER, link.problem)
+    }
+
+    @Test
     fun `a setup that stalls is dropped`() {
         link.connect(trainer)
         val c = client.last
@@ -734,7 +759,8 @@ class FtmsTrainerLinkTest {
         assertEquals(LinkState.RECONNECTING, link.state)
         link.setRideActive(false)
         assertEquals(LinkState.IDLE, link.state)
-        assertEquals(FtmsTrainerLink.Problem.LOST, link.problem)
+        // The last attempt's reason: the trainer did not answer it.
+        assertEquals(FtmsTrainerLink.Problem.NO_ANSWER, link.problem)
         val attempts = client.connections.size
         time.advance(120_000)
         assertEquals(attempts, client.connections.size, "no attempt after the ride")
