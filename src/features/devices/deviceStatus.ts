@@ -39,6 +39,15 @@ export function markOf(
   return now === "not_connected" ? "off" : now;
 }
 
+/**
+ * Whether the ride's trainer is away: not connected, or Bluetooth is off, which Android may
+ * tell the engine later than the app. The simulated trainer needs no Bluetooth.
+ */
+export function trainerAway(state: EngineState, bluetooth: BluetoothState | null): boolean {
+  if (state.trainer !== "ready") return true;
+  return !state.devices.simulated && (bluetooth === "off" || bluetooth === "unavailable");
+}
+
 /** The kinds on the pill, in its order: a cadence sensor only once one was added. */
 export function shownKinds(state: EngineState): DeviceKind[] {
   const always: DeviceKind[] = ["trainer", "heart_rate"];

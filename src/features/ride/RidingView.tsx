@@ -2,12 +2,22 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useProfile } from "../../app/ProfileContext";
 import { useRideSettings } from "../../app/RideSettingsContext";
 import { formatDuration, percentOfFtp, zoneOfWatts } from "../../domain/workout";
+import type { BluetoothState } from "../../platform/devices";
 import { engine, type EngineState } from "../../platform/engine";
-import { StepButton } from "../../ui/Button";
-import { CheckIcon } from "../../ui/icons";
+import { SmallButton, StepButton } from "../../ui/Button";
 import { ZoneTag } from "../../ui/ZoneBadge";
-import { InfoIcon, PauseIcon, PlayIcon, StopIcon, WarningIcon } from "./rideIcons";
-import { modeName, PausedSheet, PauseOrEndSheet, rideTime } from "./RideSheets";
+import { markOf, trainerAway } from "../devices/deviceStatus";
+import { PauseIcon, PlayIcon, StopIcon } from "./rideIcons";
+import { HoldNotice, StrapNotice } from "./RideNotice";
+import { PausedSheet, PauseOrEndSheet } from "./RideSheets";
+import {
+  modeName,
+  REFUSED_AGAIN,
+  RESUME_TEXTS,
+  rideTime,
+  TRAINER_NOT_CONNECTED,
+} from "./rideTexts";
+import { useRefusedAgain } from "./useRefusedAgain";
 import { useRideCommand } from "./useRideCommand";
 import { useTargetStep } from "./useTargetStep";
 import { followZone, inZoneMs, type ZoneClock } from "./zoneClock";
@@ -34,6 +44,14 @@ function Measured({ value, unit }: { value: number | null; unit: string }) {
   );
 }
 
+interface RidingViewProps {
+  state: EngineState;
+  /** The phone's Bluetooth; null until read. Without it no real device is there. */
+  bluetooth: BluetoothState | null;
+  /** Opens the Devices sheet over the ride. */
+  onOpenDevices: () => void;
+}
+
 /**
  * The Ride view while a ride exists. In plan mode the workout takes the top of the view
  * (`PlannedRide`, board 3); the buttons, the notices and the sheets are the same.
@@ -45,9 +63,9 @@ function Measured({ value, unit }: { value: number | null; unit: string }) {
  * There is no End button: Pause opens "Pause or end?". A ride paused by the rider shows the
  * Paused sheet, which nothing dismisses. A ride on hold (the app was interrupted, or the
  * trainer was lost) is not paused by the rider: it says why, and offers Resume and End and
- * save on the view itself.
+ * save on the view itself. A lost heart rate monitor stops nothing: a notice says so.
  */
-export function RidingView({ state }: { state: EngineState }) {
+export function RidingView({ state, bluetooth, onOpenDevices }: RidingViewProps) {
   const { ftp } = useProfile().profile;
   const running = state.state === "running";
   const hold = state.state === "hold";
@@ -93,21 +111,37 @@ export function RidingView({ state }: { state: EngineState }) {
   if (nextTotals !== totals) setTotals(nextTotals);
 
   /** "Shown while riding": a rider's choice of values, and the sheet that changes it. */
-  const { metrics } = useRideSettings().settings;
+  const { settings } = useRideSettings();
+  const metrics = settings.metrics;
   const [choosing, setChoosing] = useState(false);
   // Like "Pause or end?", the sheet is for a running ride: a pause or a hold closes it, so
   // it never covers the Paused sheet, nor the hold reason with Resume and End and save.
   if (choosing && !running) setChoosing(false);
 
   const holdCommand = useRideCommand(state);
+  const refusedAgain = useRefusedAgain(state);
+  const problem = holdCommand.problem ?? (refusedAgain ? REFUSED_AGAIN : null);
+
+  // One notice at a time: why the ride is on hold matters more than a lost strap. On a paused
+  // ride nothing "continues": the status pill and the missing pulse show it.
+  const strapLost = running && markOf(state, "heart_rate", bluetooth) === "lost";
+  const notice = (
+    <div className={styles.notice}>
+      {hold ? <HoldNotice state={state} bluetooth={bluetooth} /> : null}
+      {/* On the page all along, so a screen reader hears the notice when it comes. */}
+      <div role="status">{strapLost ? <StrapNotice bluetooth={bluetooth} /> : null}</div>
+    </div>
+  );
+  const target = targetLine(state, bluetooth);
 
   const ride = (
     <section className={styles.ride}>
       {state.mode === "plan" ? (
         <PlannedRide
           state={state}
-          notice={hold ? <HoldNotice state={state} /> : null}
-          target={targetLine(state)}
+          notice={notice}
+          showGraph={!hold && !strapLost}
+          target={target}
           energyKj={energyKj(nextTotals)}
           onChooseShown={running ? () => setChoosing(true) : null}
         />
@@ -128,7 +162,7 @@ export function RidingView({ state }: { state: EngineState }) {
             />
           </div>
 
-          {hold ? <HoldNotice state={state} /> : null}
+          {notice}
 
           <div className={styles.top}>
             <dl className={styles.power}>
@@ -139,7 +173,7 @@ export function RidingView({ state }: { state: EngineState }) {
               </dd>
             </dl>
             <div className={styles.aside}>
-              <p className={styles.target}>{targetLine(state)}</p>
+              <p className={styles.target}>{target}</p>
               {zone && !hold ? <ZoneTag zone={zone} /> : null}
             </div>
           </div>
@@ -194,10 +228,15 @@ export function RidingView({ state }: { state: EngineState }) {
       )}
 
       <div className={styles.actions}>
-        {holdCommand.problem ? (
-          <p role="alert" className={styles.problem}>
-            {holdCommand.problem}
-          </p>
+        {problem ? (
+          <div className={styles.refused}>
+            <p role="alert" className={styles.problem}>
+              {problem}
+            </p>
+            {problem === TRAINER_NOT_CONNECTED && state.devices.available ? (
+              <SmallButton onClick={onOpenDevices}>Devices</SmallButton>
+            ) : null}
+          </div>
         ) : null}
         {hold ? (
           <>
@@ -206,15 +245,11 @@ export function RidingView({ state }: { state: EngineState }) {
               type="button"
               className={`${styles.button} ${styles.primary}`}
               disabled={holdCommand.busy}
-              onClick={() =>
-                void holdCommand.run(() => engine.resume(), {
-                  failed: "The ride could not resume. Try again.",
-                  refused: ({ state: after }) =>
-                    after.trainer !== "ready"
-                      ? "The trainer is not connected yet."
-                      : "The ride did not resume. Make sure WattFrame is on the screen and try again.",
-                })
-              }
+              // The trainer is being asked for control: the ride runs if it grants it.
+              aria-disabled={state.resuming || undefined}
+              onClick={() => {
+                if (!state.resuming) void holdCommand.run(() => engine.resume(), RESUME_TEXTS);
+              }}
             >
               <PlayIcon />
               Resume
@@ -254,7 +289,9 @@ export function RidingView({ state }: { state: EngineState }) {
       {asking && running ? (
         <PauseOrEndSheet state={state} onClose={() => setAsking(false)} />
       ) : null}
-      {state.state === "paused" ? <PausedSheet state={state} /> : null}
+      {state.state === "paused" ? (
+        <PausedSheet state={state} bluetooth={bluetooth} onOpenDevices={onOpenDevices} />
+      ) : null}
       {choosing ? (
         <ShownWhileRidingSheet
           mode={state.mode === "plan" ? "plan" : "free"}
@@ -276,10 +313,12 @@ export function RidingView({ state }: { state: EngineState }) {
 
 /**
  * "Target 170 W"; on hold, what Resume will apply: the trainer no longer holds it (it was
- * lost, or the engine released it).
+ * lost, the engine released it, or another app took it). While the trainer is away, that
+ * nothing comes from it.
  */
-function targetLine(state: EngineState): React.ReactNode {
+function targetLine(state: EngineState, bluetooth: BluetoothState | null): React.ReactNode {
   const watts = state.targetW === null ? "—" : `${state.targetW} W`;
+  if (state.state === "hold" && trainerAway(state, bluetooth)) return "No data from trainer";
   if (state.state === "hold") {
     return (
       <>
@@ -291,57 +330,6 @@ function targetLine(state: EngineState): React.ReactNode {
     <>
       Target <strong>{watts}</strong>
     </>
-  );
-}
-
-/** Why a ride is on hold, above the power (Android boards 18 and 20, and Ride v1 board 6). */
-function HoldNotice({ state }: { state: EngineState }) {
-  const at = rideTime(state);
-  if (state.holdReason === "interrupted") {
-    return (
-      <div role="status" className={styles.notice}>
-        <span className={styles.noticeIcon}>
-          <InfoIcon />
-        </span>
-        <span className={styles.noticeText}>
-          <strong>Ride paused at {at}</strong>
-          <span>WattFrame was interrupted · Resume when you are ready</span>
-        </span>
-      </div>
-    );
-  }
-  if (state.holdReason === "trainer_disconnected" && state.trainer === "ready") {
-    return (
-      <div role="status" className={styles.notice}>
-        <span className={`${styles.noticeIcon} ${styles.positive}`}>
-          <CheckIcon size={20} />
-        </span>
-        <span className={styles.noticeText}>
-          <strong>Trainer reconnected</strong>
-          <span>Paused at {at} · Resume when you are ready</span>
-        </span>
-      </div>
-    );
-  }
-  return (
-    <div role="alert" className={`${styles.notice} ${styles.alert}`}>
-      <span className={`${styles.noticeIcon} ${styles.danger}`}>
-        <WarningIcon />
-      </span>
-      <span className={styles.noticeText}>
-        {state.holdReason === "trainer_silent" ? (
-          <>
-            <strong>The trainer stopped sending data</strong>
-            <span>Paused at {at} · Resume when it sends again</span>
-          </>
-        ) : (
-          <>
-            <strong>Trainer connection lost</strong>
-            <span>Paused at {at} · reconnecting…</span>
-          </>
-        )}
-      </span>
-    </div>
   );
 }
 

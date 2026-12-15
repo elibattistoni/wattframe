@@ -299,9 +299,7 @@ test("a ride on hold says why and how long is left in the block", async () => {
 
   expect(screen.getByRole("alert").textContent).toContain("Trainer connection lost");
   expect(screen.getByText("Left in block")).toBeTruthy();
-  expect(screen.getByText("189 W", { selector: "strong" }).parentElement?.textContent).toBe(
-    "189 W after Resume",
-  );
+  expect(screen.getByText("No data from trainer")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Resume" })).toBeTruthy();
 });
 

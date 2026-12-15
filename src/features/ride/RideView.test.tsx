@@ -1497,16 +1497,17 @@ test("the warm-up tile asks first and starts the start's warm-up; the cool-down 
 });
 
 test("when the warm-up ends the view says so, and the power stays", () => {
+  const rideIn = () => within(screen.getByRole("region", { name: "Ride in" }));
   renderRide({ state: riding({ stepLabel: "warm-up", targetW: 150, stepRemainingMs: 20_000 }) });
-  expect(screen.getByRole("status").textContent).toBe("");
+  expect(rideIn().getByRole("status").textContent).toBe("");
 
   engineSays(riding({ stepLabel: "warm-up", targetW: 154, stepRemainingMs: null }));
-  expect(screen.getByRole("status").textContent).toBe("Warm-up done · holding 154 W");
+  expect(rideIn().getByRole("status").textContent).toBe("Warm-up done · holding 154 W");
   // The ride is now in the zone of the power held.
   expect(tile(/Endurance/).getAttribute("aria-checked")).toBe("true");
 
   engineSays(riding({ stepIndex: 1, stepLabel: "Z2", targetW: 159, stepRemainingMs: null }));
-  expect(screen.getByRole("status").textContent).toBe("");
+  expect(rideIn().getByRole("status").textContent).toBe("");
 });
 
 // "This ride so far".

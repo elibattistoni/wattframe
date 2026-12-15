@@ -26,9 +26,9 @@ interface RideViewProps {
   onSaved?: (rideId: string) => void;
   /** The Ride ready view's "Planned workout" tab. */
   plan: PlannedPanelProps;
-  /** The Ride ready view's "Connect" while the trainer is not connected: the Devices sheet. */
+  /** The Devices sheet: "Connect" before a ride, "Devices" on a paused ride or one on hold. */
   onOpenDevices: () => void;
-  /** The phone's Bluetooth: a real trainer cannot start a ride without it. Null until read. */
+  /** The phone's Bluetooth: no real device is there without it. Null until read. */
   bluetooth: BluetoothState | null;
 }
 
@@ -109,7 +109,12 @@ export function RideView({ onSaved, plan, onOpenDevices, bluetooth }: RideViewPr
       >
         {riding ? (
           // Another ride is another view: its sheets and its stepper do not carry over.
-          <RidingView key={state.rideId} state={state} />
+          <RidingView
+            key={state.rideId}
+            state={state}
+            bluetooth={bluetooth}
+            onOpenDevices={onOpenDevices}
+          />
         ) : landing ? null : (
           <RideReadyView
             saved={savedOf(ending)}
