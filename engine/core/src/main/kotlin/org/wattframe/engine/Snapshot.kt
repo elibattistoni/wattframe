@@ -44,6 +44,12 @@ data class Snapshot(
     val cadenceSensor: LinkState? = null,
     /** Where [cadenceRpm] comes from; null until the trainer was first READY. */
     val cadenceSource: CadenceSource? = null,
+    /**
+     * The rider's Resume waits for the trainer to grant control: the ride is still paused or
+     * on hold. It runs once control is granted; a refusal puts or keeps it on hold
+     * ([HoldReason.CONTROL_UNAVAILABLE]).
+     */
+    val resuming: Boolean = false,
 )
 
 /** How a ride ended, handed to the listener once. */

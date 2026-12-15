@@ -511,6 +511,7 @@ class SessionEngine(
             trainer = trainer.state, heartRate = heartRate?.state,
             rows = r.rows, missedSeconds = r.missedSeconds, logErrors = r.logErrors,
             cadenceSensor = cadence?.state, cadenceSource = cadenceSource,
+            resuming = r.resuming,
         )
     }
 

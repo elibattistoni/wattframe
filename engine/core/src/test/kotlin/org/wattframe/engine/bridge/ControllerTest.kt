@@ -110,7 +110,7 @@ class ControllerTest {
                 "rideId", "state", "holdReason", "mode", "sessionMs", "workoutMs", "totalMs", "stepIndex",
                 "stepCount", "stepLabel", "stepElapsedMs", "stepRemainingMs", "targetW", "appliedW", "powerW",
                 "cadenceRpm", "heartRateBpm", "trainer", "heartRate", "cadenceSensor", "cadenceSource", "rows",
-                "missedSeconds", "writeErrors", "starting", "lastEnded", "devices",
+                "missedSeconds", "writeErrors", "starting", "resuming", "lastEnded", "devices",
             ),
             state.keys,
         )

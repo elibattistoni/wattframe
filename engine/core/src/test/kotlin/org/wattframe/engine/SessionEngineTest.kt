@@ -1600,12 +1600,14 @@ class SessionEngineTest {
         assertTrue(b.engine.resume())
         // Until control is granted the ride stays as it was, and nothing more is sent.
         assertEquals(RideState.PAUSED, b.snap.state)
+        assertTrue(b.snap.resuming)
         assertFalse(b.engine.resume())
         assertEquals(1, b.trainer.controlRequests)
         assertEquals(listOf(100), b.trainer.targetsReceived)
 
         b.time.advance(100)
         assertEquals(RideState.RUNNING, b.snap.state)
+        assertFalse(b.snap.resuming)
         assertEquals(listOf(100, 100), b.trainer.targetsReceived)
         b.time.advance(100)
         assertEquals(100, b.snap.appliedW)
@@ -1637,6 +1639,43 @@ class SessionEngineTest {
         assertEquals(2, b.trainer.controlRequests)
         assertEquals(RideState.RUNNING, b.snap.state)
         assertEquals(100, b.snap.appliedW)
+    }
+
+    @Test
+    fun `a ride held for control stays held when Resume is refused again, and says when it waits`() {
+        val b = Bench()
+        b.startPlan(steady(60, 100))
+        b.time.advance(2_000)
+        b.trainer.loseControl()
+        assertFalse(b.snap.resuming)
+
+        b.trainer.answerNextControlWith(ControlResult.NOT_PERMITTED)
+        assertTrue(b.engine.resume())
+        assertEquals(RideState.HOLD, b.snap.state)
+        assertTrue(b.snap.resuming)
+
+        b.time.advance(300)
+        assertFalse(b.snap.resuming)
+        assertEquals(RideState.HOLD, b.snap.state)
+        assertEquals(HoldReason.CONTROL_UNAVAILABLE, b.snap.holdReason)
+        assertEquals(2_000, b.snap.workoutMs)
+        assertNull(b.snap.appliedW)
+        assertEquals(listOf(100), b.trainer.targetsReceived)
+        // The trainer is connected: what it and the strap measure is still there.
+        assertNotNull(b.snap.powerW)
+    }
+
+    @Test
+    fun `a trainer lost while Resume waits for control ends the wait`() {
+        val b = Bench()
+        b.startPlan(steady(60, 100))
+        b.time.advance(2_000)
+        b.trainer.loseControl()
+        assertTrue(b.engine.resume())
+        assertTrue(b.snap.resuming)
+        b.trainer.disconnect()
+        assertFalse(b.snap.resuming)
+        assertEquals(RideState.HOLD, b.snap.state)
     }
 
     @Test

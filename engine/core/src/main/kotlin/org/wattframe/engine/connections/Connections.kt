@@ -33,7 +33,7 @@ data class DeviceStatus(
 
 /** The devices as the interface sees them. */
 data class DevicesStatus(
-    /** Whether this build connects real devices at all (debug builds until WF-24). */
+    /** Whether this build connects real devices at all (debug builds until WF-29). */
     val available: Boolean,
     /** Whether rides use the simulated trainer and heart rate: no real trainer is remembered. */
     val simulated: Boolean,
