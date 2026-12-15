@@ -83,6 +83,8 @@ function renderReady() {
           <CompletedRidesProvider store={store} source={noRides}>
             <EngineProvider>
               <RideReadyView
+                onOpenDevices={() => undefined}
+                bluetooth="on"
                 plan={{
                   workoutId: null,
                   onPick: () => undefined,

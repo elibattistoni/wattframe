@@ -411,8 +411,10 @@ test("with a real trainer remembered but not connected, nothing connects by itse
   });
   await openRide(page);
   // Not the simulated trainer, so no line about it, and no fallback to it.
-  await expect(page.getByText(/rides with a simulated trainer/)).toHaveCount(0);
-  await expect(page.getByText("Waiting for the trainer to connect.")).toBeVisible();
+  await expect(page.getByText("Simulated trainer", { exact: true })).toHaveCount(0);
+  const start = page.getByRole("button", { name: "Start free ride" });
+  await expect(page.getByText("Connect your trainer to start.")).toBeVisible();
   await page.waitForTimeout(2_000);
-  await expect(page.getByText("Waiting for the trainer to connect.")).toBeVisible();
+  await expect(page.getByText("Connect your trainer to start.")).toBeVisible();
+  await expect(start).toBeDisabled();
 });

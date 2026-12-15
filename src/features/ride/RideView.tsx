@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useEngine } from "../../app/EngineContext";
 import { useRideSettings } from "../../app/RideSettingsContext";
+import type { BluetoothState } from "../../platform/devices";
 import type { RideEnded } from "../../platform/engine";
 import { ViewTitle } from "../../ui/ViewTitle";
 import type { PlannedPanelProps } from "./PlannedPanel";
@@ -25,9 +26,13 @@ interface RideViewProps {
   onSaved?: (rideId: string) => void;
   /** The Ride ready view's "Planned workout" tab. */
   plan: PlannedPanelProps;
+  /** The Ride ready view's "Connect" while the trainer is not connected: the Devices sheet. */
+  onOpenDevices: () => void;
+  /** The phone's Bluetooth: a real trainer cannot start a ride without it. Null until read. */
+  bluetooth: BluetoothState | null;
 }
 
-export function RideView({ onSaved, plan }: RideViewProps) {
+export function RideView({ onSaved, plan, onOpenDevices, bluetooth }: RideViewProps) {
   const { state } = useEngine();
   const { settings, chooseMode } = useRideSettings();
   const riding = state !== null && state.state !== "none";
@@ -106,7 +111,13 @@ export function RideView({ onSaved, plan }: RideViewProps) {
           // Another ride is another view: its sheets and its stepper do not carry over.
           <RidingView key={state.rideId} state={state} />
         ) : landing ? null : (
-          <RideReadyView saved={savedOf(ending)} onStart={() => setEnding(null)} plan={plan} />
+          <RideReadyView
+            saved={savedOf(ending)}
+            onStart={() => setEnding(null)}
+            plan={plan}
+            onOpenDevices={onOpenDevices}
+            bluetooth={bluetooth}
+          />
         )}
       </div>
     </>

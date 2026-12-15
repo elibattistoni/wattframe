@@ -6,7 +6,16 @@ export interface IconProps {
   size?: number;
 }
 
-function Stroke({ size = 22, children }: IconProps & { children: React.ReactNode }) {
+/** The icons of the device status pill: crossed out while what they stand for is off. */
+interface SlashableIconProps extends IconProps {
+  slashed?: boolean;
+}
+
+function Stroke({
+  size = 22,
+  slashed = false,
+  children,
+}: SlashableIconProps & { children: React.ReactNode }) {
   return (
     <svg
       width={size}
@@ -20,6 +29,7 @@ function Stroke({ size = 22, children }: IconProps & { children: React.ReactNode
       aria-hidden="true"
     >
       {children}
+      {slashed ? <path d="M3 3l18 18" /> : null}
     </svg>
   );
 }
@@ -299,7 +309,7 @@ export function BellIcon(props: IconProps) {
 }
 
 /** A smart trainer: Profile's Devices rows and the Add device sheet. */
-export function TrainerIcon(props: IconProps) {
+export function TrainerIcon(props: SlashableIconProps) {
   return (
     <Stroke {...props}>
       <circle cx="6" cy="17" r="3" />
@@ -311,7 +321,7 @@ export function TrainerIcon(props: IconProps) {
 }
 
 /** A heart rate monitor: Profile's Devices rows and the Add device sheet. */
-export function HeartIcon(props: IconProps) {
+export function HeartIcon(props: SlashableIconProps) {
   return (
     <Stroke {...props}>
       <path d="M19.5 12.6 12 20l-7.5-7.4A4.6 4.6 0 0 1 12 6.5a4.6 4.6 0 0 1 7.5 6.1z" />
@@ -320,7 +330,7 @@ export function HeartIcon(props: IconProps) {
 }
 
 /** A cadence sensor (a crank and its pedal): Profile's Devices rows and the Add device sheet. */
-export function CadenceIcon(props: IconProps) {
+export function CadenceIcon(props: SlashableIconProps) {
   return (
     <Stroke {...props}>
       <circle cx="12" cy="12" r="7" />
@@ -329,10 +339,10 @@ export function CadenceIcon(props: IconProps) {
   );
 }
 
-/** Bluetooth: the Add device sheet's notes on the permission and on Bluetooth off. */
-export function BluetoothIcon({ size = 20 }: IconProps) {
+/** Bluetooth: the device status pill, and the sheets' notes on the permission and Bluetooth off. */
+export function BluetoothIcon({ size = 20, slashed }: SlashableIconProps) {
   return (
-    <Stroke size={size}>
+    <Stroke size={size} slashed={slashed}>
       <path d="m7 7 10 10-5 5V2l5 5L7 17" />
     </Stroke>
   );

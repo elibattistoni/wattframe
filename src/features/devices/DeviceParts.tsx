@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef, type FocusEvent } from "react";
 import type { DeviceKind } from "../../platform/engine";
-import { CadenceIcon, HeartIcon, TrainerIcon } from "../../ui/icons";
+import { BluetoothIcon, CadenceIcon, HeartIcon, TrainerIcon } from "../../ui/icons";
 import { STANDING_TEXT, type Standing } from "./deviceTexts";
 import styles from "./DeviceParts.module.css";
 
@@ -16,6 +16,20 @@ export function DeviceIcon({ kind }: { kind: DeviceKind }) {
         <CadenceIcon />
       )}
     </span>
+  );
+}
+
+/** The sheets' note about the permission or Bluetooth: a card with the Bluetooth icon. */
+export function BluetoothNote({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className={styles.note}>
+      <span className={styles.noteIcon}>
+        <BluetoothIcon />
+      </span>
+      <p className={styles.noteText}>
+        <strong className={styles.noteTitle}>{title}</strong> {children}
+      </p>
+    </div>
   );
 }
 

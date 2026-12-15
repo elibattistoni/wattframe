@@ -1,0 +1,50 @@
+/* Above Start in the Ride ready view: canvas board "Ride ready, trainer not connected". */
+
+/* Empty while the trainer is ready: it then takes no room in the Start bar's 10 px gaps. */
+.place:empty {
+  margin-bottom: -10px;
+}
+
+.notice {
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-button);
+  background: var(--color-surface);
+}
+
+.icon {
+  flex: none;
+  display: inline-flex;
+  color: var(--color-text-muted);
+}
+
+.texts {
+  flex: 1;
+  min-width: 0;
+}
+
+.texts,
+.demo {
+  font: var(--text-detail);
+  color: var(--color-text-muted);
+}
+
+.title {
+  display: block;
+  font: var(--text-body);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+/* One line: the bar it sits in is pinned over the choices. */
+.demo {
+  text-align: center;
+}
+
+.demo strong {
+  font-weight: 600;
+  color: var(--color-text);
+}

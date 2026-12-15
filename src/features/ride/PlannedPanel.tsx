@@ -14,11 +14,13 @@ import { SecondaryButton } from "../../ui/Button";
 import { ChevronRightIcon } from "../../ui/icons";
 import { Message } from "../../ui/Message";
 import { EditFtpSheet } from "../profile/EditFtpSheet";
+import type { BluetoothState } from "../../platform/devices";
 import type { Workout } from "../../storage/workoutFiles";
 import { ProfileGraph } from "../workouts/ProfileGraph";
 import { planRequest, START_REFUSED, startFailed, type RideWorkout } from "./planStart";
 import type { BeforeStart } from "./RideAlertsSheet";
 import { PlayIcon } from "./rideIcons";
+import { checkTrainer, START_HINT, TrainerNotice } from "./TrainerCheck";
 import shared from "./RideReadyView.module.css";
 import styles from "./PlannedPanel.module.css";
 
@@ -54,6 +56,10 @@ interface PlannedPanelOwnProps extends PlannedPanelProps {
   onStart?: () => void;
   /** The Ride alerts gate both tabs share (`RideReadyView`): whether the ride may start. */
   beforeStart: BeforeStart;
+  /** "Connect" while the trainer is not connected: the Devices sheet. */
+  onOpenDevices: () => void;
+  /** The phone's Bluetooth; null until read. */
+  bluetooth: BluetoothState | null;
   /**
    * The tab is the one shown. Both tabs stay mounted: the hidden one does not read the
    * completed rides for the recent workouts' "Done …".
@@ -75,6 +81,8 @@ export function PlannedPanel({
   saved = null,
   onStart,
   beforeStart,
+  onOpenDevices,
+  bluetooth,
   shown = true,
 }: PlannedPanelOwnProps) {
   const { profile, saveFtp } = useProfile();
@@ -91,12 +99,12 @@ export function PlannedPanel({
   // Why the last start did not happen, for the workout it was for: choosing another one
   // makes it old news.
   const [problem, setProblem] = useState<{ id: string; text: string } | null>(null);
-  const trainerReady = state === null || state.trainer === "ready";
+  const trainer = checkTrainer(state, bluetooth);
 
   async function start() {
     // While a start is on its way a tap does nothing: its answer belongs to the workout it
     // was sent for, maybe not the one chosen now (EngineProvider still sends one start).
-    if (starting || !chosen || chosenKey === null || ftp === null || !trainerReady) return;
+    if (starting || !chosen || chosenKey === null || ftp === null || trainer !== "usable") return;
     const workout = chosen;
     const key = chosenKey;
     setProblem(null);
@@ -181,17 +189,12 @@ export function PlannedPanel({
             {shownProblem}
           </p>
         ) : null}
-        <p className={shared.hint}>
-          {!chosen
-            ? "Choose a workout to start."
-            : trainerReady
-              ? "Start pedalling first. Resistance builds over 3 seconds."
-              : "Waiting for the trainer to connect."}
-        </p>
+        <TrainerNotice state={state} onOpenDevices={onOpenDevices} bluetooth={bluetooth} />
+        <p className={shared.hint}>{chosen ? START_HINT[trainer] : "Choose a workout to start."}</p>
         <button
           type="button"
           className={shared.start}
-          disabled={!chosen || !trainerReady}
+          disabled={!chosen || trainer !== "usable"}
           // While the start is on its way the button keeps its look and the focus.
           aria-disabled={starting || undefined}
           onClick={() => void start()}

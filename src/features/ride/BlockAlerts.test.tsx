@@ -138,6 +138,8 @@ async function renderRide(state: EngineState, blockAlerts = true) {
           <CompletedRidesProvider store={store} source={noRides}>
             <EngineProvider>
               <RideView
+                onOpenDevices={() => undefined}
+                bluetooth="on"
                 plan={{
                   workoutId: null,
                   onPick: () => undefined,

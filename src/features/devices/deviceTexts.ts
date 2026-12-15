@@ -3,7 +3,8 @@ import type { DeviceKind, Devices, RememberedDevice } from "../../platform/engin
 
 /**
  * What the device screens say about a device (R0.3 slice 8): Profile's Devices rows, the Add
- * device sheet, Device details and the first launch's "Connect your trainer".
+ * device sheet, Device details, the first launch's "Connect your trainer" and the Devices
+ * sheet of the status pill (slice 9).
  */
 
 /** The kinds the rider can connect, in the order the screens list them. */
@@ -14,6 +15,19 @@ export const KIND_TITLE: Record<DeviceKind, string> = {
   heart_rate: "Heart rate monitor",
   cadence: "Cadence sensor",
 };
+
+/** What a kind's row says when nothing of it was added. */
+export const NOT_ADDED: Record<DeviceKind, string> = {
+  // Not the design's "needed to ride": in a build with real devices, rides use the simulated
+  // trainer until a real one is added (slice 7).
+  trainer: "Not added · rides use the simulated trainer",
+  heart_rate: "Not added · optional",
+  cadence: "Not added · optional, for a trainer without cadence",
+};
+
+/** What Turn on Bluetooth says when Android's own dialog could not be opened. */
+export const BLUETOOTH_FAILED =
+  "Couldn’t ask Android to turn on Bluetooth. Turn it on in Quick Settings.";
 
 /** Before the last four hex digits of the address, for a device that gives no name. */
 const UNNAMED: Record<DeviceKind, string> = {
