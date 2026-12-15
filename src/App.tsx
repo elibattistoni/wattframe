@@ -9,6 +9,7 @@ import { RideSettingsProvider, useRideSettings } from "./app/RideSettingsContext
 import { useWorkouts, WorkoutsProvider } from "./app/WorkoutsContext";
 import { workoutFtp } from "./domain/ftp";
 import { BuilderView } from "./features/builder/BuilderView";
+import { DevicePill } from "./features/devices/DevicePill";
 import { ProfileView } from "./features/profile/ProfileView";
 import { InterruptedRides } from "./features/ride/InterruptedRideSheet";
 import { RideView } from "./features/ride/RideView";
@@ -100,6 +101,10 @@ function Shell() {
     }
   }, [rideOn, nav.destination, nav.openWorkout, nav.picking]);
 
+  // The Devices sheet, over whatever view is open: the status pill opens it, and the Ride
+  // ready view's Connect.
+  const [devicesOpen, setDevicesOpen] = useState(false);
+
   // System back during a ride does nothing to it: a short note says how to stop.
   const [backNote, setBackNote] = useState(0);
   useEffect(() => {
@@ -188,7 +193,17 @@ function Shell() {
                 ? { label: "Ride", onClick: () => dispatch({ type: "cancelPick" }) }
                 : undefined
         }
-      />
+      >
+        <DevicePill
+          open={devicesOpen}
+          onOpen={() => setDevicesOpen(true)}
+          onClose={() => setDevicesOpen(false)}
+          onManage={() => {
+            setDevicesOpen(false);
+            go("profile");
+          }}
+        />
+      </TopBar>
       <main ref={viewRef} className={styles.view}>
         {open && ftp !== null ? (
           <PlannedWorkoutView
@@ -253,6 +268,7 @@ function Shell() {
         ) : nav.destination === "ride" ? (
           <RideView
             onSaved={(id) => dispatch({ type: "rideSaved", id, how: "ended" })}
+            onOpenDevices={() => setDevicesOpen(true)}
             plan={{
               workoutId: nav.rideWorkout,
               rideAgain: nav.rideAgain,

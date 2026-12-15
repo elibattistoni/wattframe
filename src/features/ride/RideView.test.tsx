@@ -160,7 +160,7 @@ function renderRide({
         <RideSettingsProvider store={store} initial={settings}>
           <CompletedRidesProvider store={store} source={rides}>
             <EngineProvider>
-              <RideView onSaved={onSaved} plan={noPlan} />
+              <RideView onOpenDevices={() => undefined} onSaved={onSaved} plan={noPlan} />
             </EngineProvider>
           </CompletedRidesProvider>
         </RideSettingsProvider>
@@ -366,10 +366,11 @@ test("Start waits while the trainer is not connected", () => {
   expect(screen.getByText("Waiting for the trainer to connect.")).toBeTruthy();
 });
 
-test("the simulated-trainer line shows only while rides use the simulated trainer", () => {
-  const line = /rides with a simulated trainer/;
+test("the demo label shows on both tabs, only while rides use the simulated trainer", () => {
+  const line = "Simulated trainer";
   renderRide();
-  expect(screen.queryByText(line)).toBeTruthy();
+  // On both tabs; the hidden one is mounted too.
+  expect(screen.queryAllByText(line)).toHaveLength(2);
   engineSays({
     ...noRide,
     devices: {
@@ -468,7 +469,7 @@ test("leaving the Ride tab while a start is on its way and coming back does not 
         <button type="button" onClick={() => setAway((was) => !was)}>
           Elsewhere
         </button>
-        {away ? null : <RideView plan={noPlan} />}
+        {away ? null : <RideView onOpenDevices={() => undefined} plan={noPlan} />}
       </>
     );
   }

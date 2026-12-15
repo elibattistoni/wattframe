@@ -138,6 +138,7 @@ async function renderRide(state: EngineState, blockAlerts = true) {
           <CompletedRidesProvider store={store} source={noRides}>
             <EngineProvider>
               <RideView
+                onOpenDevices={() => undefined}
                 plan={{
                   workoutId: null,
                   onPick: () => undefined,

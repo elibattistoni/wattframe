@@ -12,6 +12,7 @@ import { useRideAlertsGate, type BeforeStart } from "./RideAlertsSheet";
 import { freeRideInfo, freeTarget, WARM_UP, warmUpWatts, type FreeStart } from "./freeStart";
 import { START_REFUSED, startFailed } from "./planStart";
 import { PlayIcon, WarmUpShape } from "./rideIcons";
+import { checkTrainer, START_HINT, TrainerNotice } from "./TrainerCheck";
 import styles from "./RideReadyView.module.css";
 
 const TABS: { mode: RideReadyMode; label: string }[] = [
@@ -37,6 +38,8 @@ interface RideReadyViewProps {
   onStart?: () => void;
   /** The "Planned workout" tab: the workout chosen and the ways to choose another. */
   plan: PlannedPanelProps;
+  /** "Connect" while the trainer is not connected: the Devices sheet. */
+  onOpenDevices: () => void;
 }
 
 /**
@@ -45,7 +48,7 @@ interface RideReadyViewProps {
  * starts (the warm-up, or steady in a zone) and starts it. Without an FTP, Start asks for
  * one first: every watt target comes from it.
  */
-export function RideReadyView({ saved = null, onStart, plan }: RideReadyViewProps) {
+export function RideReadyView({ saved = null, onStart, plan, onOpenDevices }: RideReadyViewProps) {
   const id = useId();
   const { settings, chooseMode } = useRideSettings();
   const { state } = useEngine();
@@ -113,6 +116,7 @@ export function RideReadyView({ saved = null, onStart, plan }: RideReadyViewProp
               saved={item === mode ? saved : null}
               onStart={onStart}
               beforeStart={rideAlerts.beforeStart}
+              onOpenDevices={onOpenDevices}
             />
           ) : (
             <PlannedPanel
@@ -120,6 +124,7 @@ export function RideReadyView({ saved = null, onStart, plan }: RideReadyViewProp
               saved={item === mode ? saved : null}
               onStart={onStart}
               beforeStart={rideAlerts.beforeStart}
+              onOpenDevices={onOpenDevices}
               shown={item === mode}
             />
           )}
@@ -134,7 +139,8 @@ function FreeRidePanel({
   saved,
   onStart,
   beforeStart,
-}: Pick<RideReadyViewProps, "saved" | "onStart"> & { beforeStart: BeforeStart }) {
+  onOpenDevices,
+}: Pick<RideReadyViewProps, "saved" | "onStart" | "onOpenDevices"> & { beforeStart: BeforeStart }) {
   const name = useId();
   const { profile, saveFtp } = useProfile();
   const { state, refresh, startRide, starting } = useEngine();
@@ -146,9 +152,7 @@ function FreeRidePanel({
 
   // The trainer must be connected before a ride can start. The simulated one is connected
   // when the app starts; a real one by the rider. Until the state is read, the engine decides.
-  const trainerReady = state === null || state.trainer === "ready";
-  // Until the state is read, the simulated trainer, as on a phone without a real one.
-  const simulated = state?.devices.simulated ?? true;
+  const trainer = checkTrainer(state);
   const ranges = ftp === null ? null : zoneRanges(ftp);
   const warmUp = ftp === null ? null : warmUpWatts(ftp);
 
@@ -160,7 +164,7 @@ function FreeRidePanel({
   async function start() {
     // While a start is on its way a tap does nothing: its answer belongs to the start that
     // was sent, maybe from the other tab (EngineProvider still sends one start).
-    if (starting || !trainerReady) return;
+    if (starting || trainer !== "usable") return;
     if (ftp === null) {
       setSettingFtp(true);
       return;
@@ -198,12 +202,6 @@ function FreeRidePanel({
           No plan: pick a zone whenever you like while riding. Each change is added to your ride
           history.
         </p>
-        {/* Not on the design: shown while rides use the simulated trainer (R0.3 slice 9 replaces it). */}
-        {simulated && (
-          <p className={styles.note}>
-            For now WattFrame rides with a simulated trainer and heart rate monitor.
-          </p>
-        )}
       </div>
 
       <div className={styles.footer}>
@@ -274,15 +272,12 @@ function FreeRidePanel({
             {problem}
           </p>
         ) : null}
-        <p className={styles.hint}>
-          {trainerReady
-            ? "Start pedalling first. Resistance builds over 3 seconds."
-            : "Waiting for the trainer to connect."}
-        </p>
+        <TrainerNotice state={state} onOpenDevices={onOpenDevices} />
+        <p className={styles.hint}>{START_HINT[trainer]}</p>
         <button
           type="button"
           className={styles.start}
-          disabled={!trainerReady}
+          disabled={trainer !== "usable"}
           // While the start is on its way the button keeps its look and the focus.
           aria-disabled={starting || undefined}
           onClick={() => void start()}

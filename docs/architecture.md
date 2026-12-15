@@ -932,7 +932,7 @@ the crank's turns so far and the time of the last turn (in 1/1024 s), about once
   sensor in use; a release build has none.
 - **The snapshot** gives `cadenceSource` and `cadenceSensor` (the link's state); the bridge
   passes both to the interface (`EngineState`). No view shows them yet: Device details reads
-  the trainer's `sendsCadence` instead, and the device status pill comes with slice 9.
+  the trainer's `sendsCadence` instead, and the device status pill shows the devices' own state.
 
 Decisions (14 Dec 2026):
 
@@ -1067,7 +1067,7 @@ R0.3 slice 7: the real trainer, heart rate monitor and cadence sensor, connected
 and used for rides. One owner, `Connections` (`engine/core` `connections/`), on the engine's thread; tested
 on the computer with the fake trainer (`FakeFtmsTrainer`) and a fake strap
 (`ConnectionsTest`). Profile's Devices rows and the Add device sheet use it (slice 8, see
-"Device screens"); the device status pill comes in slice 9.
+"Device screens"), and so does the device status pill (slice 9, see "Device status pill").
 
 ```
 engine.ts connectDevice … ──▶ Controller ──▶ Connections ──▶ TrainerSlot ──▶ SimulatedTrainer or FtmsTrainerLink
@@ -1243,6 +1243,48 @@ sheet, a restart (remembered, not connected), Disconnect and Forget across a res
 settings route after a refusal, Bluetooth off, a release build, and the last control of each
 sheet above Android's buttons at 360 × 728 with no bounce, and a 64-character name in one word
 wrapping at 320 px (sheet title and first-launch step).
+
+## Device status pill
+
+R0.3 slice 9 (WF-23): the pill in the top bar of every view, also during a ride, and the
+Devices sheet it opens. Only in a build with real devices, like the device screens above.
+
+| File               | What it is                                                                    |
+| ------------------ | ----------------------------------------------------------------------------- |
+| `deviceStatus.ts`  | Each device's mark and the pill's spoken label, from the engine and Bluetooth |
+| `useBluetooth.ts`  | Follows the phone's Bluetooth while the pill is shown                         |
+| `DevicePill.tsx`   | The pill; the shell holds whether its sheet is open                           |
+| `DevicesSheet.tsx` | Where each device stands, Connect, Turn on Bluetooth, Manage devices          |
+
+- **Four marks, each with its own shape:** connected (a dot), connecting (the plain icon; not
+  on the design), not connected (a stroke through the icon), lost (a red badge with a cross).
+  The label says the same: "Bluetooth on. Trainer connected. Heart rate monitor not connected.
+  Open devices". A cadence sensor has an icon only once one was added.
+- **Lost exists only during a ride.** A ride on a real trainer began with it connected, so a
+  trainer that is not is lost. A sensor may never have been connected: it is lost while the
+  engine tries to get it back and has a reason (`problem`). Known limit: a strap first
+  connected during a ride, whose first attempt fails, also shows as lost. Only a lost trainer
+  gives the pill a red border. The ride's own notices are slice 10 (WF-24).
+- **With Bluetooth off no device shows as connected**, even before the engine hears that the
+  connection went.
+- **It only reads Bluetooth** (`followDevices`): no search, so it never asks for Nearby
+  devices. Without that permission Android lets no app ask for Bluetooth: the sheet then
+  points to Quick Settings instead of showing a button that does nothing.
+- **Only the rider connects.** Turning Bluetooth on connects nothing; Connect appears on each
+  device added before. Board 16's "Your devices reconnect by themselves" is left out.
+- **Manage devices** goes to Profile. The Builder's draft and the workout chosen in Ride stay;
+  an open workout's own view closes, as with the bottom bar. During a ride it is left out: the
+  shell shows no other view then.
+- **Focus.** If what opened the sheet is gone when it closes (the notice's Connect, once the
+  trainer is connected), the pill takes the focus.
+
+Tested with the engine and Bluetooth faked (`deviceStatus.test.ts`, `DevicePill.test.tsx`,
+`TrainerCheck.test.tsx`) and in the browser on the stand-ins (`e2e/device-pill.spec.ts`), also
+at 320 px and with text at 130 %.
+
+Not verified without a device: that Android reports each connection as gone when Bluetooth is
+switched off (nothing in the engine listens for it), the lost marks on a real trainer and
+strap, and TalkBack reading the label.
 
 ## Riding in the background
 
@@ -1581,7 +1623,7 @@ navigation bar. Capacitor passes their sizes to CSS (`SystemBars`, `insetsHandli
 the bottom.
 
 Until the release that makes them work, some parts of the design are placeholders or left
-out: the device status pill is not in the top bar. A destination stays so the bars and flows are final; a control that would do nothing
+out. A destination stays so the bars and flows are final; a control that would do nothing
 is left out.
 
 ## Zones and FTP
@@ -2349,9 +2391,15 @@ while one exists.
 - **The shell during a ride** (`App.tsx`): while a ride exists the bottom bar is hidden and
   the Ride destination is shown, also for a ride found when the app starts; when it ends,
   the Ride ready view is there, or the ride's own view after End and save or the end of a
-  planned workout. One line on the Ride ready view says that the trainer and
-  the heart rate monitor are simulated, shown only while they are (`devices.simulated`);
-  slice 9 replaces it with the device status pill.
+  planned workout. The device status pill stays in
+  the top bar during a ride.
+- **The trainer before a ride** (`TrainerCheck.tsx`, slice 9). Both tabs of the Ride ready
+  view ask the same `checkTrainer`: Start works only with a trainer that is connected and
+  takes a target power. Otherwise a notice above Start says why ("Trainer not connected",
+  "Connecting to your trainer…", "WattFrame can’t control this trainer") and its button opens
+  the Devices sheet. With no real trainer added, rides use the simulated one and Start works:
+  it is the app's demo, labelled "Simulated trainer" above Start on both tabs (Elisa,
+  15 Dec 2026). Once a real trainer is added there is no fallback to the simulated one.
 
 ## Ride alerts
 
