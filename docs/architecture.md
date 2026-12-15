@@ -1249,12 +1249,12 @@ wrapping at 320 px (sheet title and first-launch step).
 R0.3 slice 9 (WF-23): the pill in the top bar of every view, also during a ride, and the
 Devices sheet it opens. Only in a build with real devices, like the device screens above.
 
-| File               | What it is                                                                    |
-| ------------------ | ----------------------------------------------------------------------------- |
-| `deviceStatus.ts`  | Each device's mark and the pill's spoken label, from the engine and Bluetooth |
-| `useBluetooth.ts`  | Follows the phone's Bluetooth while the pill is shown                         |
-| `DevicePill.tsx`   | The pill; the shell holds whether its sheet is open                           |
-| `DevicesSheet.tsx` | Where each device stands, Connect, Turn on Bluetooth, Manage devices          |
+| File               | What it is                                                                         |
+| ------------------ | ---------------------------------------------------------------------------------- |
+| `deviceStatus.ts`  | Each device's mark and the pill's spoken label, from the engine and Bluetooth      |
+| `useBluetooth.ts`  | The phone's Bluetooth, read once by the shell for the pill and the Ride ready view |
+| `DevicePill.tsx`   | The pill; the shell holds whether its sheet is open                                |
+| `DevicesSheet.tsx` | Where each device stands, Connect, Turn on Bluetooth, Manage devices               |
 
 - **Four marks, each with its own shape:** connected (a dot), connecting (the plain icon; not
   on the design), not connected (a stroke through the icon), lost (a red badge with a cross).
@@ -1266,7 +1266,7 @@ Devices sheet it opens. Only in a build with real devices, like the device scree
   connected during a ride, whose first attempt fails, also shows as lost. Only a lost trainer
   gives the pill a red border. The ride's own notices are slice 10 (WF-24).
 - **With Bluetooth off no device shows as connected**, even before the engine hears that the
-  connection went.
+  connection went, and the Ride ready view's Start is off too: both use the shell's one reading.
 - **It only reads Bluetooth** (`followDevices`): no search, so it never asks for Nearby
   devices. Without that permission Android lets no app ask for Bluetooth: the sheet then
   points to Quick Settings instead of showing a button that does nothing.
@@ -2395,7 +2395,8 @@ while one exists.
   the top bar during a ride.
 - **The trainer before a ride** (`TrainerCheck.tsx`, slice 9). Both tabs of the Ride ready
   view ask the same `checkTrainer`: Start works only with a trainer that is connected and
-  takes a target power. Otherwise a notice above Start says why ("Trainer not connected",
+  takes a target power, with Bluetooth on. Otherwise a notice above Start says why
+  ("Bluetooth is off", "Trainer not connected",
   "Connecting to your trainer…", "WattFrame can’t control this trainer") and its button opens
   the Devices sheet. With no real trainer added, rides use the simulated one and Start works:
   it is the app's demo, labelled "Simulated trainer" above Start on both tabs (Elisa,

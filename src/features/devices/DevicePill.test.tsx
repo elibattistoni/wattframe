@@ -13,6 +13,7 @@ import {
   simulatedDevices,
 } from "../../test/devices";
 import { DevicePill } from "./DevicePill";
+import { useBluetooth } from "./useBluetooth";
 
 // The engine and the phone's Bluetooth, faked: the followers, and the rider's commands.
 const fake = vi.hoisted(() => ({
@@ -65,9 +66,11 @@ const phoneSays = (changes: Partial<DevicesState> = {}) =>
 function Page() {
   const [open, setOpen] = useState(false);
   const [elsewhere, setElsewhere] = useState(true);
+  const phone = useBluetooth();
   return (
     <EngineProvider>
       <DevicePill
+        search={phone}
         open={open}
         onOpen={() => setOpen(true)}
         onClose={() => setOpen(false)}
@@ -131,9 +134,11 @@ test("the sheet offers Connect only for a device added before", async () => {
   );
   expect(fake.connectDevice).toHaveBeenCalledWith({ kind: "trainer" });
   engineSays(noRideWith(realDevices()));
-  expect(within(sheet).getAllByRole("listitem")[0]?.textContent).toBe(
-    "Smart trainer KICKR CORE 4F2AConnected",
-  );
+  // The outcome is said where the focus is, with the device's name.
+  const said = within(sheet)
+    .getAllByRole("status")
+    .map((line) => line.textContent);
+  expect(said).toContain("KICKR CORE 4F2A Connected");
 });
 
 test("after Bluetooth is turned on again, nothing connects by itself: Connect is there, with the focus", async () => {
@@ -151,6 +156,27 @@ test("after Bluetooth is turned on again, nothing connects by itself: Connect is
   const connect = within(sheet).getByRole("button", { name: "Connect KICKR CORE 4F2A" });
   expect(document.activeElement).toBe(connect);
   expect(fake.connectDevice).not.toHaveBeenCalled();
+});
+
+test("with no button left in the sheet, the focus stays in it", async () => {
+  fake.turnOnBluetooth.mockResolvedValue({ done: true });
+  // A ride on the simulated trainer: nothing to connect, and no Manage devices.
+  show(noRideWith(simulatedDevices, ride), { bluetooth: "off" });
+  const sheet = openSheet();
+  const turnOn = within(sheet).getByRole("button", { name: "Turn on Bluetooth" });
+  turnOn.focus();
+  await act(async () => fireEvent.click(turnOn));
+  phoneSays({ version: 2, bluetooth: "on" });
+  expect(document.activeElement).toBe(sheet.querySelector("section"));
+});
+
+test("a ride that starts under the open sheet takes Manage devices away, not the focus", () => {
+  show(noRideWith(simulatedDevices));
+  const sheet = openSheet();
+  within(sheet).getByRole("button", { name: "Manage devices" }).focus();
+  engineSays(noRideWith(simulatedDevices, ride));
+  expect(within(sheet).queryByRole("button", { name: "Manage devices" })).toBeNull();
+  expect(document.activeElement).toBe(sheet.querySelector("section"));
 });
 
 test("Bluetooth that cannot be turned on from here says what to do", async () => {

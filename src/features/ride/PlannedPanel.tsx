@@ -14,6 +14,7 @@ import { SecondaryButton } from "../../ui/Button";
 import { ChevronRightIcon } from "../../ui/icons";
 import { Message } from "../../ui/Message";
 import { EditFtpSheet } from "../profile/EditFtpSheet";
+import type { BluetoothState } from "../../platform/devices";
 import type { Workout } from "../../storage/workoutFiles";
 import { ProfileGraph } from "../workouts/ProfileGraph";
 import { planRequest, START_REFUSED, startFailed, type RideWorkout } from "./planStart";
@@ -57,6 +58,8 @@ interface PlannedPanelOwnProps extends PlannedPanelProps {
   beforeStart: BeforeStart;
   /** "Connect" while the trainer is not connected: the Devices sheet. */
   onOpenDevices: () => void;
+  /** The phone's Bluetooth; null until read. */
+  bluetooth: BluetoothState | null;
   /**
    * The tab is the one shown. Both tabs stay mounted: the hidden one does not read the
    * completed rides for the recent workouts' "Done …".
@@ -79,6 +82,7 @@ export function PlannedPanel({
   onStart,
   beforeStart,
   onOpenDevices,
+  bluetooth,
   shown = true,
 }: PlannedPanelOwnProps) {
   const { profile, saveFtp } = useProfile();
@@ -95,7 +99,7 @@ export function PlannedPanel({
   // Why the last start did not happen, for the workout it was for: choosing another one
   // makes it old news.
   const [problem, setProblem] = useState<{ id: string; text: string } | null>(null);
-  const trainer = checkTrainer(state);
+  const trainer = checkTrainer(state, bluetooth);
 
   async function start() {
     // While a start is on its way a tap does nothing: its answer belongs to the workout it
@@ -185,7 +189,7 @@ export function PlannedPanel({
             {shownProblem}
           </p>
         ) : null}
-        <TrainerNotice state={state} onOpenDevices={onOpenDevices} />
+        <TrainerNotice state={state} onOpenDevices={onOpenDevices} bluetooth={bluetooth} />
         <p className={shared.hint}>{chosen ? START_HINT[trainer] : "Choose a workout to start."}</p>
         <button
           type="button"

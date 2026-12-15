@@ -1,13 +1,15 @@
 import { useEffect, useRef } from "react";
 import { useEngine } from "../../app/EngineContext";
+import type { DevicesState } from "../../platform/devices";
 import type { DeviceKind } from "../../platform/engine";
 import { BluetoothIcon, CadenceIcon, CloseIcon, HeartIcon, TrainerIcon } from "../../ui/icons";
 import { markOf, pillLabel, rideOn, shownKinds, type Mark } from "./deviceStatus";
 import { DevicesSheet } from "./DevicesSheet";
-import { useBluetooth } from "./useBluetooth";
 import styles from "./DevicePill.module.css";
 
 interface DevicePillProps {
+  /** The phone's Bluetooth, followed by the shell (`useBluetooth`); null until read. */
+  search: DevicesState | null;
   /** Whether the Devices sheet is open: the Ride ready view's Connect opens it too. */
   open: boolean;
   onOpen: () => void;
@@ -29,9 +31,8 @@ export function DevicePill(props: DevicePillProps) {
   return state?.devices.available ? <Pill {...props} /> : null;
 }
 
-function Pill({ open, onOpen, onClose, onManage }: DevicePillProps) {
+function Pill({ search, open, onOpen, onClose, onManage }: DevicePillProps) {
   const { state } = useEngine();
-  const search = useBluetooth();
   const pillRef = useRef<HTMLButtonElement>(null);
 
   // A sheet returns the focus to what opened it. The Ride ready view's Connect is gone once

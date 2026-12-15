@@ -3,6 +3,7 @@ import { useEngine } from "../../app/EngineContext";
 import { useProfile } from "../../app/ProfileContext";
 import { useRideSettings } from "../../app/RideSettingsContext";
 import { formatRange, ZONES, zoneRanges, type Zone } from "../../domain/zones";
+import type { BluetoothState } from "../../platform/devices";
 import type { RideReadyMode } from "../../storage/rideFile";
 import { Message } from "../../ui/Message";
 import { ZoneFill } from "../../ui/ZoneBadge";
@@ -40,6 +41,8 @@ interface RideReadyViewProps {
   plan: PlannedPanelProps;
   /** "Connect" while the trainer is not connected: the Devices sheet. */
   onOpenDevices: () => void;
+  /** The phone's Bluetooth; null until read. */
+  bluetooth: BluetoothState | null;
 }
 
 /**
@@ -48,7 +51,13 @@ interface RideReadyViewProps {
  * starts (the warm-up, or steady in a zone) and starts it. Without an FTP, Start asks for
  * one first: every watt target comes from it.
  */
-export function RideReadyView({ saved = null, onStart, plan, onOpenDevices }: RideReadyViewProps) {
+export function RideReadyView({
+  saved = null,
+  onStart,
+  plan,
+  onOpenDevices,
+  bluetooth,
+}: RideReadyViewProps) {
   const id = useId();
   const { settings, chooseMode } = useRideSettings();
   const { state } = useEngine();
@@ -117,6 +126,7 @@ export function RideReadyView({ saved = null, onStart, plan, onOpenDevices }: Ri
               onStart={onStart}
               beforeStart={rideAlerts.beforeStart}
               onOpenDevices={onOpenDevices}
+              bluetooth={bluetooth}
             />
           ) : (
             <PlannedPanel
@@ -125,6 +135,7 @@ export function RideReadyView({ saved = null, onStart, plan, onOpenDevices }: Ri
               onStart={onStart}
               beforeStart={rideAlerts.beforeStart}
               onOpenDevices={onOpenDevices}
+              bluetooth={bluetooth}
               shown={item === mode}
             />
           )}
@@ -140,7 +151,10 @@ function FreeRidePanel({
   onStart,
   beforeStart,
   onOpenDevices,
-}: Pick<RideReadyViewProps, "saved" | "onStart" | "onOpenDevices"> & { beforeStart: BeforeStart }) {
+  bluetooth,
+}: Pick<RideReadyViewProps, "saved" | "onStart" | "onOpenDevices" | "bluetooth"> & {
+  beforeStart: BeforeStart;
+}) {
   const name = useId();
   const { profile, saveFtp } = useProfile();
   const { state, refresh, startRide, starting } = useEngine();
@@ -152,7 +166,7 @@ function FreeRidePanel({
 
   // The trainer must be connected before a ride can start. The simulated one is connected
   // when the app starts; a real one by the rider. Until the state is read, the engine decides.
-  const trainer = checkTrainer(state);
+  const trainer = checkTrainer(state, bluetooth);
   const ranges = ftp === null ? null : zoneRanges(ftp);
   const warmUp = ftp === null ? null : warmUpWatts(ftp);
 
@@ -272,7 +286,7 @@ function FreeRidePanel({
             {problem}
           </p>
         ) : null}
-        <TrainerNotice state={state} onOpenDevices={onOpenDevices} />
+        <TrainerNotice state={state} onOpenDevices={onOpenDevices} bluetooth={bluetooth} />
         <p className={styles.hint}>{START_HINT[trainer]}</p>
         <button
           type="button"

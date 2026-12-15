@@ -94,6 +94,22 @@ test("Bluetooth off: turning it on connects nothing until the rider does", async
   await expect(sheet.getByRole("button", { name: "Connect KICKR CORE 4F2A" })).toBeVisible();
 });
 
+test("Bluetooth off: both Ride tabs say so instead of asking to pedal, and open Devices", async ({
+  page,
+}) => {
+  await open(page, { trainer: KICKR }, { bluetooth: "off" });
+  await goTo(page, "Ride");
+  for (const tab of ["Planned workout", "Free ride"]) {
+    await page.getByRole("tab", { name: tab }).tap();
+    const panel = page.getByRole("tabpanel", { name: tab });
+    await expect(panel.getByText("Bluetooth is off")).toBeVisible();
+    await expect(panel.getByText(/Pedal to wake it/)).toHaveCount(0);
+    await expect(panel.getByRole("button", { name: /^Start / })).toBeDisabled();
+    await panel.getByRole("button", { name: "Devices", exact: true }).tap();
+    await sheetOf(page).getByRole("button", { name: "Close" }).tap();
+  }
+});
+
 test("the pill is there during a ride, and its sheet leaves the ride alone", async ({ page }) => {
   await open(page, { trainer: KICKR });
   await pill(page).tap();

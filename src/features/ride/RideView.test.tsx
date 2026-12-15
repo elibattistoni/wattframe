@@ -6,6 +6,7 @@ import { EngineProvider } from "../../app/EngineContext";
 import { ProfileProvider } from "../../app/ProfileContext";
 import { WorkoutsProvider } from "../../app/WorkoutsContext";
 import { RideSettingsProvider } from "../../app/RideSettingsContext";
+import type { BluetoothState } from "../../platform/devices";
 import type { CommandAnswer, EngineState, RideEnded, StartAnswer } from "../../platform/engine";
 import { dispatchBack } from "../../platform/systemBack";
 import { memoryFileStore } from "../../storage/fileStore";
@@ -15,7 +16,7 @@ import type { Workout } from "../../storage/workoutFiles";
 import { entryOf, recordedRide } from "../../test/recordedRide";
 import { RideView } from "./RideView";
 import { useTargetStep, type ChooseResult } from "./useTargetStep";
-import { simulatedDevices } from "../../test/devices";
+import { noRideWith, realDevices, simulatedDevices } from "../../test/devices";
 
 // The engine, faked: the view's follower, its reads, and the commands.
 const fake = vi.hoisted(() => ({
@@ -152,6 +153,7 @@ function renderRide({
   strict = false,
   workouts = [] as Workout[],
   rides = noRides as CompletedSource,
+  bluetooth = "on" as BluetoothState,
 } = {}) {
   const store = memoryFileStore();
   const view = (
@@ -160,7 +162,12 @@ function renderRide({
         <RideSettingsProvider store={store} initial={settings}>
           <CompletedRidesProvider store={store} source={rides}>
             <EngineProvider>
-              <RideView onOpenDevices={() => undefined} onSaved={onSaved} plan={noPlan} />
+              <RideView
+                onOpenDevices={() => undefined}
+                bluetooth={bluetooth}
+                onSaved={onSaved}
+                plan={noPlan}
+              />
             </EngineProvider>
           </CompletedRidesProvider>
         </RideSettingsProvider>
@@ -392,6 +399,14 @@ test("the demo label shows on both tabs, only while rides use the simulated trai
   expect(screen.queryByText(line)).toBeNull();
 });
 
+test("a trainer the engine still has as ready cannot start a ride with Bluetooth off, on either tab", () => {
+  renderRide({ state: noRideWith(realDevices()), bluetooth: "off", workouts: [] });
+  expect((startButton() as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getAllByText("Bluetooth is off")).toHaveLength(2);
+  fireEvent.click(startButton());
+  expect(fake.startRide).not.toHaveBeenCalled();
+});
+
 test("a start the trainer refuses control for says so", async () => {
   renderRide();
   fake.startRide.mockResolvedValue({ result: "control_unavailable", state: noRide });
@@ -469,7 +484,7 @@ test("leaving the Ride tab while a start is on its way and coming back does not 
         <button type="button" onClick={() => setAway((was) => !was)}>
           Elsewhere
         </button>
-        {away ? null : <RideView onOpenDevices={() => undefined} plan={noPlan} />}
+        {away ? null : <RideView onOpenDevices={() => undefined} bluetooth="on" plan={noPlan} />}
       </>
     );
   }

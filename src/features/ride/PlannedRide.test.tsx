@@ -130,6 +130,7 @@ async function renderRide(state: EngineState, settings: Partial<RideSettings> = 
             <EngineProvider>
               <RideView
                 onOpenDevices={() => undefined}
+                bluetooth="on"
                 plan={{
                   workoutId: null,
                   onPick: () => undefined,
