@@ -122,8 +122,10 @@ export function RidingView({ state, bluetooth, onOpenDevices }: RidingViewProps)
   const problem = holdCommand.problem ?? (hold && state.refusedAgain ? REFUSED_AGAIN : null);
 
   // One notice at a time: why the ride is on hold matters more than a lost strap. On a paused
-  // ride nothing "continues": the status pill and the missing pulse show it.
-  const strapLost = running && markOf(state, "heart_rate", bluetooth) === "lost";
+  // ride nothing "continues": the status pill and the missing pulse show it. A ride on the
+  // simulated trainer has a simulated pulse: a real strap is not part of it.
+  const strapLost =
+    running && !state.devices.simulated && markOf(state, "heart_rate", bluetooth) === "lost";
   const notice = (
     <div className={styles.notice}>
       {hold ? <HoldNotice state={state} bluetooth={bluetooth} /> : null}

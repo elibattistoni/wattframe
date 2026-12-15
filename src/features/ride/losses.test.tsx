@@ -205,6 +205,17 @@ test("a Resume refused at once says so, and one given up by leaving the app does
   expect(alerts()).toHaveLength(1);
 });
 
+test("a simulated ride says nothing about a real strap: its pulse is simulated", () => {
+  const { setBluetooth } = view(
+    riding("plan", {
+      devices: realDevices({ simulated: true, trainer: null, heartRate: aStrap() }),
+    }),
+  );
+  setBluetooth("off");
+  expect(screen.queryByText("Heart rate monitor disconnected")).toBeNull();
+  expect(value("Heart rate")).toBe("148bpm");
+});
+
 test("control refused from another hold says it with the notice alone", () => {
   view(riding("free", { state: "hold", holdReason: "interrupted" }));
   engineSays(riding("free", { state: "hold", holdReason: "interrupted", resuming: true }));
