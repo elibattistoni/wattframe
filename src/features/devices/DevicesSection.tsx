@@ -10,21 +10,13 @@ import {
   CONNECTABLE,
   deviceName,
   KIND_TITLE,
+  NOT_ADDED,
   problemText,
   rememberedOf,
   standing,
 } from "./deviceTexts";
 import { useDeviceCommand } from "./useDeviceCommand";
 import styles from "./DevicesSection.module.css";
-
-/** What a kind's row says when nothing of it was added. */
-const NOT_ADDED: Record<DeviceKind, string> = {
-  // Not the design's "needed to ride": in a build with real devices, rides use the simulated
-  // trainer until a real one is added (slice 7).
-  trainer: "Not added · rides use the simulated trainer",
-  heart_rate: "Not added · optional",
-  cadence: "Not added · optional, for a trainer without cadence",
-};
 
 /**
  * Profile's Devices (R0.3 slice 8): one row per kind the rider can connect. A device that is

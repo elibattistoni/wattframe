@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { devices, followDevices, type DevicesState } from "../../platform/devices";
+import { BLUETOOTH_FAILED } from "./deviceTexts";
 
 export interface DeviceSearch {
   /** The search's state as last heard; null until the first answer. */
@@ -21,7 +22,6 @@ export interface DeviceSearch {
 }
 
 const SETTINGS_FAILED = "Couldn’t open Android settings. Open them from the phone’s Settings app.";
-const BLUETOOTH_FAILED = "Couldn’t ask Android to turn on Bluetooth. Turn it on in Quick Settings.";
 
 /**
  * The rider's search for devices, for as long as the Add device sheet is open: it starts when

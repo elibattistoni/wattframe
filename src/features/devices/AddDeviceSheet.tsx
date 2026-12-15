@@ -3,9 +3,8 @@ import { useEngine } from "../../app/EngineContext";
 import type { DevicesState, FoundDevice } from "../../platform/devices";
 import type { DeviceKind, RememberedDevice } from "../../platform/engine";
 import { PrimaryButton, SecondaryButton, SmallButton } from "../../ui/Button";
-import { BluetoothIcon } from "../../ui/icons";
 import { Sheet } from "../../ui/Sheet";
-import { DeviceIcon, StandingLabel, useRowFocus } from "./DeviceParts";
+import { BluetoothNote, DeviceIcon, StandingLabel, useRowFocus } from "./DeviceParts";
 import {
   connectAs,
   deviceName,
@@ -62,10 +61,10 @@ export function AddDeviceSheet({ onClose, command: given }: AddDeviceSheetProps)
         </>
       ) : state?.status === "needs_permission" ? (
         <>
-          <Note title="WattFrame can’t look for your trainer">
+          <BluetoothNote title="WattFrame can’t look for your trainer">
             Android needs your permission for “Nearby devices” before an app can find and connect to
             Bluetooth devices. WattFrame uses it only for your trainer and sensors.
-          </Note>
+          </BluetoothNote>
           <PrimaryButton onClick={search.openSettings}>Open Android settings</PrimaryButton>
           <ActionProblem text={search.actionProblem} />
           <SecondaryButton onClick={onClose}>Not now</SecondaryButton>
@@ -73,17 +72,17 @@ export function AddDeviceSheet({ onClose, command: given }: AddDeviceSheetProps)
         </>
       ) : state?.status === "bluetooth_off" ? (
         <>
-          <Note title="Bluetooth is switched off on this phone">
+          <BluetoothNote title="Bluetooth is switched off on this phone">
             WattFrame needs it to reach your trainer and sensors.
-          </Note>
+          </BluetoothNote>
           <PrimaryButton onClick={search.turnOnBluetooth}>Turn on Bluetooth</PrimaryButton>
           <ActionProblem text={search.actionProblem} />
           <p className={styles.hint}>Android asks you to confirm.</p>
         </>
       ) : state?.status === "unavailable" ? (
-        <Note title="This phone has no Bluetooth Low Energy">
+        <BluetoothNote title="This phone has no Bluetooth Low Energy">
           WattFrame can’t reach a trainer from it. You can still build workouts.
-        </Note>
+        </BluetoothNote>
       ) : state?.status === "failed" ? (
         <>
           <p className={styles.text}>
@@ -145,19 +144,6 @@ function statusLine(state: DevicesState | null, found: number): string | null {
     default:
       return null;
   }
-}
-
-function Note({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div className={styles.note}>
-      <span className={styles.noteIcon}>
-        <BluetoothIcon />
-      </span>
-      <p className={styles.noteText}>
-        <strong className={styles.noteTitle}>{title}</strong> {children}
-      </p>
-    </div>
-  );
 }
 
 interface FoundRowProps {
