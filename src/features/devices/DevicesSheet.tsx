@@ -40,15 +40,16 @@ export function DevicesSheet({ state, search, onClose, onManage }: DevicesSheetP
   const off = bluetooth === "off";
   const kinds = shownKinds(state);
 
-  // Turn on Bluetooth is gone once it is on: the focus goes to the first Connect, or to the
-  // button after the rows.
+  // Turn on Bluetooth is gone once it is on, and Manage devices once a ride starts: the focus
+  // goes to the first Connect, else to Manage devices, else to the sheet itself.
   const rowsRef = useRef<HTMLUListElement>(null);
   const manageRef = useRef<HTMLDivElement>(null);
   const focus = useRowFocus<HTMLDivElement>(
-    off,
+    `${off} ${onManage === null}`,
     () =>
       rowsRef.current?.querySelector("button") ??
       manageRef.current?.querySelector("button") ??
+      rowsRef.current?.closest<HTMLElement>("section") ??
       null,
   );
 
@@ -185,7 +186,9 @@ function Row({ kind, state, bluetooth, command }: RowProps) {
           Connect
         </SmallButton>
       ) : (
-        <span ref={standingRef} tabIndex={-1} className={styles.standing}>
+        // It takes Connect's focus, and says the outcome as it changes: "KICKR CORE Connected".
+        <span ref={standingRef} role="status" tabIndex={-1} className={styles.standing}>
+          <span className="visually-hidden">{deviceName(kind, device)} </span>
           {lost ? (
             <span className={styles.lost}>Connection lost</span>
           ) : (
