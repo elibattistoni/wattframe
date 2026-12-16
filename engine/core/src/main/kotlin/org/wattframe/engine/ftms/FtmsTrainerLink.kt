@@ -225,6 +225,15 @@ class FtmsTrainerLink(
         setPhase(Phase.IDLE)
     }
 
+    /**
+     * The phone's Bluetooth went off, and every connection with it. Android does not always
+     * report those (WF-40): a connection or an attempt ends here, as a loss does.
+     */
+    fun bluetoothOff() {
+        if (connection == null) return
+        lost(if (phase == Phase.READY) Problem.LOST else Problem.CANNOT_CONNECT, "disconnected", "reason=bluetooth_off")
+    }
+
     override fun invalidate(reconnect: Boolean) {
         event("invalidate", "reconnect=$reconnect")
         if (phase == Phase.IDLE) return

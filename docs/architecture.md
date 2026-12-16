@@ -1124,6 +1124,12 @@ Rules, each with a test:
   place of the one of its kind and connects it; Connect without one connects the remembered
   one again, with no search. Disconnect drops the connection and keeps the device; during a
   ride a disconnected trainer holds the ride, as a lost one does.
+- **Bluetooth off ends every connection** (WF-40). On the Galaxy S21 Ultra, Android reported no
+  lost connection for either device when Bluetooth went off (16 Dec 2026): both stayed
+  "Connected", without data, also after it was on again. So `EngineHost` listens to Android's
+  Bluetooth broadcast and `Connections.bluetoothOff` ends connections and attempts as a loss.
+  Without a ride they stay disconnected until Connect. During a ride they are tried again, at
+  most 5 s apart, so they come back with Bluetooth.
 - **Retries only during a ride.** The engine says when a ride begins and ends
   (`TrainerLink.setRideActive`, as `HeartRateLink.setRideActive`): the trainer tries again
   after a loss only while a ride exists (`reconnectOnLoss`). The end of a ride stops every

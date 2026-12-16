@@ -221,6 +221,19 @@ class Connections(
         return true
     }
 
+    /**
+     * The phone's Bluetooth went off: no real device is connected any more, whatever Android
+     * reports. During a ride they are tried again, so they come back with Bluetooth; without
+     * one the rider connects them.
+     */
+    fun bluetoothOff() {
+        val links = real ?: return
+        links.trainer.bluetoothOff()
+        links.heartRate.bluetoothOff()
+        links.cadence.bluetoothOff()
+        changed()
+    }
+
     fun status(): DevicesStatus {
         val links = real
         val t = remembered.trainer

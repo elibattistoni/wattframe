@@ -315,6 +315,66 @@ class ConnectionsTest {
     }
 
     @Test
+    fun `Bluetooth off without a ride disconnects every device, and nothing is tried again`() {
+        val r = Rig()
+        r.connections.connect(DeviceKind.TRAINER, kickr)
+        r.connections.connect(DeviceKind.HEART_RATE, strap)
+        r.acceptStrap()
+        r.connections.connect(DeviceKind.CADENCE, sensor)
+        r.acceptSensor()
+        r.time.advance(200)
+        assertEquals(LinkState.READY, r.ftms.state)
+        assertEquals(LinkState.READY, r.hr.state)
+        assertEquals(LinkState.READY, r.csc.state)
+
+        // Android says nothing about the connections themselves.
+        r.connections.bluetoothOff()
+        r.connections.bluetoothOff() // turning off, then off
+        assertEquals("idle", r.trainerStatus()!!["state"])
+        assertEquals("lost", r.trainerStatus()!!["problem"])
+        assertEquals(LinkState.IDLE, r.hr.state)
+        assertEquals(LinkState.IDLE, r.csc.state)
+        assertTrue(r.trainerGatt.last.closed && r.strapGatt.last.closed && r.sensorGatt.last.closed)
+        r.time.advance(60_000)
+        assertEquals(1, r.trainerGatt.connections.size, "only the rider connects")
+        assertEquals(1, r.strapGatt.connections.size)
+
+        assertTrue(r.connections.connect(DeviceKind.TRAINER, null))
+        r.time.advance(200)
+        assertEquals(LinkState.READY, r.ftms.state)
+    }
+
+    @Test
+    fun `Bluetooth off during a ride holds it, and the devices come back by themselves`() {
+        val r = Rig()
+        r.connections.connect(DeviceKind.TRAINER, kickr)
+        r.connections.connect(DeviceKind.HEART_RATE, strap)
+        r.acceptStrap()
+        r.time.advance(200)
+        r.startFree()
+        r.time.advance(3_000)
+        assertEquals("running", r.controller.state()["state"])
+
+        r.connections.bluetoothOff()
+        assertEquals("hold", r.controller.state()["state"])
+        assertEquals(LinkState.RECONNECTING, r.ftms.state)
+        assertEquals(LinkState.RECONNECTING, r.hr.state)
+        r.time.advance(6_000)
+        r.acceptStrap()
+        assertEquals(LinkState.READY, r.ftms.state)
+        assertEquals(LinkState.READY, r.hr.state)
+        assertEquals("hold", r.controller.state()["state"], "only the rider's Resume goes on")
+    }
+
+    @Test
+    fun `Bluetooth off with nothing connected changes nothing`() {
+        val r = Rig(MemoryDevices(Remembered(trainer = kickr, heartRate = strap)))
+        r.connections.bluetoothOff()
+        assertEquals("idle", r.trainerStatus()!!["state"])
+        assertNull(r.trainerStatus()!!["problem"])
+    }
+
+    @Test
     fun `a trainer that is READY when the ride ends stays connected`() {
         val r = Rig()
         r.connections.connect(DeviceKind.TRAINER, kickr)

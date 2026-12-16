@@ -126,6 +126,16 @@ class CadenceSensorConnection(
         setState(LinkState.IDLE)
     }
 
+    /**
+     * The phone's Bluetooth went off, and every connection with it. Android does not always
+     * report those (WF-40): a connection or an attempt ends here, as a loss does.
+     */
+    fun bluetoothOff() {
+        if (current == null) return
+        val why = if (state == LinkState.READY) CadenceProblem.LOST else CadenceProblem.CANNOT_START
+        failed(why, " reason=bluetooth_off was=${state.name.lowercase()}")
+    }
+
     override fun setRideActive(active: Boolean) {
         rideActive = active
         if (active || state == LinkState.READY || !wanted) return
