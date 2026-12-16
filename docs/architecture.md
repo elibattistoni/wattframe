@@ -2635,6 +2635,24 @@ GitHub Pages on pushes to `main`. Details in `site/README.md`.
   Android app with JDK 21, on every pull request.
 - **The phone.** A browser is not the phone: every slice ends with a check on a real phone.
 
+## FIT export
+
+Completed rides recorded with a real trainer offer **Export FIT file**. Save to files uses
+Android's document picker. Share grants the chosen app read access to a single file through
+the app's FileProvider. Each export has its own private cache folder so two recipients can
+read their copies independently. Android can reclaim a shared copy after the handoff.
+
+`src/domain/rideFit.ts` writes the six FIT activity messages needed for one indoor cycling
+session and lap. The writer is local to the app so the build does not distribute Garmin SDK
+code. The ride's session and workout clocks supply elapsed and active time. Pause and hold
+events divide the active stretches. Running samples locate the actual restart after trainer
+control returns. Only measured values enter the records, and fractional cadence uses the
+FIT field in units of 1/128 rpm. The writer refuses incomplete recordings it cannot represent.
+
+To check a build on a phone, record a real ride with a pause, export it both ways, and
+import the saved file into Strava. Check indoor cycling, active and elapsed time, power,
+cadence, and heart rate against the completed ride.
+
 ## Security and privacy
 
 - **Bluetooth** needs Android's "Nearby devices" permission (`BLUETOOTH_SCAN` with

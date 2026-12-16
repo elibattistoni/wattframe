@@ -1,4 +1,4 @@
-import { BuilderIcon, TextIcon, TrashIcon, WorkoutsIcon } from "../../ui/icons";
+import { BuilderIcon, ExportIcon, TextIcon, TrashIcon, WorkoutsIcon } from "../../ui/icons";
 import { OptionRow } from "../../ui/OptionRow";
 import { Sheet } from "../../ui/Sheet";
 import styles from "./WorkoutSheets.module.css";
@@ -18,6 +18,7 @@ interface RideActionsSheetProps {
   /** "Completed · Sun 30 Nov". */
   subtitle: string;
   workoutAction: RideWorkoutAction | null;
+  onExport?: () => void;
   onRename: () => void;
   onDelete: () => void;
   onClose: () => void;
@@ -38,6 +39,7 @@ export function RideActionsSheet({
   subtitle,
   workoutAction,
   onRename,
+  onExport,
   onDelete,
   onClose,
   busy = false,
@@ -70,6 +72,15 @@ export function RideActionsSheet({
             held={held}
           />
         ) : null}
+        {onExport && (
+          <OptionRow
+            title="Export FIT file"
+            detail="Save or share this recording"
+            icon={<ExportIcon size={22} />}
+            onClick={onExport}
+            disabled={busy}
+          />
+        )}
         <OptionRow
           icon={<TextIcon size={22} />}
           title="Rename"

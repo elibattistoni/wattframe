@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { exportRide } from "../../platform/exportRide";
 import { App } from "../../App";
 import { loadDraft, type Draft } from "../../storage/draftFile";
 import type { Workout } from "../../storage/workoutFiles";
@@ -11,6 +12,8 @@ import { blocksHint, damageNote, segmentsHint } from "./CompletedWorkoutView";
 
 // The engine is the browser's stand-in: its recorded rides are in local storage, put there
 // before the app opens.
+
+vi.mock("../../platform/exportRide", () => ({ exportRide: vi.fn() }));
 
 const at = (day: number, hour: number, minute = 0) =>
   new Date(2026, 10, day, hour, minute).getTime();
@@ -146,11 +149,27 @@ test("back returns to the Completed list, on the ride's row", async () => {
   expect(document.activeElement).toBe(within(list).getByRole("button", { name: /Free ride/ }));
 });
 
+test("a real ride offers Save and Share, and a failed export can be retried", async () => {
+  vi.mocked(exportRide)
+    .mockRejectedValueOnce(new Error("Cannot save this file"))
+    .mockResolvedValueOnce(undefined);
+  await openRide([{ ...free, source: "ftms" }], "Free ride");
+  fireEvent.click(screen.getByRole("button", { name: "More actions for this ride" }));
+  fireEvent.click(screen.getByRole("button", { name: /Export FIT file/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Save to files/ }));
+  expect((await screen.findByRole("alert")).textContent).toBe("Cannot save this file");
+  expect(exportRide).toHaveBeenLastCalledWith(expect.objectContaining({ id: free.id }), "save");
+  fireEvent.click(screen.getByRole("button", { name: /^Share/ }));
+  await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(exportRide).toHaveBeenLastCalledWith(expect.objectContaining({ id: free.id }), "share");
+});
+
 test("Rename changes the name in the view and in the list", async () => {
   await openRide([free, other], "Free ride");
   fireEvent.click(screen.getByRole("button", { name: "More actions for this ride" }));
   const actions = screen.getByRole("dialog", { name: "Free ride" });
   expect(within(actions).getByText("Completed · Mon 30 Nov")).toBeTruthy();
+  expect(within(actions).queryByRole("button", { name: /Export FIT file/ })).toBeNull();
   // A free ride has no planned workout to open: its segments can become one.
   expect(within(actions).getByText("Opens its segments in the Builder as blocks")).toBeTruthy();
   expect(within(actions).queryByText("Open planned workout")).toBeNull();
