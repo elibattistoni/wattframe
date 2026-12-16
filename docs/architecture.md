@@ -2646,8 +2646,10 @@ read their copies independently. Android can reclaim a shared copy after the han
 session and lap. The writer is local to the app so the build does not distribute Garmin SDK
 code. The ride's session and workout clocks supply elapsed and active time. Pause and hold
 events divide the active stretches. Running samples locate the actual restart after trainer
-control returns. Only measured values enter the records, and fractional cadence uses the
-FIT field in units of 1/128 rpm. The writer refuses incomplete recordings it cannot represent.
+control returns. Samples are placed by the workout clock, not the phone's clock, which Android
+can correct during a ride. Only measured values enter the records, a reading FIT cannot hold
+(e.g. -1 W) is written as missing, and fractional cadence uses the FIT field in units of
+1/128 rpm. The writer refuses incomplete recordings it cannot represent.
 
 To check a build on a phone, record a real ride with a pause, export it both ways, and
 import the saved file into Strava. Check indoor cycling, active and elapsed time, power,

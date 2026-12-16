@@ -43,6 +43,25 @@ test("a hold and a waiting resume only restart the timer when riding actually re
   expect(encodeRideFit(ride)).toEqual(expected);
 });
 
+test("a phone clock corrected during the ride does not change the file", () => {
+  const ride = realRide();
+  const expected = encodeRideFit(ride);
+  // Three seconds back, from the second sample on: the end and the pause are after it.
+  const shifted = ride.rows.wallMs.map((wall, i) => (i === 0 ? wall + 3000 : wall));
+  expect(encodeRideFit({ ...ride, rows: { ...ride.rows, wallMs: shifted } })).toEqual(expected);
+});
+
+test("a reading FIT cannot hold is written as missing", () => {
+  const withReadings = (power: number | null, cadence: number | null, heart: number | null) => {
+    const ride = realRide();
+    ride.rows.powerW[1] = power;
+    ride.rows.cadenceRpm[1] = cadence;
+    ride.rows.heartRateBpm[1] = heart;
+    return encodeRideFit(ride);
+  };
+  expect(withReadings(-1, 300, 255)).toEqual(withReadings(null, null, null));
+});
+
 test("refuses simulated, unreadable and empty rides", () => {
   const ride = realRide();
   for (const changes of [
