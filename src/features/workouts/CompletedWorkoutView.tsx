@@ -25,6 +25,7 @@ import { Message } from "../../ui/Message";
 import { ZoneBadge } from "../../ui/ZoneBadge";
 import { plannedBlocks, plannedWorkoutId, type RideWorkout } from "../ride/planStart";
 import { ReplaceBlocksSheet, useLoadIntoBuilder } from "./loadIntoBuilder";
+import { ExportRideSheet } from "./ExportRideSheet";
 import { RenameSheet } from "./RenameSheet";
 import { RideActionsSheet, type RideWorkoutAction } from "./RideActionsSheet";
 import { RideCharts } from "./RideCharts";
@@ -55,7 +56,7 @@ type Loaded =
   { status: "loading" } | { status: "failed" } | { status: "ready"; ride: RecordedRide };
 
 type Open =
-  | { sheet: "actions" | "rename" | "delete" }
+  | { sheet: "actions" | "rename" | "delete" | "export" }
   /** "Save as planned workout", waiting for "Replace your blocks?". */
   | { sheet: "replace"; next: Draft };
 
@@ -112,6 +113,7 @@ export function CompletedWorkoutView({
   const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [open, setOpen] = useState<Open | null>(null);
+  const [fileSaved, setFileSaved] = useState(false);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const titled = useRef(false);
 
@@ -223,7 +225,9 @@ export function CompletedWorkoutView({
           onClick: () => saveAsPlanned(again),
         }
       : null;
-  const message = (
+  const message = fileSaved ? (
+    <Message text="File saved" placement={again ? "bar" : "view"} />
+  ) : (
     <Message
       text={
         justSaved === "ended"
@@ -352,6 +356,14 @@ export function CompletedWorkoutView({
           name={name}
           subtitle={`Completed · ${day}`}
           workoutAction={workoutAction}
+          onExport={
+            ride.source === "ftms"
+              ? () => {
+                  setFileSaved(false);
+                  setOpen({ sheet: "export" });
+                }
+              : undefined
+          }
           onRename={() => setOpen({ sheet: "rename" })}
           onDelete={() => setOpen({ sheet: "delete" })}
           onClose={close}
@@ -360,6 +372,9 @@ export function CompletedWorkoutView({
           failed={builder.failed}
         />
       ) : null}
+      {open?.sheet === "export" && (
+        <ExportRideSheet ride={ride} onSaved={() => setFileSaved(true)} onClose={close} />
+      )}
       {open?.sheet === "replace" ? (
         <ReplaceBlocksSheet
           subtitle={`Saving “${name}” as a planned workout`}

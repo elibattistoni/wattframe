@@ -156,6 +156,15 @@ export function PencilIcon(props: IconProps) {
   );
 }
 
+/** "Export": an arrow up from a line. */
+export function ExportIcon(props: IconProps) {
+  return (
+    <Stroke {...props}>
+      <path d="M12 16V3m-5 5 5-5 5 5M5 21h14" />
+    </Stroke>
+  );
+}
+
 /** "Import": an arrow down onto a line. */
 export function ImportIcon(props: IconProps) {
   return (

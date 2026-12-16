@@ -2635,6 +2635,42 @@ GitHub Pages on pushes to `main`. Details in `site/README.md`.
   Android app with JDK 21, on every pull request.
 - **The phone.** A browser is not the phone: every slice ends with a check on a real phone.
 
+## FIT export
+
+Completed rides recorded with a real trainer offer **Export FIT file**. Save to files uses
+Android's document picker. Share grants the chosen app read access to a single file through
+the app's FileProvider. Each export has its own private cache folder so two recipients can
+read their copies independently. Android can reclaim a shared copy after the handoff.
+After a save the view says "File saved"; backing out of the document picker keeps the export
+sheet open. Android does not report whether a file was shared, so Share says nothing.
+
+`src/domain/rideFit.ts` writes the six FIT activity messages needed for one indoor cycling
+session and lap. The writer is local to the app so the build does not distribute Garmin SDK
+code. The ride's session and workout clocks supply elapsed and active time. Pause and hold
+events divide the active stretches. Running samples locate the actual restart after trainer
+control returns. Samples are placed by the workout clock, not the phone's clock, which Android
+can correct during a ride. Power, cadence and heart rate are the measured values, a reading FIT
+cannot hold (e.g. -1 W) is written as missing, and fractional cadence uses the FIT field in
+units of 1/128 rpm. The writer refuses incomplete recordings it cannot represent.
+
+The file names WattFrame as the product. The manufacturer stays "development", FIT's number
+for makers without one of their own.
+
+Speed and distance are **estimates**, worked out from power for a flat road and a fixed 75 kg
+(`flatRoadSpeed`); the sheet says so. Without a distance, Strava's website stores power and
+heart rate but draws no charts. Checked with four uploads of one real ride on 16 Dec 2026:
+
+- Strava counts pauses as moving time in the ride's total, although its lap shows the right
+  active time. Writing the pauses as zero-speed records does not change that and lowers the
+  average power (76 W instead of 91 W), so pauses stay gaps.
+- Strava shows an indoor cycling file as a plain Ride. Only "virtual activity" changes the
+  type (Virtual Ride); the file keeps indoor cycling, which is what the ride was.
+- Strava's Android app does not accept a shared FIT file. Upload it on the website.
+
+To check a build on a phone, record a real ride with a pause, export it both ways, and
+upload the saved file on Strava's website. Check the power, cadence and heart rate charts, and
+the lap's active time, against the completed ride.
+
 ## Security and privacy
 
 - **Bluetooth** needs Android's "Nearby devices" permission (`BLUETOOTH_SCAN` with
