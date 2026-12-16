@@ -41,6 +41,10 @@ import org.wattframe.engine.ble.GattQueue
  * in [RELEASE_TIMEOUT_MS], drops the connection: the trainer may still hold the app's last
  * target, and a late answer cannot be taken for the answer to a later request. Targets and requests for control are timed by the engine.
  *
+ * **A release sets a flat road first.** A trainer that can simulate a road is told to, just
+ * before the Reset: the KICKR CORE accepts a Reset and goes on holding the last target (WF-39).
+ * Both share one [RELEASE_TIMEOUT_MS]. If the trainer refuses the road, the Reset still goes out.
+ *
  * **Control.** A new connection starts without it. A target is sent whatever the link thinks
  * it holds: the trainer's "control not permitted" is the authority. A release costs the app its
  * control (FTMS Reset does), so the engine asks again on Resume. The trainer's own status
@@ -165,7 +169,7 @@ class FtmsTrainerLink(
         reconnectOnLoss = active
     }
 
-    private enum class Kind { CONTROL, TARGET, RELEASE }
+    private enum class Kind { CONTROL, TARGET, FLAT_ROAD, RELEASE }
 
     /** A control point request: written, then waiting for its answer. */
     private class Request(val kind: Kind, val op: Int, val value: ByteArray, val watts: Int? = null, val fitted: Int? = null)
@@ -189,6 +193,8 @@ class FtmsTrainerLink(
 
     private val requests = ArrayDeque<Request>()
     private var written: Request? = null
+
+    /** Runs from the first request of a release (flat road or Reset) to the Reset's answer. */
     private var releaseTimer: Cancellable? = null
 
     /** The first packets of a reading split over several ("more data"). */
@@ -504,10 +510,16 @@ class FtmsTrainerLink(
      * trainer refuses a Reset from an app without control, and a refused Reset drops the
      * connection. A second release, one after a refused request or a "not permitted", one on
      * a new connection: none is written.
+     *
+     * A trainer that simulates a road is set to a flat one first, under the same conditions:
+     * a Reset alone does not make the KICKR CORE let go of its target (WF-39).
      */
     override fun release() {
         if (phase != Phase.READY) return
         hasControl = false
+        if (features?.takesSimulation == true) {
+            requests.addLast(Request(Kind.FLAT_ROAD, Ftms.OP_SET_SIMULATION, Ftms.flatRoad()))
+        }
         send(Request(Kind.RELEASE, Ftms.OP_RESET, Ftms.reset()))
     }
 
@@ -522,18 +534,22 @@ class FtmsTrainerLink(
         val q = queue ?: return
         val mine = generation
         var next = requests.removeFirstOrNull() ?: return
-        while (next.kind == Kind.RELEASE && !owns) {
+        while ((next.kind == Kind.RELEASE || next.kind == Kind.FLAT_ROAD) && !owns) {
             // The trainer would refuse it: the app has no control to give back.
-            event("reset_skipped", "reason=no_control")
-            if (mine != generation) return // the observer dropped the connection
+            if (next.kind == Kind.RELEASE) {
+                releaseTimer?.cancel()
+                releaseTimer = null
+                event("reset_skipped", "reason=no_control")
+                if (mine != generation) return // the observer dropped the connection
+            }
             next = requests.removeFirstOrNull() ?: return
         }
         written = next
         event("cp_write", describe(next))
         if (mine != generation) return // the observer dropped the connection
-        if (next.kind == Kind.RELEASE) {
+        if ((next.kind == Kind.RELEASE || next.kind == Kind.FLAT_ROAD) && releaseTimer == null) {
             releaseTimer = scheduler.schedule(RELEASE_TIMEOUT_MS) {
-                if (mine == generation && written === next) lost(Problem.LOST, "release_timeout", "")
+                if (mine == generation) lost(Problem.LOST, "release_timeout", "")
             }
         }
         q.write(Ftms.CONTROL_POINT, next.value) { ok ->
@@ -571,6 +587,8 @@ class FtmsTrainerLink(
                     return
                 }
             }
+            // Refused or not, the Reset that follows decides whether the release worked.
+            Kind.FLAT_ROAD -> Unit
             Kind.CONTROL -> {
                 // A reset queued after this request takes the control away again: a grant
                 // that arrives before it does not count.
@@ -594,7 +612,7 @@ class FtmsTrainerLink(
         when (request.kind) {
             Kind.TARGET -> listener?.onTargetResponse(answer)
             Kind.CONTROL -> listener?.onControlResponse(answer)
-            Kind.RELEASE -> Unit
+            Kind.FLAT_ROAD, Kind.RELEASE -> Unit
         }
         // The listener may have dropped the connection meanwhile.
         if (mine == generation) writeNext()
@@ -602,6 +620,7 @@ class FtmsTrainerLink(
 
     private fun describe(request: Request): String = when (request.kind) {
         Kind.CONTROL -> "request=control"
+        Kind.FLAT_ROAD -> "request=flat_road"
         Kind.RELEASE -> "request=reset"
         Kind.TARGET -> "request=target watts=${request.watts} sent_w=${request.fitted}"
     }

@@ -424,6 +424,71 @@ class FtmsTrainerLinkTest {
         assertTrue(link.hasControl)
     }
 
+    // ------------------------------------------- a flat road before the Reset (WF-39)
+
+    /** Ready and in control, on a trainer that simulates a road. */
+    private fun controlledKickr(): FakeGattConnection {
+        val c = ready(Packets.FEATURE_KICKR)
+        link.requestControl()
+        c.reply(Packets.GRANTED)
+        heard.clear()
+        return c
+    }
+
+    @Test
+    fun `a trainer that simulates a road is set to a flat one, then reset`() {
+        val c = controlledKickr()
+        link.release()
+        assertEquals(listOf("00", "11000000002833"), c.cpWrites(), "the reset waits")
+        c.reply(Packets.FLAT_ROAD_OK)
+        assertEquals(listOf("00", "11000000002833", "01"), c.cpWrites())
+        c.reply(Packets.RESET_OK)
+        assertTrue(heard.isEmpty(), "neither answer is passed on")
+        time.advance(FtmsTrainerLink.RELEASE_TIMEOUT_MS)
+        assertEquals(LinkState.READY, link.state)
+    }
+
+    @Test
+    fun `a refused flat road does not stop the Reset`() {
+        val c = controlledKickr()
+        link.release()
+        c.reply(Packets.FLAT_ROAD_FAILED)
+        assertEquals(listOf("00", "11000000002833", "01"), c.cpWrites())
+        assertFalse(c.closed)
+    }
+
+    @Test
+    fun `without control neither the flat road nor the Reset is written`() {
+        val c = ready(Packets.FEATURE_KICKR)
+        link.release()
+        assertEquals(emptyList(), c.cpWrites())
+        assertEquals(1, events.count { it.startsWith("reset_skipped") })
+    }
+
+    @Test
+    fun `control lost between the flat road and the Reset skips the Reset and keeps the connection`() {
+        val c = controlledKickr()
+        link.release()
+        c.notify(Ftms.MACHINE_STATUS, bytes(Packets.STATUS_CONTROL_LOST))
+        c.reply(Packets.FLAT_ROAD_OK)
+        assertEquals(listOf("00", "11000000002833"), c.cpWrites())
+        time.advance(FtmsTrainerLink.RELEASE_TIMEOUT_MS)
+        assertFalse(c.closed, "the release is over: its time limit too")
+    }
+
+    @Test
+    fun `the flat road and the Reset share one time limit`() {
+        val c = controlledKickr()
+        link.release()
+        time.advance(2_000)
+        c.reply(Packets.FLAT_ROAD_OK)
+        c.answer()
+        time.advance(FtmsTrainerLink.RELEASE_TIMEOUT_MS - 2_001)
+        assertFalse(c.closed)
+        time.advance(1)
+        assertTrue(c.closed)
+    }
+
     // ------------------------------------------------- a Reset needs control (WF-34)
 
     @Test

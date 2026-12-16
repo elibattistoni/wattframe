@@ -30,6 +30,7 @@ object Ftms {
     const val OP_REQUEST_CONTROL = 0x00
     const val OP_RESET = 0x01
     const val OP_SET_TARGET_POWER = 0x05
+    const val OP_SET_SIMULATION = 0x11
 
     /** The first byte of every answer on the control point: 0x80, the request's op code, the result. */
     const val OP_RESPONSE = 0x80
@@ -48,12 +49,16 @@ object Ftms {
     /** Bit 3 of the target setting features: the trainer takes a target power. */
     private const val TARGET_POWER_BIT = 1L shl 3
 
+    /** Bit 13 of the target setting features: the trainer simulates a road (wind, slope, rolling resistance). */
+    private const val SIMULATION_BIT = 1L shl 13
+
     /** Bit 1 of the machine features: the trainer measures cadence ("Cadence Supported"). */
     private const val CADENCE_BIT = 1L shl 1
 
     /** What the trainer says it can do (Fitness Machine Feature). */
     data class Features(val machine: Long, val targets: Long) {
         val takesTargetPower: Boolean get() = targets and TARGET_POWER_BIT != 0L
+        val takesSimulation: Boolean get() = targets and SIMULATION_BIT != 0L
         val measuresCadence: Boolean get() = machine and CADENCE_BIT != 0L
     }
 
@@ -147,6 +152,14 @@ object Ftms {
     fun requestControl(): ByteArray = byteArrayOf(OP_REQUEST_CONTROL.toByte())
 
     fun reset(): ByteArray = byteArrayOf(OP_RESET.toByte())
+
+    /**
+     * Set Indoor Bike Simulation Parameters, for a flat road without wind: the resistance then
+     * follows the rider's speed instead of holding a power. Wind 0 (0.001 m/s) and slope 0
+     * (0.01 %), both signed 16-bit; rolling resistance 0.004 (in 0.0001) and wind resistance
+     * 0.51 kg/m (in 0.01), both unsigned 8-bit.
+     */
+    fun flatRoad(): ByteArray = byteArrayOf(OP_SET_SIMULATION.toByte(), 0, 0, 0, 0, 40, 51)
 
     /** Set Target Power: the watts as a signed 16-bit number. */
     fun setTargetPower(watts: Int): ByteArray {

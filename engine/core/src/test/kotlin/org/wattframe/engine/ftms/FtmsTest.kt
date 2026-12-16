@@ -30,11 +30,14 @@ object Packets {
     /** The power field is announced but cut short. */
     const val TRUNCATED = "4400 280a b400 c8"
 
-    /** Fitness Machine Feature: cadence and power measured; target power and simulation taken. */
-    const val FEATURE_ERG = "02400000 08200000"
+    /** Fitness Machine Feature: cadence and power measured; target power taken, no simulation. */
+    const val FEATURE_ERG = "02400000 08000000"
+
+    /** What the KICKR CORE says (ride of 16 Dec 2026): it also takes a resistance and simulates a road. */
+    const val FEATURE_KICKR = "03400000 0c600000"
 
     /** A trainer that measures power but not cadence (bit 1 of the first field clear), and takes target power. */
-    const val FEATURE_ERG_NO_CADENCE = "00400000 08200000"
+    const val FEATURE_ERG_NO_CADENCE = "00400000 08000000"
 
     /** The same trainer without target power (bit 3 of the second field clear). */
     const val FEATURE_NO_ERG = "02400000 00200000"
@@ -52,6 +55,8 @@ object Packets {
     const val TARGET_INVALID = "800503"
     const val RESET_OK = "800101"
     const val RESET_NOT_PERMITTED = "800105"
+    const val FLAT_ROAD_OK = "801101"
+    const val FLAT_ROAD_FAILED = "801104"
     const val STATUS_CONTROL_LOST = "ff"
     const val STATUS_RESET = "01"
 }
@@ -137,6 +142,7 @@ class FtmsTest {
     fun `requests as written`() {
         assertEquals("00", Ftms.requestControl().toHex())
         assertEquals("01", Ftms.reset().toHex())
+        assertEquals("11000000002833", Ftms.flatRoad().toHex())
         assertEquals("05c800", Ftms.setTargetPower(200).toHex())
         assertEquals("05d007", Ftms.setTargetPower(2000).toHex())
         assertEquals("050000", Ftms.setTargetPower(0).toHex())

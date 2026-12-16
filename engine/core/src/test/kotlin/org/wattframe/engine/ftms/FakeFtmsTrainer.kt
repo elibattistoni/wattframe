@@ -26,6 +26,9 @@ class FakeFtmsTrainer(private val time: VirtualTime, private val client: FakeGat
     /** What it answers to a read of Fitness Machine Feature. */
     var feature = Packets.FEATURE_ERG
 
+    /** A Reset is accepted, but the trainer goes on holding its target ([likeKickr]). */
+    private var keepsTargetAfterReset = false
+
     /** Whether its packets carry a cadence, and which. */
     var sendsCadence = true
     var cadenceRpm = 90.0
@@ -61,6 +64,13 @@ class FakeFtmsTrainer(private val time: VirtualTime, private val client: FakeGat
     fun withoutCadence(): FakeFtmsTrainer {
         feature = Packets.FEATURE_ERG_NO_CADENCE
         sendsCadence = false
+        return this
+    }
+
+    /** As the KICKR CORE did on 16 Dec 2026 (WF-39): only a simulated road ends the target. */
+    fun likeKickr(): FakeFtmsTrainer {
+        feature = Packets.FEATURE_KICKR
+        keepsTargetAfterReset = true
         return this
     }
 
@@ -134,8 +144,14 @@ class FakeFtmsTrainer(private val time: VirtualTime, private val client: FakeGat
                 Packets.RESET_NOT_PERMITTED
             } else {
                 controlling.remove(c)
-                holdingW = null
+                if (!keepsTargetAfterReset) holdingW = null
                 Packets.RESET_OK
+            }
+            Ftms.OP_SET_SIMULATION -> if (c !in controlling) {
+                "801105"
+            } else {
+                holdingW = null
+                Packets.FLAT_ROAD_OK
             }
             Ftms.OP_SET_TARGET_POWER -> {
                 if (c !in controlling) {
