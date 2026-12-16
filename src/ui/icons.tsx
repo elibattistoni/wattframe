@@ -156,7 +156,7 @@ export function PencilIcon(props: IconProps) {
   );
 }
 
-/** "Import": an arrow down onto a line. */
+/** "Export": an arrow up from a line. */
 export function ExportIcon(props: IconProps) {
   return (
     <Stroke {...props}>
@@ -165,6 +165,7 @@ export function ExportIcon(props: IconProps) {
   );
 }
 
+/** "Import": an arrow down onto a line. */
 export function ImportIcon(props: IconProps) {
   return (
     <Stroke {...props}>
