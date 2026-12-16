@@ -34,7 +34,7 @@ export function ExportRideSheet({ ride, onSaved, onClose }: ExportRideSheetProps
   return (
     <Sheet
       title="Export FIT file"
-      subtitle="Includes your recorded power, cadence and heart rate."
+      subtitle="Includes your recorded power, cadence and heart rate. Speed and distance are estimated from power."
       onClose={onClose}
       closeButton
       busy={busy}

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { expect, test } from "vitest";
 import { recordedRide } from "../test/recordedRide";
-import { encodeRideFit } from "./rideFit";
+import { encodeRideFit, flatRoadSpeed } from "./rideFit";
 
 function realRide() {
   const ride = recordedRide([
@@ -21,11 +21,11 @@ function realRide() {
 }
 
 test("matches the independently decoded indoor cycling activity", () => {
-  // fitdecode verified both the CRC and the decoded data: five records, timer edges at
-  // 0/3/7/9 s, 9 s elapsed, 5 s active, 87.5 rpm, 0 W, and missing cadence and HR.
+  // Garmin's FIT SDK verified both the CRC and the decoded data: five records, timer edges at
+  // 0/3/7/9 s, 9 s elapsed, 5 s active, 87.5 rpm, 0 W, missing cadence and HR, 28.95 m.
   const bytes = encodeRideFit(realRide());
   expect(createHash("sha256").update(bytes).digest("hex")).toBe(
-    "3f678d5e4d7c484f159e101f24c2b2f7a9d0081270802601e437095a7de31317",
+    "f22c85947be1038add6d07fc714a83b604a701d9788ec3f35ecac6c47792a644",
   );
 });
 
@@ -73,4 +73,10 @@ test("refuses simulated, unreadable and empty rides", () => {
   ]) {
     expect(() => encodeRideFit({ ...ride, ...changes })).toThrow();
   }
+});
+
+test("speed is estimated from power for a flat road", () => {
+  expect(flatRoadSpeed(0)).toBeCloseTo(0, 3);
+  expect(flatRoadSpeed(90)).toBeCloseTo(7.11, 2); // 25.6 km/h
+  expect(flatRoadSpeed(65534)).toBeLessThanOrEqual(40);
 });
