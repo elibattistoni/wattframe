@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 // The Ride alerts sheet and Profile's "Alerts over other apps are off" (R0.3 slice 11) on the
 // browser's stand-ins: what Android allows is scripted in local storage
@@ -78,6 +78,16 @@ async function discardRide(page: Page) {
     .tap();
   await expect(page.getByRole("button", { name: "Start free ride" })).toBeVisible();
 }
+
+test("the Ride alerts sheet's items start where its other text starts", async ({ page }) => {
+  await seed(page, ANDROID_13_NEVER_ASKED);
+  await openFreeRide(page);
+  await page.getByRole("button", { name: "Start free ride" }).tap();
+  const left = async (item: Locator) => (await item.boundingBox())?.x;
+  const note = await left(rideAlerts(page).getByText("Your ride is recorded either way"));
+  expect(note).toBeDefined();
+  expect(await left(rideAlerts(page).getByRole("listitem").first())).toBe(note);
+});
 
 test("before the first real ride the Ride alerts sheet explains, Continue asks Android, and the ride starts", async ({
   page,
