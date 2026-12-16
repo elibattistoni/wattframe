@@ -6,7 +6,14 @@ import { Sheet } from "../../ui/Sheet";
 import { ExportIcon, ImportIcon } from "../../ui/icons";
 import styles from "./WorkoutSheets.module.css";
 
-export function ExportRideSheet({ ride, onClose }: { ride: RecordedRide; onClose: () => void }) {
+interface ExportRideSheetProps {
+  ride: RecordedRide;
+  /** The file was written where the rider chose. The sheet closes too. */
+  onSaved: () => void;
+  onClose: () => void;
+}
+
+export function ExportRideSheet({ ride, onSaved, onClose }: ExportRideSheetProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function choose(destination: ExportDestination) {
@@ -14,7 +21,9 @@ export function ExportRideSheet({ ride, onClose }: { ride: RecordedRide; onClose
     setBusy(true);
     setError("");
     try {
-      await exportRide(ride, destination);
+      // Backed out of the file picker: the sheet stays, for another choice.
+      if (!(await exportRide(ride, destination))) return;
+      if (destination === "save") onSaved();
       onClose();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "The file could not be exported.");

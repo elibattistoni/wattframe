@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.net.Uri;
 import androidx.activity.result.ActivityResult;
 import androidx.core.content.FileProvider;
+import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
@@ -58,16 +59,17 @@ public class WattFrameFitPlugin extends Plugin {
         }
     }
 
+    /** Android does not say whether a file was shared, so closing its share sheet counts as done. */
     @ActivityCallback
     private void shareResult(PluginCall call, ActivityResult result) {
-        if (call != null) call.resolve();
+        if (call != null) call.resolve(new JSObject().put("done", true));
     }
 
     @ActivityCallback
     private void saveResult(PluginCall call, ActivityResult result) {
         if (call == null) return;
         if (result.getResultCode() != Activity.RESULT_OK) {
-            call.resolve();
+            call.resolve(new JSObject().put("done", false)); // the rider backed out
             return;
         }
         Intent data = result.getData();
@@ -84,7 +86,7 @@ public class WattFrameFitPlugin extends Plugin {
                 call.reject("Cannot write document", e);
                 return;
             }
-            call.resolve();
+            call.resolve(new JSObject().put("done", true));
         });
     }
 }

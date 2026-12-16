@@ -9,11 +9,15 @@ interface FitFiles {
     filename: string;
     folder: string;
     destination: ExportDestination;
-  }): Promise<void>;
+  }): Promise<{ done: boolean }>;
 }
 const fitFiles = registerPlugin<FitFiles>("WattFrameFit");
 
-export async function exportRide(ride: RecordedRide, destination: ExportDestination) {
+/** False if the rider backed out of Android's file picker: nothing was saved. */
+export async function exportRide(
+  ride: RecordedRide,
+  destination: ExportDestination,
+): Promise<boolean> {
   let bytes: Uint8Array;
   try {
     bytes = encodeRideFit(ride);
@@ -33,8 +37,9 @@ export async function exportRide(ride: RecordedRide, destination: ExportDestinat
   let shared = false;
   try {
     await Filesystem.writeFile({ directory, path, data: btoa(binary), recursive: true });
-    await fitFiles.open({ filename, folder, destination });
+    const { done } = await fitFiles.open({ filename, folder, destination });
     shared = destination === "share";
+    return done;
   } catch {
     throw new Error(
       destination === "save"

@@ -2641,6 +2641,8 @@ Completed rides recorded with a real trainer offer **Export FIT file**. Save to 
 Android's document picker. Share grants the chosen app read access to a single file through
 the app's FileProvider. Each export has its own private cache folder so two recipients can
 read their copies independently. Android can reclaim a shared copy after the handoff.
+After a save the view says "File saved"; backing out of the document picker keeps the export
+sheet open. Android does not report whether a file was shared, so Share says nothing.
 
 `src/domain/rideFit.ts` writes the six FIT activity messages needed for one indoor cycling
 session and lap. The writer is local to the app so the build does not distribute Garmin SDK

@@ -152,7 +152,7 @@ test("back returns to the Completed list, on the ride's row", async () => {
 test("a real ride offers Save and Share, and a failed export can be retried", async () => {
   vi.mocked(exportRide)
     .mockRejectedValueOnce(new Error("Cannot save this file"))
-    .mockResolvedValueOnce(undefined);
+    .mockResolvedValueOnce(true);
   await openRide([{ ...free, source: "ftms" }], "Free ride");
   fireEvent.click(screen.getByRole("button", { name: "More actions for this ride" }));
   fireEvent.click(screen.getByRole("button", { name: /Export FIT file/ }));
@@ -162,6 +162,21 @@ test("a real ride offers Save and Share, and a failed export can be retried", as
   fireEvent.click(screen.getByRole("button", { name: /^Share/ }));
   await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(exportRide).toHaveBeenLastCalledWith(expect.objectContaining({ id: free.id }), "share");
+});
+
+test("backing out of the file picker keeps the sheet; a saved file is said", async () => {
+  vi.mocked(exportRide).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  await openRide([{ ...free, source: "ftms" }], "Free ride");
+  fireEvent.click(screen.getByRole("button", { name: "More actions for this ride" }));
+  fireEvent.click(screen.getByRole("button", { name: /Export FIT file/ }));
+  const save = screen.getByRole<HTMLButtonElement>("button", { name: /Save to files/ });
+  fireEvent.click(save);
+  await vi.waitFor(() => expect(save.disabled).toBe(false));
+  expect(screen.getByRole("dialog", { name: "Export FIT file" })).toBeTruthy();
+  expect(screen.queryByText("File saved")).toBeNull();
+  fireEvent.click(save);
+  expect(await screen.findByText("File saved")).toBeTruthy();
+  expect(screen.queryByRole("dialog")).toBeNull();
 });
 
 test("Rename changes the name in the view and in the list", async () => {
