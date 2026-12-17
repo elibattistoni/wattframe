@@ -1,4 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
+import { StrictMode } from "react";
 import { beforeEach, expect, test, vi } from "vitest";
 import { useOpenedRide } from "./useOpenedRide";
 
@@ -42,6 +43,14 @@ test("opens the tapped ride at launch and at a return to the front, and nothing 
   expect(onOpen).toHaveBeenLastCalledWith("20261217-130000");
   await act(async () => unmount());
   expect(fake.onResume).toBeNull();
+});
+
+test("in Strict Mode, which runs the effect twice, the tapped ride still opens once", async () => {
+  fake.taps = ["20261217-120000"];
+  const onOpen = vi.fn();
+  await act(async () => renderHook(() => useOpenedRide(onOpen), { wrapper: StrictMode }));
+  expect(fake.asked).toBe(2);
+  expect(onOpen.mock.calls).toEqual([["20261217-120000"]]);
 });
 
 test("a browser is never asked", async () => {

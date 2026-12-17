@@ -12,11 +12,12 @@ export function useOpenedRide(onOpen: (rideId: string) => void) {
   const open = useEffectEvent(onOpen);
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
-    let here = true;
     const ask = () => {
       engine.takeOpenedRide().then(
         ({ rideId }) => {
-          if (here && rideId !== null) open(rideId);
+          // Also after this effect was cleaned up: the id is given once, and Strict Mode runs the
+          // effect twice (the second one is told null).
+          if (rideId !== null) open(rideId);
         },
         () => {
           // The app is open all the same, on the view it was on.
@@ -26,7 +27,6 @@ export function useOpenedRide(onOpen: (rideId: string) => void) {
     const handle = CapacitorApp.addListener("resume", ask);
     ask();
     return () => {
-      here = false;
       void handle.then((listener) => listener.remove());
     };
   }, []);
