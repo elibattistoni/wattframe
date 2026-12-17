@@ -271,7 +271,11 @@ class RideService : Service() {
                 return
             }
             if (what == RideNoticeReceiver.DISMISS) {
-                dismissed = rideId to moment
+                // A swipe can be told late: it counts only for the state shown now, and not if
+                // a block change put the notification back meanwhile (it would then go stale).
+                val shown = context.getSystemService(NotificationManager::class.java)
+                    .activeNotifications.any { it.id == NOTIFICATION_ID }
+                if (!shown && notice?.rideId == rideId && notice?.moment == moment) dismissed = rideId to moment
                 return
             }
             val action = NoticeAction.entries.find { it.name == what } ?: return
