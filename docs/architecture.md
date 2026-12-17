@@ -1143,7 +1143,7 @@ Rules, each with a test:
   `bluetoothOn`: a device that is not trying has none; one still trying in a ride says `lost`
   (the status pill needs a reason there, and the ride may end before it reconnects). Other
   reasons (lost, no answer) stay, and nothing is tried: only the rider connects. A missing Nearby devices permission gives
-  the same reason; Bluetooth coming back on clears it too, until the next failed Connect.
+  the same reason, so `EngineHost` does not call `bluetoothOn` without it: that reason stays.
 - **Retries only during a ride.** The engine says when a ride begins and ends
   (`TrainerLink.setRideActive`, as `HeartRateLink.setRideActive`): the trainer tries again
   after a loss only while a ride exists (`reconnectOnLoss`). The end of a ride stops every

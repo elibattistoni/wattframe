@@ -1,11 +1,13 @@
 package org.wattframe.engine.android
 
+import android.Manifest
 import android.bluetooth.BluetoothAdapter
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
@@ -88,7 +90,11 @@ class EngineHost private constructor(context: Context) {
                 val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
                 if (state == BluetoothAdapter.STATE_TURNING_OFF || state == BluetoothAdapter.STATE_OFF) {
                     connections.bluetoothOff()
-                } else if (state == BluetoothAdapter.STATE_ON) {
+                } else if (state == BluetoothAdapter.STATE_ON &&
+                    context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+                ) {
+                    // Without Nearby devices a failed start may be about that, not about
+                    // Bluetooth: its reason stays (WF-46).
                     connections.bluetoothOn()
                 }
             }

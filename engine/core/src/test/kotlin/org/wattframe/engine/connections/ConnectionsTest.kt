@@ -429,13 +429,21 @@ class ConnectionsTest {
         assertEquals(CadenceProblem.CANNOT_START, r.csc.problem)
 
         // Bluetooth is on again: nothing says it is off, and nothing is tried by itself.
+        r.trainerGatt.refuse = false
+        r.strapGatt.refuse = false
+        r.sensorGatt.refuse = false
+        val attempts = listOf(r.trainerGatt, r.strapGatt, r.sensorGatt).map { it.connections.size }
         r.connections.bluetoothOn()
         assertEquals("idle", r.trainerStatus()!!["state"])
         assertNull(r.trainerStatus()!!["problem"])
         assertNull(r.hr.problem)
         assertNull(r.csc.problem)
         r.time.advance(60_000)
-        assertEquals(1, r.trainerGatt.connections.size, "only the rider connects")
+        assertEquals(
+            attempts,
+            listOf(r.trainerGatt, r.strapGatt, r.sensorGatt).map { it.connections.size },
+            "only the rider connects",
+        )
     }
 
     @Test
@@ -481,12 +489,12 @@ class ConnectionsTest {
         r.trainerGatt.last.disconnected(8)
         r.hr.bluetoothOff() // the strap: lost, as Android would not tell
         r.time.advance(10_000)
-        val trainerProblem = r.trainerStatus()!!["problem"]
-        val strapProblem = r.hr.problem
+        assertEquals("lost", r.trainerStatus()!!["problem"])
+        assertEquals(HeartRateProblem.LOST, r.hr.problem)
 
         r.connections.bluetoothOn()
-        assertEquals(trainerProblem, r.trainerStatus()!!["problem"], "a lost trainer stays lost")
-        assertEquals(strapProblem, r.hr.problem, "a lost strap stays lost")
+        assertEquals("lost", r.trainerStatus()!!["problem"], "a lost trainer stays lost")
+        assertEquals(HeartRateProblem.LOST, r.hr.problem, "a lost strap stays lost")
     }
 
     @Test
