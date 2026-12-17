@@ -84,6 +84,28 @@ class FtmsRideTest {
     }
 
     @Test
+    fun `a trainer that keeps its target after a Reset lets go of it on Pause and on a hold`() {
+        trainer.likeKickr()
+        connected()
+        plan(100, 150)
+        time.advance(10_000)
+        engine.pause()
+        time.advance(1_000)
+        assertNull(trainer.holdingW, "released on Pause")
+        assertEquals(listOf("00", "056400", "11000000002833", "01"), trainer.writes())
+
+        engine.resume()
+        time.advance(1_000)
+        assertEquals(100, trainer.holdingW, "Resume brings the target back")
+        assertEquals(RideState.RUNNING, engine.snapshot().state)
+
+        engine.holdForInterruption()
+        time.advance(1_000)
+        assertNull(trainer.holdingW, "released on a hold")
+        assertEquals(LinkState.READY, link.state)
+    }
+
+    @Test
     fun `a hold after an interruption resets the trainer once, and End sends no second Reset`() {
         connected()
         plan(100, 150)

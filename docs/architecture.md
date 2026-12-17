@@ -1014,6 +1014,12 @@ trainer).
   almost 3 s, the connection drops and the ride stays paused (or on hold: a hold releases
   too, see WF-34) until the next Resume. To check
   in WF-29 how fast the KICKR answers a reset.
+- **A flat road before the Reset** (WF-39, 16 Dec 2026). The KICKR CORE accepts a Reset within
+  0.1 s and goes on holding the last target: 89 to 96 W at 41 to 85 rpm, 90 W set. So a
+  trainer that says it simulates a road (bit 13 of its target settings) is first told to
+  simulate a flat one without wind (`Ftms.flatRoad`): the resistance then follows the rider's
+  speed. The Reset follows its answer, whatever it is, and still decides whether the release
+  worked. The two share the 3 s limit. A trainer without simulation gets the Reset alone.
 - **A Reset needs control** (WF-34). The link writes a Reset only if, when its turn comes,
   the trainer granted the app control on this connection and nothing took it away since:
   the app's own Reset, a refused request for control, a target answered "control not
