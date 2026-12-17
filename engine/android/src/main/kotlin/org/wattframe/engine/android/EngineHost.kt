@@ -78,7 +78,7 @@ class EngineHost private constructor(context: Context) {
     }
 
     /**
-     * Tells [connections] when Bluetooth goes off. Here and not in the devices plugin, which
+     * Tells [connections] when Bluetooth goes off and when it is on again. Here and not in the devices plugin, which
      * goes with the activity: a ride can run on without it. Never unregistered: the host lives
      * as long as the process. The broadcasts arrive on the engine's thread.
      */
@@ -88,6 +88,8 @@ class EngineHost private constructor(context: Context) {
                 val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
                 if (state == BluetoothAdapter.STATE_TURNING_OFF || state == BluetoothAdapter.STATE_OFF) {
                     connections.bluetoothOff()
+                } else if (state == BluetoothAdapter.STATE_ON) {
+                    connections.bluetoothOn()
                 }
             }
         }

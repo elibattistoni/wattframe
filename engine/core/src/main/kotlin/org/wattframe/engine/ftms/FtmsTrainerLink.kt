@@ -240,6 +240,15 @@ class FtmsTrainerLink(
         lost(if (phase == Phase.READY) Problem.LOST else Problem.CANNOT_CONNECT, "disconnected", "reason=bluetooth_off")
     }
 
+    /**
+     * The phone's Bluetooth is on again (WF-46). A link that is not trying keeps the reason of
+     * its last attempt; "could not even start" was about Bluetooth, which is no longer true.
+     * Nothing is tried: only the rider connects.
+     */
+    fun bluetoothOn() {
+        if (phase == Phase.IDLE && problem == Problem.CANNOT_CONNECT) problem = null
+    }
+
     override fun invalidate(reconnect: Boolean) {
         event("invalidate", "reconnect=$reconnect")
         if (phase == Phase.IDLE) return

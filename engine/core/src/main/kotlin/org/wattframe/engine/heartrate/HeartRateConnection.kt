@@ -124,6 +124,11 @@ class HeartRateConnection(
         failed(why, " reason=bluetooth_off was=${state.name.lowercase()}")
     }
 
+    /** Bluetooth is on again (WF-46): as [FtmsTrainerLink.bluetoothOn]. */
+    fun bluetoothOn() {
+        if (state == LinkState.IDLE && problem == HeartRateProblem.CANNOT_START) problem = null
+    }
+
     override fun setRideActive(active: Boolean) {
         rideActive = active
         if (active || state == LinkState.READY || !wanted) return
