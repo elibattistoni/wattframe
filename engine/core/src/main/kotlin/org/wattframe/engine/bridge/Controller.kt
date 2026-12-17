@@ -1,9 +1,12 @@
 package org.wattframe.engine.bridge
 
+import kotlin.math.roundToInt
 import org.wattframe.engine.BlockAlert
 import org.wattframe.engine.Clock
 import org.wattframe.engine.EndReason
+import org.wattframe.engine.Events
 import org.wattframe.engine.RideLog
+import org.wattframe.engine.RideMode
 import org.wattframe.engine.RideResult
 import org.wattframe.engine.RideState
 import org.wattframe.engine.SessionEngine
@@ -81,6 +84,18 @@ class Controller(
          * could not start or stopped.
          */
         fun wanted(rideId: String?)
+
+        /**
+         * The ride notification as it is now (R0.3 slice 12), for the ride that is [wanted]:
+         * called before that ride is wanted, then on every change. On the engine's thread.
+         */
+        fun show(notice: RideNotice) {}
+
+        /**
+         * A planned workout ended by itself with the app out of the front, told before the
+         * ride is no longer [wanted]; or null: the app is in front, and says so itself.
+         */
+        fun completed(notice: CompletedNotice?) {}
     }
 
     /** Where a ride may run out of the front. Null: nowhere, every ride holds when the app leaves. */
@@ -89,6 +104,7 @@ class Controller(
             field = value
             toldBackground = null
             backgroundOwner = null
+            shown = null
             syncBackground()
         }
 
@@ -113,6 +129,11 @@ class Controller(
      * null. While it is the ride being recorded, leaving the front does not hold it.
      */
     private var backgroundOwner: String? = null
+
+    private val notices = RideNotices(clock)
+
+    /** The ride notification [background] was last given, or null. */
+    private var shown: RideNotice? = null
 
     /** The ride being recorded, or null. Also set while a start waits for control. */
     private var rideId: String? = null
@@ -144,6 +165,12 @@ class Controller(
 
             override fun onRideEnded(result: RideResult) {
                 val id = rideId ?: return
+                // Before the background lets go of the ride: until then the phone stays awake.
+                if (result.reason == EndReason.COMPLETE && !inFront && toldBackground == id) {
+                    background?.completed(
+                        notices.completed(id, result.workoutMs, averagePower(id), result.logErrors == 0),
+                    )
+                }
                 rideId = null
                 syncBackground()
                 val ended = Results.rideEnded(result, id)
@@ -166,6 +193,10 @@ class Controller(
             }
 
             override fun onBlockAlert(alert: BlockAlert) {
+                if (!inFront) {
+                    notices.announce(alert.endingStep)
+                    syncBackground()
+                }
                 output?.blockAlert(Results.blockAlert(alert, rideId))
             }
         }
@@ -175,6 +206,20 @@ class Controller(
             c.onEvent = engine::linkEvent
             c.onChange = { output?.update(state()) }
         }
+    }
+
+    /**
+     * The average power of the seconds ridden, as the Completed view works it out
+     * (`rideDetail.ts`); null if none was measured or the ride cannot be read back.
+     */
+    private fun averagePower(id: String): Int? {
+        val watts = try {
+            store.read(id)?.rows?.filter { it.state == RideState.RUNNING }?.mapNotNull { it.powerW }
+        } catch (e: Exception) {
+            // The notification does without it: the end of the ride is reported all the same.
+            null
+        }
+        return if (watts.isNullOrEmpty()) null else watts.average().roundToInt()
     }
 
     /**
@@ -414,6 +459,7 @@ class Controller(
         // Known before the engine starts, so the first update already names the ride.
         rideId = log.id
         rideReal = rideSource != Connections.SOURCE_SIMULATED
+        notices.begin(log.id, req.texts)
         // Before the engine is asked: a start that waits for control may be refused before
         // the engine even answers.
         pendingLog = log
@@ -456,7 +502,10 @@ class Controller(
 
     fun pause(): Map<String, Any?> = done(engine.pause())
 
-    /** Refused out of the front: the rider cannot be riding an app they cannot see. */
+    /**
+     * Refused out of the front: the interface may be asleep, and the rider does not see it.
+     * The ride notification's Resume is the one exception ([noticeAction]).
+     */
     fun resume(): Map<String, Any?> = done(inFront && engine.resume())
 
     /** "End and save". */
@@ -487,7 +536,37 @@ class Controller(
         done(engine.setBlockAlerts(Requests.blockAlerts(request)))
 
     /** Free mode: the rider chose a new target (see [Requests.freeTarget]). */
-    fun changeTarget(target: Map<String, Any?>): Map<String, Any?> = done(engine.changeTarget(Requests.freeTarget(target)))
+    fun changeTarget(target: Map<String, Any?>): Map<String, Any?> {
+        val step = Requests.freeTarget(target)
+        val texts = Requests.stepTexts(target["texts"])
+        val now = engine.snapshot()
+        // Known before the engine takes the step, so the first update already shows them.
+        if (now.mode == RideMode.FREE) notices.setStep(now.stepCount, texts)
+        val changed = engine.changeTarget(step)
+        if (!changed && now.mode == RideMode.FREE) notices.setStep(now.stepCount, null)
+        return done(changed)
+    }
+
+    /**
+     * The rider tapped [action] on the ride notification made for [rideId] at [moment]
+     * ([RideNotice.moment]). False, and nothing changed, unless that notification is still the
+     * one that counts: a button of an earlier ride, or from before the last change of state,
+     * does nothing. This is the only way to resume a ride out of the front, and only while the
+     * background runs it: the rider acts on this ride, in sight of its state. The engine still
+     * refuses a trainer that is not ready, and asks for control first ([SessionEngine.resume]).
+     */
+    fun noticeAction(rideId: String, moment: Long, action: NoticeAction): Boolean {
+        val now = notices.current
+        val valid = now != null && now.rideId == rideId && now.moment == moment && now.accepts(action) &&
+            this.rideId == rideId && (inFront || backgroundOwner == rideId)
+        engine.linkEvent(Events.NOTICE_ACTION, "action=$action valid=$valid")
+        if (!valid) return false
+        return when (action) {
+            NoticeAction.PAUSE -> engine.pause()
+            NoticeAction.RESUME -> engine.resume()
+            NoticeAction.OPEN -> false
+        }
+    }
 
     /**
      * The app left the front (another app, the home screen, the screen turned off). A ride the
@@ -527,11 +606,22 @@ class Controller(
 
     /**
      * Tells [background] which ride may run out of the front: the ride being recorded, once it
-     * has begun (not while its start waits for control), and only on a real trainer.
+     * has begun (not while its start waits for control), and only on a real trainer. Its
+     * notification goes first, so the host has it when it starts.
      */
     private fun syncBackground() {
         val now = engine.snapshot()
         val wanted = rideId?.takeIf { rideReal && now.state != RideState.NONE && !now.starting }
+        if (wanted == null) {
+            notices.clear()
+            shown = null
+        } else {
+            val notice = notices.update(now, wanted)
+            if (notice != shown) {
+                shown = notice
+                background?.show(notice)
+            }
+        }
         if (wanted == toldBackground) return
         toldBackground = wanted
         if (backgroundOwner != wanted) backgroundOwner = null
@@ -541,6 +631,9 @@ class Controller(
     /** The app is in front again. A ride on hold stays on hold until the rider's Resume. */
     fun appCameToFront(): Map<String, Any?> {
         inFront = true
+        notices.stopAnnouncing()
+        syncBackground()
+        background?.completed(null)
         return state()
     }
 
