@@ -79,15 +79,16 @@ object Requests {
             else -> throw BadRequest("unknown mode: $mode")
         }
         setup.problem()?.let { throw BadRequest(it) }
-        return StartRequest(setup, ftpW, info, blockAlerts, request["texts"]?.let { rideTexts(it, request, setup) })
+        return StartRequest(setup, ftpW, info, blockAlerts, rideTexts(request, setup))
     }
 
-    private fun rideTexts(value: Any, request: Map<String, Any?>, setup: RideSetup): RideTexts {
-        val texts = asMap(value, "texts")
-        val title = shown(texts["title"], "texts title") ?: throw BadRequest("texts title is missing")
+    private fun rideTexts(request: Map<String, Any?>, setup: RideSetup): RideTexts? {
+        val texts = request["texts"]?.let { asMap(it, "texts") }
+        val title = texts?.let { shown(it["title"], "texts title") ?: throw BadRequest("texts title is missing") }
         if (setup.mode == RideMode.FREE) {
             return RideTexts(title, listOfNotNull(stepTexts(asMap(request["target"], "target")["texts"])))
         }
+        if (texts == null) return null
         val steps = texts["steps"] as? List<*> ?: throw BadRequest("texts steps is not a list")
         if (steps.size != setup.steps.size) {
             throw BadRequest("${steps.size} texts for ${setup.steps.size} steps")

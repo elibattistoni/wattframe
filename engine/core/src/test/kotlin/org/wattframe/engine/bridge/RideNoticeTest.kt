@@ -325,6 +325,21 @@ class RideNoticeTest {
     }
 
     @Test
+    fun `a Resume pressed in the app just before leaving it still goes through`() {
+        trainer.releaseDropsControl = true
+        trainer.ackDelayMs = 500
+        ride(leave = false)
+        time.advance(2_000)
+        controller.pause()
+        assertEquals(true, controller.resume()["done"])
+        val targets = trainer.targetsReceived.size
+        controller.appLeftFront()
+        time.advance(2_000)
+        assertEquals("running", state)
+        assertEquals(targets + 1, trainer.targetsReceived.size)
+    }
+
+    @Test
     fun `a button works once, and never after the state moved on`() {
         ride()
         time.advance(2_000)
@@ -448,6 +463,16 @@ class RideNoticeTest {
     }
 
     // ------------------------------------------------------------- the request
+
+    @Test
+    fun `a free ride's first target keeps its texts without a title, and they are checked too`() {
+        assertFailsWith<BadRequest> {
+            controller.start(mapOf("mode" to "free", "target" to mapOf("watts" to 170, "texts" to "Tempo")))
+        }
+        ride(free - "texts")
+        assertEquals("Free ride", now.title)
+        assertEquals("Tempo · 170 W", now.text)
+    }
 
     @Test
     fun `texts that do not fit the ride are refused, and a long one is cut`() {

@@ -22,8 +22,11 @@ class StepTexts(
     val alertText: String? = null,
 )
 
-/** The texts of a ride: its name, and one entry per step (a free ride's grow with its targets). */
-class RideTexts(val title: String, val steps: List<StepTexts>)
+/**
+ * The texts of a ride: its name (null: a general one), and one entry per step (a free ride's grow
+ * with its targets).
+ */
+class RideTexts(val title: String?, val steps: List<StepTexts>)
 
 /** The state a ride notification shows (Android board 15, "Ride notification · states"). */
 enum class NoticeKind {
