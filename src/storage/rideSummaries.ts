@@ -16,9 +16,10 @@ const FILE = "ride-summaries.json";
 /**
  * Raise it when what a summary holds, or how it is worked out, changes (the category rule,
  * the thumbnail): every summary is then worked out again. 2: the planned workout's id
- * (`workoutId`), for the done count on the Planned side.
+ * (`workoutId`), for the done count on the Planned side. 3: a ride with less than 5 % of
+ * its time above Z1 is Recovery.
  */
-export const SUMMARY_VERSION = 2;
+export const SUMMARY_VERSION = 3;
 
 const ZONE_IDS = new Set<number>(ZONES.map((zone) => zone.id));
 const isZone = (value: unknown): value is ZoneId =>
