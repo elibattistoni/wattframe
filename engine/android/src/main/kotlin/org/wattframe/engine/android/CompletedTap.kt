@@ -15,8 +15,12 @@ internal object CompletedTap {
     private const val PREFERENCES = "wattframe_engine"
     private const val RIDE = "completed_ride"
 
-    /** A notification for [rideId] is about to be shown; null for one that opens no ride. */
-    fun offer(context: Context, rideId: String?) = preferences(context).edit { putString(RIDE, rideId) }
+    /**
+     * A notification for [rideId] is about to be shown; null for one that opens no ride. Written
+     * to disk before it returns: Android may stop the process right after the ride ends.
+     */
+    fun offer(context: Context, rideId: String?) =
+        preferences(context).edit(commit = true) { putString(RIDE, rideId) }
 
     fun isOffered(context: Context, rideId: String): Boolean =
         preferences(context).getString(RIDE, null) == rideId
