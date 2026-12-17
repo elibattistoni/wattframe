@@ -15,11 +15,15 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import org.wattframe.engine.bridge.CompletedNotice
 import org.wattframe.engine.bridge.Controller
+import org.wattframe.engine.bridge.NoticeAction
+import org.wattframe.engine.bridge.RideNotice
 
 /**
  * Keeps a ride on a real trainer running while the app is out of the front (R0.3 slice 11):
@@ -46,7 +50,12 @@ import org.wattframe.engine.bridge.Controller
  * - Not exported, not sticky: nothing outside the app starts it, and Android does not make it
  *   again after it stopped the app (recovery after that is R0.3 slice 14).
  * - The notification is posted also when notifications are refused: Android then shows it
- *   only in the task manager. Its text is a placeholder until R0.3 slice 12.
+ *   only in the task manager.
+ *
+ * The notification (R0.3 slice 12) shows what the controller says ([RideNotice]), on the lock
+ * screen too. Its Pause and Resume go through [RideNoticeReceiver] back to the controller,
+ * which takes only a button that still counts ([Controller.noticeAction]). A rider may swipe
+ * it away (Android 14 and later): it stays away until the ride's state changes.
  *
  * Everything here runs on the main thread.
  */
@@ -76,6 +85,13 @@ class RideService : Service() {
         running = this
         sync()
         return START_NOT_STICKY
+    }
+
+    /** Shows [notice] in place of the one before, unless the rider swiped this stretch's away. */
+    private fun post() {
+        val now = notice ?: return
+        if (dismissed == now.rideId to now.moment) return
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification())
     }
 
     /**
@@ -153,25 +169,41 @@ class RideService : Service() {
     }
 
     private fun notification(): Notification {
-        val manager = getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(
-            NotificationChannel(CHANNEL, getString(R.string.wattframe_ride_channel), NotificationManager.IMPORTANCE_LOW)
-                .apply { description = getString(R.string.wattframe_ride_channel_description) },
-        )
-        val open = packageManager.getLaunchIntentForPackage(packageName)?.let {
-            PendingIntent.getActivity(this, 0, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        }
-        return NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.wattframe_ride_notification)
-            .setContentTitle(getString(R.string.wattframe_ride_title))
-            .setContentText(getString(R.string.wattframe_ride_text))
+        val now = notice
+        val open = openApp(this, null)
+        val builder = builder(this)
             .setContentIntent(open)
             .setOngoing(true)
-            .setSilent(true)
-            .setShowWhen(false)
-            .setCategory(NotificationCompat.CATEGORY_WORKOUT)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .build()
+        if (now == null) {
+            // Only for a start that is no longer wanted: it stops at once.
+            return builder.setContentTitle(getString(R.string.wattframe_ride_title)).setShowWhen(false).build()
+        }
+        builder.setContentTitle(now.title).setContentText(now.text)
+            // Opened by the rider, it shows a long text whole.
+            .setStyle(NotificationCompat.BigTextStyle().bigText(now.text))
+            .setDeleteIntent(RideNoticeReceiver.intent(this, now, RideNoticeReceiver.DISMISS))
+        val base = now.clockBaseMono
+        if (base != null) {
+            // Counts by itself from the time ridden: `when` is on the clock of the day.
+            val ridden = SystemClock.elapsedRealtime() - base
+            builder.setUsesChronometer(true).setShowWhen(true).setWhen(System.currentTimeMillis() - ridden)
+        } else if (now.header != null) {
+            builder.setSubText(now.header).setShowWhen(false)
+        }
+        when (now.action) {
+            NoticeAction.PAUSE -> builder.addAction(
+                0, getString(R.string.wattframe_ride_pause),
+                RideNoticeReceiver.intent(this, now, NoticeAction.PAUSE.name),
+            )
+            NoticeAction.RESUME -> builder.addAction(
+                0, getString(R.string.wattframe_ride_resume),
+                RideNoticeReceiver.intent(this, now, NoticeAction.RESUME.name),
+            )
+            NoticeAction.OPEN -> builder.addAction(0, getString(R.string.wattframe_ride_open), open)
+            null -> Unit
+        }
+        return builder.build()
     }
 
     /**
@@ -184,13 +216,34 @@ class RideService : Service() {
         override fun wanted(rideId: String?) {
             main.post { want(context, rideId) }
         }
+
+        override fun show(notice: RideNotice) {
+            main.post {
+                RideService.notice = notice
+                running?.post()
+            }
+        }
+
+        override fun completed(notice: CompletedNotice?) {
+            main.post { showCompleted(context, notice) }
+        }
     }
 
     companion object {
         private const val TAG = "WattFrameRide"
         private const val EXTRA_RIDE = "org.wattframe.engine.android.RIDE"
-        private const val CHANNEL = "ride"
+
+        /**
+         * The second channel: the first ("ride", R0.3 slice 11) was a silent one, which a phone
+         * may leave off the lock screen, and an app cannot raise a channel that exists.
+         */
+        private const val CHANNEL = "ride_status"
+        private const val OLD_CHANNEL = "ride"
         private const val NOTIFICATION_ID = 1
+        private const val COMPLETED_ID = 2
+
+        /** On the launch intent of "Workout complete": the ride to open. */
+        const val EXTRA_OPEN_RIDE = "org.wattframe.engine.android.OPEN_RIDE"
         private const val WAKE_LOCK_TAG = "wattframe:ride"
         private const val WAKE_LOCK_LIMIT_MS = 12 * 60 * 60 * 1000L
 
@@ -200,9 +253,90 @@ class RideService : Service() {
         /** The service once it runs in the foreground, until it is destroyed. Main thread only. */
         private var running: RideService? = null
 
+        /** What the notification shows, or null without a ride. Main thread only. */
+        private var notice: RideNotice? = null
+
+        /** The ride and the moment whose notification the rider swiped away. Main thread only. */
+        private var dismissed: Pair<String, Long>? = null
+
+        /**
+         * A button of the notification, or its swipe: [what] is a [NoticeAction]'s name or
+         * [RideNoticeReceiver.DISMISS]. Main thread. Without a service there is no ride in the
+         * background, e.g. a button left from a process that is gone: nothing is done, and no
+         * engine is made for it.
+         */
+        internal fun onNotice(context: Context, rideId: String, moment: Long, what: String) {
+            if (running == null) {
+                Log.w(TAG, "a notification button without a ride: ignored")
+                return
+            }
+            if (what == RideNoticeReceiver.DISMISS) {
+                dismissed = rideId to moment
+                return
+            }
+            val action = NoticeAction.entries.find { it.name == what } ?: return
+            EngineHost.get(context).run { controller -> controller.noticeAction(rideId, moment, action) }
+        }
+
+        /** "Workout complete", on its own: the rider can swipe it away. Null takes it away. */
+        private fun showCompleted(context: Context, notice: CompletedNotice?) {
+            val manager = context.getSystemService(NotificationManager::class.java)
+            if (notice == null) {
+                manager.cancel(COMPLETED_ID)
+                return
+            }
+            manager.notify(
+                COMPLETED_ID,
+                builder(context)
+                    .setContentTitle(notice.title)
+                    .setContentText(notice.text)
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(notice.text))
+                    .setContentIntent(openApp(context, notice.rideId.takeIf { notice.opensRide }))
+                    .setAutoCancel(true)
+                    .build(),
+            )
+        }
+
+        /** What every ride notification has: the channel, and the same text on the lock screen. */
+        private fun builder(context: Context): NotificationCompat.Builder {
+            val manager = context.getSystemService(NotificationManager::class.java)
+            manager.deleteNotificationChannel(OLD_CHANNEL)
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL, context.getString(R.string.wattframe_ride_channel), NotificationManager.IMPORTANCE_DEFAULT,
+                ).apply {
+                    description = context.getString(R.string.wattframe_ride_channel_description)
+                    // Of normal importance, so it is not among the silent ones, but with no sound.
+                    setSound(null, null)
+                    enableVibration(false)
+                    setShowBadge(false)
+                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                },
+            )
+            return NotificationCompat.Builder(context, CHANNEL)
+                .setSmallIcon(R.drawable.wattframe_ride_notification)
+                .setOnlyAlertOnce(true)
+                .setCategory(NotificationCompat.CATEGORY_WORKOUT)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+        }
+
+        /** Opens the app as its icon does, and [rideId]'s own view if given. */
+        private fun openApp(context: Context, rideId: String?): PendingIntent? {
+            val intent = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return null
+            // The identifier makes it another intent for Android, which does not compare extras.
+            if (rideId != null) intent.setIdentifier(rideId).putExtra(EXTRA_OPEN_RIDE, rideId)
+            return PendingIntent.getActivity(
+                context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+        }
+
         /** Main thread. Starts the service for [rideId], hands it the ride, or stops it (null). */
         private fun want(context: Context, rideId: String?) {
             wanted = rideId
+            if (rideId == null) {
+                notice = null
+                dismissed = null
+            }
             val service = running
             if (service != null) {
                 service.sync()

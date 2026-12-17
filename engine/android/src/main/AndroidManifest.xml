@@ -6,7 +6,8 @@
   of the results; trainers and sensors are not beacons.
   Riding in the background (R0.3 slice 11): RideService, a foreground service of type
   connectedDevice, runs a ride on a real trainer while the app is out of the front, with a
-  partial wake lock. Not exported: only the app starts it.
+  partial wake lock. Not exported: only the app starts it. RideNoticeReceiver takes the taps
+  on its notification's buttons (R0.3 slice 12), not exported either.
   Notifications (Android 13 and later): asked once, before the first ride on a real trainer,
   after the Ride alerts sheet (R0.3 slice 11).
 -->
@@ -32,5 +33,8 @@
             android:name=".RideService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+        <receiver
+            android:name=".RideNoticeReceiver"
+            android:exported="false" />
     </application>
 </manifest>

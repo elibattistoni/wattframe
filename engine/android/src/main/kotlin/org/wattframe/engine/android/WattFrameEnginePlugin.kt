@@ -1,15 +1,21 @@
 package org.wattframe.engine.android
 
+import android.content.Context
+import android.content.Intent
 import android.util.Log
 import android.view.WindowManager
+import androidx.core.content.edit
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
+import java.util.concurrent.atomic.AtomicReference
+import org.json.JSONObject
 import org.wattframe.engine.bridge.BadRequest
 import org.wattframe.engine.bridge.Controller
 import org.wattframe.engine.bridge.RecordingFailed
+import org.wattframe.engine.recording.SessionStore
 
 /**
  * The engine as the interface sees it (`src/platform/engine.ts`).
@@ -44,6 +50,9 @@ class WattFrameEnginePlugin : Plugin() {
 
     /** Whether this plugin last asked for the screen to stay on. Engine's thread only. */
     private var screenKeptOn: Boolean? = null
+
+    /** See [takeOpenedRide]. */
+    private val openedRide = AtomicReference<String?>(null)
 
     override fun load() {
         host = EngineHost.get(context)
@@ -133,6 +142,28 @@ class WattFrameEnginePlugin : Plugin() {
     @PluginMethod
     fun discardInterrupted(call: PluginCall) = respond(call, "discardInterrupted")
 
+    /**
+     * The ride whose "Workout complete" notification brought the app here (R0.3 slice 12), once:
+     * `{ rideId }`, or null. Asked at launch and whenever the app comes to the front: the
+     * notification may outlive the process, and the interface with it.
+     */
+    @PluginMethod
+    fun takeOpenedRide(call: PluginCall) {
+        val ride = openedRide.getAndSet(null)
+        if (ride != null) preferences().edit { putString(LAST_OPENED, ride) }
+        call.resolve(JSObject().put("rideId", ride ?: JSONObject.NULL))
+    }
+
+    /** Called with the intent of the launch too. */
+    override fun handleOnNewIntent(intent: Intent) {
+        val ride = intent.getStringExtra(RideService.EXTRA_OPEN_RIDE) ?: return
+        // Android gives an activity it makes again the intent it was first launched with: that
+        // ride was opened already.
+        if (SessionStore.isId(ride) && ride != preferences().getString(LAST_OPENED, null)) openedRide.set(ride)
+    }
+
+    private fun preferences() = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+
     override fun handleOnStart() {
         host.run { controller -> if (attached(controller)) controller.appCameToFront() }
     }
@@ -199,5 +230,7 @@ class WattFrameEnginePlugin : Plugin() {
         const val RIDE_ENDED = "rideEnded"
         const val BLOCK_ALERT = "blockAlert"
         const val START_SETTLED = "startSettled"
+        const val PREFERENCES = "wattframe_engine"
+        const val LAST_OPENED = "last_opened_ride"
     }
 }
