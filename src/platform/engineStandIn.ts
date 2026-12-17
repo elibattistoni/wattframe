@@ -995,6 +995,11 @@ export class EngineStandIn extends WebPlugin implements WattFrameEnginePlugin {
     }
   }
 
+  /** A browser has no ride notification. */
+  takeOpenedRide(): Promise<{ rideId: string | null }> {
+    return Promise.resolve({ rideId: null });
+  }
+
   listInterrupted(): Promise<{ rides: InterruptedEntry[] }> {
     const open = this.current()?.id;
     const rides = this.recorded()

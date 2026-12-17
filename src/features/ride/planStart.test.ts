@@ -39,6 +39,8 @@ test("a planned workout starts with its steps in watts at the Profile FTP", () =
     ],
     info: planRideInfo(workout),
     blockAlerts: true,
+    // What they say: noticeTexts.test.ts.
+    texts: { title: workout.name, steps: expect.objectContaining({ length: 5 }) },
   });
 });
 

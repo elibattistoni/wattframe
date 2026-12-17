@@ -1,5 +1,6 @@
 package org.wattframe.engine.android
 
+import android.content.Intent
 import android.util.Log
 import android.view.WindowManager
 import com.getcapacitor.JSObject
@@ -7,6 +8,8 @@ import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
+import java.util.concurrent.atomic.AtomicReference
+import org.json.JSONObject
 import org.wattframe.engine.bridge.BadRequest
 import org.wattframe.engine.bridge.Controller
 import org.wattframe.engine.bridge.RecordingFailed
@@ -44,6 +47,9 @@ class WattFrameEnginePlugin : Plugin() {
 
     /** Whether this plugin last asked for the screen to stay on. Engine's thread only. */
     private var screenKeptOn: Boolean? = null
+
+    /** See [takeOpenedRide]. */
+    private val openedRide = AtomicReference<String?>(null)
 
     override fun load() {
         host = EngineHost.get(context)
@@ -132,6 +138,24 @@ class WattFrameEnginePlugin : Plugin() {
 
     @PluginMethod
     fun discardInterrupted(call: PluginCall) = respond(call, "discardInterrupted")
+
+    /**
+     * The ride whose "Workout complete" notification brought the app here (R0.3 slice 12), once:
+     * `{ rideId }`, or null. Asked at launch and whenever the app comes to the front: the
+     * notification may outlive the process, and the interface with it.
+     */
+    @PluginMethod
+    fun takeOpenedRide(call: PluginCall) {
+        val ride = openedRide.getAndSet(null)
+        if (ride != null) CompletedTap.taken(context, ride)
+        call.resolve(JSObject().put("rideId", ride ?: JSONObject.NULL))
+    }
+
+    /** Called with the intent of the launch too. */
+    override fun handleOnNewIntent(intent: Intent) {
+        val ride = intent.getStringExtra(RideService.EXTRA_OPEN_RIDE) ?: return
+        if (CompletedTap.isOffered(context, ride)) openedRide.set(ride)
+    }
 
     override fun handleOnStart() {
         host.run { controller -> if (attached(controller)) controller.appCameToFront() }

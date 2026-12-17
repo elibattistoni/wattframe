@@ -6,6 +6,7 @@ import { EngineProvider, useEngine } from "./app/EngineContext";
 import { initialNavState, navReducer, systemBack, type Destination } from "./app/navigation";
 import { ProfileProvider, useProfile } from "./app/ProfileContext";
 import { RideSettingsProvider, useRideSettings } from "./app/RideSettingsContext";
+import { useOpenedRide } from "./app/useOpenedRide";
 import { useWorkouts, WorkoutsProvider } from "./app/WorkoutsContext";
 import { workoutFtp } from "./domain/ftp";
 import { BuilderView } from "./features/builder/BuilderView";
@@ -115,6 +116,9 @@ function Shell() {
     if (hadNoCadence.current && sensorNeeded) onSensorAdded();
     hadNoCadence.current = noCadence;
   }, [noCadence, sensorNeeded]);
+
+  // "Workout complete" was tapped: its ride, as when the workout ends in the app.
+  useOpenedRide((id) => dispatch({ type: "rideSaved", id, how: "ended" }));
 
   // The Devices sheet, over whatever view is open: the status pill opens it, the Ride ready
   // view's Connect, and Devices on a paused ride or one on hold.

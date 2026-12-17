@@ -11,6 +11,7 @@ import { EditFtpSheet } from "../profile/EditFtpSheet";
 import { PlannedPanel, type PlannedPanelProps } from "./PlannedPanel";
 import { useRideAlertsGate, type BeforeStart } from "./RideAlertsSheet";
 import { freeRideInfo, freeTarget, WARM_UP, warmUpWatts, type FreeStart } from "./freeStart";
+import { withTexts } from "./noticeTexts";
 import { START_REFUSED, startFailed } from "./planStart";
 import { PlayIcon, WarmUpShape } from "./rideIcons";
 import { checkTrainer, START_HINT, TrainerNotice } from "./TrainerCheck";
@@ -191,7 +192,8 @@ function FreeRidePanel({
     try {
       const { result } = await startRide({
         mode: "free",
-        target: freeTarget(choice, ftp),
+        target: withTexts(freeTarget(choice, ftp), ftp),
+        texts: { title: "Free ride" },
         ftp,
         info: freeRideInfo(),
         // A free ride has no block changes; the engine keeps the choice for the next ride.

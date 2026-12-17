@@ -21,6 +21,8 @@ class StartRequest(
     val info: String?,
     /** Whether block change alerts go out ("Block change alerts" on Profile). */
     val blockAlerts: Boolean,
+    /** What the ride notification says; null if the interface sent nothing. */
+    val texts: RideTexts? = null,
 )
 
 /**
@@ -51,6 +53,9 @@ object Requests {
     /** The longest label a free target may have, in bytes of UTF-8: it is written with the step. */
     const val MAX_LABEL_BYTES = 100
 
+    /** The longest text of the ride notification, in characters. A longer one is cut. */
+    const val MAX_TEXT = 200
+
     /** The longest device name kept, in characters: the search cuts names to this length. */
     const val MAX_DEVICE_NAME = 64
 
@@ -59,6 +64,10 @@ object Requests {
      * `{ mode: "free", target, ftp?, info?, blockAlerts? }`. A free ride starts with the one
      * target the rider chose (see [freeTarget]). Without `blockAlerts` the alerts are on, as
      * the rider's choice is until it is turned off.
+     *
+     * `texts` is what the ride notification says ([RideTexts]): `{ title, steps }` for a plan,
+     * with one entry per step, and `{ title }` for a free ride, whose target carries its own
+     * ([stepTexts]). Without it the notification has general texts.
      */
     fun start(request: Map<String, Any?>): StartRequest {
         val ftpW = request["ftp"]?.let { whole(it, "ftp", 1L..Step.MAX_TARGET_W.toLong()).toInt() }
@@ -70,7 +79,40 @@ object Requests {
             else -> throw BadRequest("unknown mode: $mode")
         }
         setup.problem()?.let { throw BadRequest(it) }
-        return StartRequest(setup, ftpW, info, blockAlerts)
+        return StartRequest(setup, ftpW, info, blockAlerts, rideTexts(request, setup))
+    }
+
+    private fun rideTexts(request: Map<String, Any?>, setup: RideSetup): RideTexts? {
+        val texts = request["texts"]?.let { asMap(it, "texts") }
+        val title = texts?.let { shown(it["title"], "texts title") ?: throw BadRequest("texts title is missing") }
+        if (setup.mode == RideMode.FREE) {
+            return RideTexts(title, listOfNotNull(stepTexts(asMap(request["target"], "target")["texts"])))
+        }
+        if (texts == null) return null
+        val steps = texts["steps"] as? List<*> ?: throw BadRequest("texts steps is not a list")
+        if (steps.size != setup.steps.size) {
+            throw BadRequest("${steps.size} texts for ${setup.steps.size} steps")
+        }
+        return RideTexts(title, steps.map { stepTexts(it) ?: throw BadRequest("a step has no texts") })
+    }
+
+    /** `{ line, held?, alertTitle?, alertText? }`: what the notification says of a step, or null. */
+    fun stepTexts(value: Any?): StepTexts? {
+        val texts = asMap(value ?: return null, "texts")
+        return StepTexts(
+            line = shown(texts["line"], "texts line") ?: throw BadRequest("texts line is missing"),
+            held = shown(texts["held"], "texts held"),
+            alertTitle = shown(texts["alertTitle"], "texts alertTitle"),
+            alertText = shown(texts["alertText"], "texts alertText"),
+        )
+    }
+
+    /** A text only shown: one that is too long is cut, since a long name must not stop a ride. */
+    private fun shown(value: Any?, name: String): String? {
+        val text = (value ?: return null) as? String ?: throw BadRequest("$name is not text")
+        if (text.length <= MAX_TEXT) return text
+        // Never half of a character that takes two.
+        return text.take(if (text[MAX_TEXT - 1].isHighSurrogate()) MAX_TEXT - 1 else MAX_TEXT)
     }
 
     /** `{ on }`: block change alerts on or off. */
