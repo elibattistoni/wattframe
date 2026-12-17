@@ -17,11 +17,13 @@ import org.wattframe.engine.VirtualTime
 import org.wattframe.engine.ble.FakeGattClient
 import org.wattframe.engine.ble.bytes
 import org.wattframe.engine.bridge.Controller
+import org.wattframe.engine.cadence.CadenceProblem
 import org.wattframe.engine.cadence.CadenceSensorConnection
 import org.wattframe.engine.cadence.CscPackets
 import org.wattframe.engine.ftms.FakeFtmsTrainer
 import org.wattframe.engine.ftms.FtmsTrainerLink
 import org.wattframe.engine.heartrate.HeartRateConnection
+import org.wattframe.engine.heartrate.HeartRateProblem
 import org.wattframe.engine.recording.SessionStore
 import org.wattframe.engine.sim.SimulatedHeartRate
 import org.wattframe.engine.sim.SimulatedTrainer
@@ -394,6 +396,105 @@ class ConnectionsTest {
         r.time.advance(1_000)
         assertEquals("running", r.controller.state()["state"])
         assertEquals(listOf("00", "059600"), r.fakeTrainer.writes())
+    }
+
+    @Test
+    fun `a ride that ends while Bluetooth is off leaves no old reason once Bluetooth is on again`() {
+        val r = Rig()
+        r.connections.connect(DeviceKind.TRAINER, kickr)
+        r.connections.connect(DeviceKind.HEART_RATE, strap)
+        r.acceptStrap()
+        r.connections.connect(DeviceKind.CADENCE, sensor)
+        r.acceptSensor()
+        r.time.advance(200)
+        r.startFree()
+        r.time.advance(3_000)
+
+        // Bluetooth goes off in the ride: no attempt can start, and each one saves its reason.
+        r.trainerGatt.refuse = true
+        r.strapGatt.refuse = true
+        r.sensorGatt.refuse = true
+        r.connections.bluetoothOff()
+        r.time.advance(20_000)
+        assertEquals("cannot_connect", r.trainerStatus()!!["problem"])
+        assertEquals(HeartRateProblem.CANNOT_START, r.hr.problem)
+        assertEquals(CadenceProblem.CANNOT_START, r.csc.problem)
+
+        // The ride ends and the devices stop trying, still with Bluetooth off: the reason is true.
+        r.controller.end()
+        r.time.advance(1_000)
+        assertEquals("idle", r.trainerStatus()!!["state"])
+        assertEquals("cannot_connect", r.trainerStatus()!!["problem"])
+        assertEquals(HeartRateProblem.CANNOT_START, r.hr.problem)
+        assertEquals(CadenceProblem.CANNOT_START, r.csc.problem)
+
+        // Bluetooth is on again: nothing says it is off, and nothing is tried by itself.
+        r.trainerGatt.refuse = false
+        r.strapGatt.refuse = false
+        r.sensorGatt.refuse = false
+        val attempts = listOf(r.trainerGatt, r.strapGatt, r.sensorGatt).map { it.connections.size }
+        r.connections.bluetoothOn()
+        assertEquals("idle", r.trainerStatus()!!["state"])
+        assertNull(r.trainerStatus()!!["problem"])
+        assertNull(r.hr.problem)
+        assertNull(r.csc.problem)
+        r.time.advance(60_000)
+        assertEquals(
+            attempts,
+            listOf(r.trainerGatt, r.strapGatt, r.sensorGatt).map { it.connections.size },
+            "only the rider connects",
+        )
+    }
+
+    @Test
+    fun `Bluetooth on again while a ride still retries leaves lost, also after the ride ends`() {
+        val r = Rig()
+        r.connections.connect(DeviceKind.TRAINER, kickr)
+        r.connections.connect(DeviceKind.HEART_RATE, strap)
+        r.acceptStrap()
+        r.connections.connect(DeviceKind.CADENCE, sensor)
+        r.acceptSensor()
+        r.time.advance(200)
+        r.startFree()
+        r.time.advance(3_000)
+
+        r.trainerGatt.refuse = true
+        r.strapGatt.refuse = true
+        r.sensorGatt.refuse = true
+        r.connections.bluetoothOff()
+        r.time.advance(20_000)
+
+        // On again, but the devices are not there yet: still trying.
+        r.fakeTrainer.present = false
+        r.trainerGatt.refuse = false
+        r.strapGatt.refuse = false
+        r.sensorGatt.refuse = false
+        r.connections.bluetoothOn()
+        r.time.advance(6_000)
+        r.controller.end()
+        r.time.advance(1_000)
+        assertEquals("lost", r.trainerStatus()!!["problem"])
+        assertEquals(HeartRateProblem.LOST, r.hr.problem)
+        assertEquals(CadenceProblem.LOST, r.csc.problem)
+    }
+
+    @Test
+    fun `Bluetooth on again keeps a reason that is still true`() {
+        val r = Rig()
+        r.connections.connect(DeviceKind.TRAINER, kickr)
+        r.connections.connect(DeviceKind.HEART_RATE, strap)
+        r.acceptStrap()
+        r.time.advance(200)
+        r.fakeTrainer.present = false
+        r.trainerGatt.last.disconnected(8)
+        r.hr.bluetoothOff() // the strap: lost, as Android would not tell
+        r.time.advance(10_000)
+        assertEquals("lost", r.trainerStatus()!!["problem"])
+        assertEquals(HeartRateProblem.LOST, r.hr.problem)
+
+        r.connections.bluetoothOn()
+        assertEquals("lost", r.trainerStatus()!!["problem"], "a lost trainer stays lost")
+        assertEquals(HeartRateProblem.LOST, r.hr.problem, "a lost strap stays lost")
     }
 
     @Test
