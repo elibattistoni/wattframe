@@ -95,7 +95,15 @@ export function PlannedRide({
       case "heartRate":
         return { label: "Heart rate", value: <Measured value={state.heartRateBpm} unit="bpm" /> };
       case "cadence":
-        return { label: "Cadence", value: <Measured value={state.cadenceRpm} unit="rpm" /> };
+        return {
+          label: "Cadence",
+          value: (
+            <Measured
+              value={state.cadenceRpm === null ? null : Math.round(state.cadenceRpm)}
+              unit="rpm"
+            />
+          ),
+        };
       case "elapsed":
         return { label: "Elapsed", value: rideTime(state) };
       case "energy":

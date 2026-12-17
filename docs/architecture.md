@@ -2140,6 +2140,8 @@ while one exists.
   the title, the power and the values (below), with board 3's own and the same sliders icon
   (`ShownWhileRidingButton`); the buttons, the notices and the sheets are the same in both
   modes.
+  - **Cadence** displays the nearest whole RPM in both modes and shows "—" for a missing
+    reading. The recording keeps the original precision for ride analysis and export.
   - **Shown while riding** (`ShownWhileRidingSheet.tsx`, `src/domain/rideMetrics.ts`; board
     4 of "Ride v1" and Profile's "While riding" row): the sliders icon in the head of the
     Ride view, in both modes, opens a sheet of switches for the kind of ride it is. **A free
