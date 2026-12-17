@@ -1140,6 +1140,14 @@ Rules, each with a test:
   Bluetooth broadcast and `Connections.bluetoothOff` ends connections and attempts as a loss.
   Without a ride they stay disconnected until Connect. During a ride they are tried again, at
   most 5 s apart, so they come back with Bluetooth.
+  **An old "Bluetooth is off" goes when it is on again** (WF-46). An attempt that could not
+  start saves `cannot_connect` (trainer) or `cannot_start` (strap, sensor). If the ride ends
+  while Bluetooth is off, the device stops trying and keeps that reason, which is true then.
+  `EngineHost` also hears `STATE_ON`; `Connections.bluetoothOn` clears that reason in each link's
+  `bluetoothOn`: a device that is not trying has none; one still trying in a ride says `lost`
+  (the status pill needs a reason there, and the ride may end before it reconnects). Other
+  reasons (lost, no answer) stay, and nothing is tried: only the rider connects. A missing Nearby devices permission gives
+  the same reason, so `EngineHost` does not call `bluetoothOn` without it: that reason stays.
 - **Retries only during a ride.** The engine says when a ride begins and ends
   (`TrainerLink.setRideActive`, as `HeartRateLink.setRideActive`): the trainer tries again
   after a loss only while a ride exists (`reconnectOnLoss`). The end of a ride stops every

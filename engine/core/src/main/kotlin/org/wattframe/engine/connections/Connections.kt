@@ -234,6 +234,19 @@ class Connections(
         changed()
     }
 
+    /**
+     * The phone's Bluetooth is on again (WF-46). No device says that Bluetooth is off, a
+     * reason an attempt saved while it was: one that is not trying has none, one still trying
+     * (a ride) says lost. Nothing is tried again.
+     */
+    fun bluetoothOn() {
+        val links = real ?: return
+        links.trainer.bluetoothOn()
+        links.heartRate.bluetoothOn()
+        links.cadence.bluetoothOn()
+        changed()
+    }
+
     fun status(): DevicesStatus {
         val links = real
         val t = remembered.trainer
