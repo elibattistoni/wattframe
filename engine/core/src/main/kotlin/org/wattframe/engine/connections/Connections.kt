@@ -235,8 +235,9 @@ class Connections(
     }
 
     /**
-     * The phone's Bluetooth is on again (WF-46). A device that is not trying no longer says
-     * that Bluetooth is off, a reason an attempt saved while it was. Nothing is tried again.
+     * The phone's Bluetooth is on again (WF-46). No device says that Bluetooth is off, a
+     * reason an attempt saved while it was: one that is not trying has none, one still trying
+     * (a ride) says lost. Nothing is tried again.
      */
     fun bluetoothOn() {
         val links = real ?: return

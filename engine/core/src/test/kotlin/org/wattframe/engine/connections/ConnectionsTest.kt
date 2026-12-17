@@ -439,6 +439,38 @@ class ConnectionsTest {
     }
 
     @Test
+    fun `Bluetooth on again while a ride still retries leaves lost, also after the ride ends`() {
+        val r = Rig()
+        r.connections.connect(DeviceKind.TRAINER, kickr)
+        r.connections.connect(DeviceKind.HEART_RATE, strap)
+        r.acceptStrap()
+        r.connections.connect(DeviceKind.CADENCE, sensor)
+        r.acceptSensor()
+        r.time.advance(200)
+        r.startFree()
+        r.time.advance(3_000)
+
+        r.trainerGatt.refuse = true
+        r.strapGatt.refuse = true
+        r.sensorGatt.refuse = true
+        r.connections.bluetoothOff()
+        r.time.advance(20_000)
+
+        // On again, but the devices are not there yet: still trying.
+        r.fakeTrainer.present = false
+        r.trainerGatt.refuse = false
+        r.strapGatt.refuse = false
+        r.sensorGatt.refuse = false
+        r.connections.bluetoothOn()
+        r.time.advance(6_000)
+        r.controller.end()
+        r.time.advance(1_000)
+        assertEquals("lost", r.trainerStatus()!!["problem"])
+        assertEquals(HeartRateProblem.LOST, r.hr.problem)
+        assertEquals(CadenceProblem.LOST, r.csc.problem)
+    }
+
+    @Test
     fun `Bluetooth on again keeps a reason that is still true`() {
         val r = Rig()
         r.connections.connect(DeviceKind.TRAINER, kickr)

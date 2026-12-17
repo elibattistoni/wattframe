@@ -136,9 +136,11 @@ class CadenceSensorConnection(
         failed(why, " reason=bluetooth_off was=${state.name.lowercase()}")
     }
 
-    /** Bluetooth is on again (WF-46): as [org.wattframe.engine.ftms.FtmsTrainerLink.bluetoothOn]. */
+    /** Bluetooth is on again (WF-46): as [org.wattframe.engine.ftms.FtmsTrainerLink.bluetoothOn], with [CadenceProblem.LOST]. */
     fun bluetoothOn() {
-        if (state == LinkState.IDLE && problem == CadenceProblem.CANNOT_START) problem = null
+        if (problem == CadenceProblem.CANNOT_START) {
+            problem = if (state == LinkState.IDLE) null else CadenceProblem.LOST
+        }
     }
 
     override fun setRideActive(active: Boolean) {
