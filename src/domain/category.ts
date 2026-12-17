@@ -10,12 +10,16 @@ export type Category = ZoneId;
 /** A zone gives the category when it holds at least 3 tenths of the time above Z1. */
 const TENTHS = 3;
 
+/** Less than this share (5 hundredths) of the whole time above Z1 is still Recovery. */
+const RECOVERY_HUNDREDTHS = 5;
+
 const ABOVE_Z1 = [6, 5, 4, 3, 2] as const;
 
 /**
  * The category of a ride or a workout, from the seconds spent in each zone of its main
- * set: the highest zone that holds at least 30 % of the time above Z1. All in Z1 is
- * Recovery. The same rule serves a planned workout (its targets) and a completed ride
+ * set: the highest zone that holds at least 30 % of the time above Z1. A ride with less
+ * than 5 % of its whole time above Z1 is Recovery, so a few seconds above Z1 do not make an
+ * easy ride Endurance. The same rule serves a planned workout (its targets) and a completed ride
  * (its recorded power).
  *
  * Where no zone reaches 30 % (the time above Z1 is spread over four or five zones), the
@@ -23,7 +27,9 @@ const ABOVE_Z1 = [6, 5, 4, 3, 2] as const;
  */
 export function categoryOf(seconds: Readonly<Record<ZoneId, number>>): Category {
   const above = ABOVE_Z1.reduce((sum, zone) => sum + seconds[zone], 0);
-  if (above === 0) return 1;
+  const total = above + seconds[1];
+  // Whole numbers on both sides: 5 % of a number of seconds is not always one.
+  if (above === 0 || above * 100 < total * RECOVERY_HUNDREDTHS) return 1;
   // Whole numbers on both sides: 30 % of a number of seconds is not always one.
   const enough = ABOVE_Z1.find((zone) => seconds[zone] * 10 >= above * TENTHS);
   if (enough !== undefined) return enough;

@@ -1542,7 +1542,7 @@ same second. A ride whose
 recording holds values the engine never writes (a power that is not a number, columns of
 different lengths, a date no JavaScript date can hold) is left out of the list, alone. A summary that cannot be used, a file of
 another version (raise `SUMMARY_VERSION` when the rule, the thumbnail or what a summary
-holds changes; version 2 added `workoutId`, so every ride is read whole once after the
+holds changes; version 3 changed the category rule (less than 5 % of the time above Z1 is Recovery), so every ride is read whole once after it; version 2 added `workoutId`, so every ride is read whole once after the
 update) or a read or
 write that fails costs only time. A ride recorded without an FTP follows the rider's FTP,
 so its summary is never kept.
@@ -1941,8 +1941,10 @@ holds them above the views, written first and shown after, like the profile and 
 - **After saving**, the new workout is marked "New" and the message says "Saved · <name> is
   in Planned". Both last until the Workouts view is left; the other tab does not end them.
   The navigation state holds the id (`savedWorkout` in `navigation.ts`).
-- **Category** (`src/domain/category.ts`): the highest zone that holds at least 30 % of the
-  time above Z1; all in Z1 is Recovery. `categoryOf` takes seconds per zone, so a completed
+- **Category** (`src/domain/category.ts`): Recovery when less than 5 % of the whole time
+  (Z1 included) is above Z1, so a few seconds above Z1 do not make an easy ride Endurance
+  (exactly 5 % is not Recovery); otherwise the highest zone that holds at least 30 % of the
+  time above Z1. `categoryOf` takes seconds per zone, so a completed
   ride can use it on its recorded power. A planned workout's category comes from its main
   set (`mainSet`): warm-up and cool-down are left out, unless the workout has nothing else.
   The suggested name's main block is never a ramp. Where no zone reaches 30 % (time
