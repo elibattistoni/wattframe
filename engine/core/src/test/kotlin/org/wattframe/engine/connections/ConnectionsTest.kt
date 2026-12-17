@@ -355,15 +355,45 @@ class ConnectionsTest {
         r.time.advance(3_000)
         assertEquals("running", r.controller.state()["state"])
 
+        // While Bluetooth is off, no attempt can even start.
+        val lost = r.trainerGatt.last
+        r.trainerGatt.refuse = true
+        r.strapGatt.refuse = true
         r.connections.bluetoothOff()
         assertEquals("hold", r.controller.state()["state"])
         assertEquals(LinkState.RECONNECTING, r.ftms.state)
         assertEquals(LinkState.RECONNECTING, r.hr.state)
+        r.time.advance(20_000)
+        assertEquals(LinkState.RECONNECTING, r.ftms.state, "failed attempts do not stop the next ones")
+        assertEquals(LinkState.RECONNECTING, r.hr.state)
+        assertEquals(1, r.trainerGatt.connections.size)
+
+        // Off again while an attempt is open: it ends, and another one follows.
+        r.trainerGatt.refuse = false
+        r.strapGatt.refuse = false
+        r.fakeTrainer.present = false
+        r.time.advance(6_000)
+        val open = r.trainerGatt.last
+        assertEquals(2, r.trainerGatt.connections.size)
+        assertFalse(open.closed)
+        r.connections.bluetoothOff()
+        assertTrue(open.closed)
+
+        r.fakeTrainer.present = true
         r.time.advance(6_000)
         r.acceptStrap()
         assertEquals(LinkState.READY, r.ftms.state)
         assertEquals(LinkState.READY, r.hr.state)
+        // Android reports the first connection's end only now.
+        lost.listener.onDisconnected(8)
+        assertEquals(LinkState.READY, r.ftms.state)
         assertEquals("hold", r.controller.state()["state"], "only the rider's Resume goes on")
+        assertEquals(emptyList(), r.fakeTrainer.writes(), "nothing is sent before Resume")
+
+        r.controller.resume()
+        r.time.advance(1_000)
+        assertEquals("running", r.controller.state()["state"])
+        assertEquals(listOf("00", "059600"), r.fakeTrainer.writes())
     }
 
     @Test
