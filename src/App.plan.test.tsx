@@ -180,6 +180,16 @@ test("Start workout starts the chosen workout in plan mode, at its FTP", async (
       workout: { blocks: [{ type: "steady", power: 0.9, seconds: 1800 }] },
     }),
     blockAlerts: true,
+    texts: {
+      title: "Sweet Spot 3×12",
+      steps: [
+        {
+          line: "Block 1 of 1 · Tempo · 185 W",
+          alertTitle: "Tempo in 5 s",
+          alertText: "Next block: 30:00 at 185 W",
+        },
+      ],
+    },
   });
   stop();
 });

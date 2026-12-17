@@ -14,6 +14,7 @@ import { noRides } from "../../test/noRides";
 import { defaultRideSettings, type RideSettings } from "../../storage/rideFile";
 import type { Workout } from "../../storage/workoutFiles";
 import { entryOf, recordedRide } from "../../test/recordedRide";
+import { withTexts } from "./noticeTexts";
 import { RideView } from "./RideView";
 import { useTargetStep, type ChooseResult } from "./useTargetStep";
 import { noRideWith, realDevices, simulatedDevices } from "../../test/devices";
@@ -216,7 +217,8 @@ test("a zone tile is chosen and the ride starts in it, with the FTP and the ride
 
   expect(fake.startRide).toHaveBeenCalledWith({
     mode: "free",
-    target: { watts: 200, label: "Z4" },
+    target: { watts: 200, label: "Z4", texts: { line: "Threshold · 200 W" } },
+    texts: { title: "Free ride" },
     ftp: 205,
     info: JSON.stringify({ version: 1, name: "Free ride" }),
     blockAlerts: true,
@@ -842,14 +844,14 @@ test("+ and − change the target by 5 W, with the zone of the new watts", async
   fireEvent.click(plus());
   expect(stepperValue()).toBe("175 WTarget · 85% FTP");
   await flush();
-  expect(fake.changeTarget).toHaveBeenLastCalledWith({ watts: 175, label: "Z3" });
+  expect(fake.changeTarget).toHaveBeenLastCalledWith(withTexts({ watts: 175, label: "Z3" }, 205));
   expect(fake.reads).toBe(1);
   engineSays(riding({ targetW: 175, stepIndex: 1, stepElapsedMs: 0 }));
 
   fake.changeTarget.mockResolvedValueOnce(done(riding({ targetW: 170, stepIndex: 2 })));
   fireEvent.click(minus());
   await flush();
-  expect(fake.changeTarget).toHaveBeenLastCalledWith({ watts: 170, label: "Z3" });
+  expect(fake.changeTarget).toHaveBeenLastCalledWith(withTexts({ watts: 170, label: "Z3" }, 205));
 });
 
 test("a step across a zone limit changes the zone without asking", async () => {
@@ -859,7 +861,7 @@ test("a step across a zone limit changes the zone without asking", async () => {
   fake.changeTarget.mockResolvedValueOnce(done(riding({ targetW: 190, stepIndex: 1 })));
   fireEvent.click(plus());
   await flush();
-  expect(fake.changeTarget).toHaveBeenCalledWith({ watts: 190, label: "Z4" });
+  expect(fake.changeTarget).toHaveBeenCalledWith(withTexts({ watts: 190, label: "Z4" }, 205));
   expect(screen.queryByRole("dialog")).toBeNull();
   engineSays(riding({ targetW: 190, stepIndex: 1, stepElapsedMs: 0 }));
   expect(screen.getByText("Z4 Threshold")).toBeTruthy();
@@ -881,8 +883,8 @@ test("quick taps add up: the next change starts from the target asked for", asyn
   await act(async () => first(done(riding({ targetW: 175, stepIndex: 1 }))));
   await flush();
   expect(fake.changeTarget.mock.calls).toEqual([
-    [{ watts: 175, label: "Z3" }],
-    [{ watts: 185, label: "Z3" }],
+    [withTexts({ watts: 175, label: "Z3" }, 205)],
+    [withTexts({ watts: 185, label: "Z3" }, 205)],
   ]);
   engineSays(riding({ targetW: 185, stepIndex: 2, stepElapsedMs: 0 }));
   expect(stepperValue()).toBe("185 WTarget · 90% FTP");
@@ -1003,7 +1005,7 @@ test("a newer target than the one asked for is shown, and the next step starts f
   fake.changeTarget.mockResolvedValueOnce(done(riding({ targetW: 205, stepIndex: 3 })));
   fireEvent.click(plus());
   await flush();
-  expect(fake.changeTarget).toHaveBeenLastCalledWith({ watts: 205, label: "Z4" });
+  expect(fake.changeTarget).toHaveBeenLastCalledWith(withTexts({ watts: 205, label: "Z4" }, 205));
 });
 
 // A ride on hold: not paused by the rider.
@@ -1187,12 +1189,17 @@ test("a zone tile asks first; Switch moves the target to the zone over 3 s", asy
   fireEvent.click(switchButton());
   await flush();
 
-  expect(fake.changeTarget).toHaveBeenCalledWith({
-    watts: 170,
-    toWatts: 200,
-    seconds: 3,
-    label: "Z4",
-  });
+  expect(fake.changeTarget).toHaveBeenCalledWith(
+    withTexts(
+      {
+        watts: 170,
+        toWatts: 200,
+        seconds: 3,
+        label: "Z4",
+      },
+      205,
+    ),
+  );
   expect(screen.queryByRole("dialog")).toBeNull();
   // While the target moves there, the stepper and the marked tile show where it goes.
   engineSays(riding({ stepIndex: 1, stepLabel: "Z4", targetW: 180, stepRemainingMs: 2000 }));
@@ -1213,7 +1220,7 @@ test("+ during the 3 s of a zone change starts from the zone's watts, not from t
   fake.changeTarget.mockResolvedValueOnce(done(riding({ stepIndex: 2, targetW: 205 })));
   fireEvent.click(plus());
   await flush();
-  expect(fake.changeTarget).toHaveBeenLastCalledWith({ watts: 205, label: "Z4" });
+  expect(fake.changeTarget).toHaveBeenLastCalledWith(withTexts({ watts: 205, label: "Z4" }, 205));
 
   // Once the ramp is over, the stepper follows the engine's target again.
   engineSays(riding({ stepIndex: 2, stepLabel: "Z4", targetW: 205, stepRemainingMs: null }));
@@ -1302,8 +1309,8 @@ test("a zone change waits for the ±5 W change on its way, starts from its targe
   // The tap waiting behind it (180 W) is never sent: the zone change took its place, and
   // its ramp starts from the 175 W the engine took, not from the 170 W drawn before.
   expect(fake.changeTarget.mock.calls).toEqual([
-    [{ watts: 175, label: "Z3" }],
-    [{ watts: 175, toWatts: 200, seconds: 3, label: "Z4" }],
+    [withTexts({ watts: 175, label: "Z3" }, 205)],
+    [withTexts({ watts: 175, toWatts: 200, seconds: 3, label: "Z4" }, 205)],
   ]);
   expect(screen.queryByRole("dialog")).toBeNull();
 });
@@ -1449,7 +1456,7 @@ test("a view that first sees a zone change's 3 s (after a hold, or made again) s
   fake.changeTarget.mockResolvedValueOnce(done(riding({ stepIndex: 2, targetW: 205 })));
   fireEvent.click(plus());
   await flush();
-  expect(fake.changeTarget).toHaveBeenLastCalledWith({ watts: 205, label: "Z4" });
+  expect(fake.changeTarget).toHaveBeenLastCalledWith(withTexts({ watts: 205, label: "Z4" }, 205));
 });
 
 test("in Strict Mode the sheet still closes on a change done or refused, and restarts after a failure", async () => {
@@ -1479,12 +1486,17 @@ test("the warm-up tile asks first and starts the start's warm-up; the cool-down 
   );
   fireEvent.click(switchButton());
   await flush();
-  expect(fake.changeTarget).toHaveBeenLastCalledWith({
-    watts: 92,
-    toWatts: 154,
-    seconds: 600,
-    label: "warm-up",
-  });
+  expect(fake.changeTarget).toHaveBeenLastCalledWith(
+    withTexts(
+      {
+        watts: 92,
+        toWatts: 154,
+        seconds: 600,
+        label: "warm-up",
+      },
+      205,
+    ),
+  );
 
   engineSays(
     riding({ stepIndex: 1, stepLabel: "warm-up", targetW: 100, stepRemainingMs: 590_000 }),
@@ -1497,12 +1509,17 @@ test("the warm-up tile asks first and starts the start's warm-up; the cool-down 
   );
   fireEvent.click(switchButton());
   await flush();
-  expect(fake.changeTarget).toHaveBeenLastCalledWith({
-    watts: 100,
-    toWatts: 82,
-    seconds: 600,
-    label: "cool-down",
-  });
+  expect(fake.changeTarget).toHaveBeenLastCalledWith(
+    withTexts(
+      {
+        watts: 100,
+        toWatts: 82,
+        seconds: 600,
+        label: "cool-down",
+      },
+      205,
+    ),
+  );
 });
 
 test("when the warm-up ends the view says so, and the power stays", () => {

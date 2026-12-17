@@ -2,6 +2,7 @@ import { isValidFtp, workoutFtp } from "../../domain/ftp";
 import { expand, isBlock, keptBlock, type Block } from "../../domain/workout";
 import type { StartRequest, StartResult } from "../../platform/engine";
 import { isWorkoutId, type Workout } from "../../storage/workoutFiles";
+import { planTexts } from "./noticeTexts";
 
 /**
  * What the "Planned workout" tab rides: a planned workout, or a workout taken from a
@@ -14,8 +15,8 @@ export interface RideWorkout extends Pick<Workout, "name" | "blocks" | "ftp"> {
 
 /**
  * What the engine is asked for when a planned workout starts: its steps in watts, at the
- * workout's own FTP or the Profile's (`workoutFtp`), what is kept with the ride, and whether
- * block change alerts are on (the engine times them).
+ * workout's own FTP or the Profile's (`workoutFtp`), what is kept with the ride, whether
+ * block change alerts are on (the engine times them), and what the ride notification says.
  */
 export function planRequest(
   workout: RideWorkout,
@@ -24,7 +25,14 @@ export function planRequest(
 ): StartRequest {
   const ftp = workoutFtp(workout.ftp, profileFtp);
   const steps = expand(workout.blocks, ftp);
-  return { mode: "plan", steps, ftp, info: planRideInfo(workout), blockAlerts };
+  return {
+    mode: "plan",
+    steps,
+    ftp,
+    info: planRideInfo(workout),
+    blockAlerts,
+    texts: planTexts(workout.name, steps, workout.blocks, ftp),
+  };
 }
 
 /**

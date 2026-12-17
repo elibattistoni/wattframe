@@ -192,6 +192,28 @@ export interface FreeTarget {
   seconds?: number;
   /** Kept with the step in the recording, for the interface only (a zone, for example). */
   label?: string;
+  /** What the ride notification says of it. Left out: a general text. */
+  texts?: StepTexts;
+}
+
+/**
+ * What the ride notification says of one step (R0.3 slice 12). The engine shows it as given,
+ * also while the web view is asleep, cut at 200 characters.
+ */
+export interface StepTexts {
+  /** While the step is ridden. */
+  line: string;
+  /** Free mode: once its ramp has ended. Left out: `line` stays. */
+  held?: string;
+  /** The warning 5 s before the step begins: its title and its text. Left out: no warning. */
+  alertTitle?: string;
+  alertText?: string;
+}
+
+/** What the ride notification says of a ride: its name and, for a plan, one entry per step. */
+export interface RideTexts {
+  title: string;
+  steps: readonly StepTexts[];
 }
 
 /**
@@ -211,8 +233,10 @@ export type StartRequest =
       mode: "plan";
       /** The workout as `expand()` gives it. A step must start where the one before ends. */
       steps: readonly Step[];
+      /** As many entries as `steps`. Left out: the notification has general texts. */
+      texts?: RideTexts;
     })
-  | (StartOptions & { mode: "free"; target: FreeTarget });
+  | (StartOptions & { mode: "free"; target: FreeTarget; texts?: Pick<RideTexts, "title"> });
 
 export interface StartAnswer {
   result: StartResult;
@@ -416,6 +440,11 @@ export interface WattFrameEnginePlugin {
    * ride is removed with `deleteRide`), or it could not be removed.
    */
   discardInterrupted(request: { id: string }): Promise<{ done: boolean }>;
+  /**
+   * The ride whose "Workout complete" notification the rider tapped to come here, by id, or
+   * null. Given once: ask at launch and whenever the app comes to the front.
+   */
+  takeOpenedRide(): Promise<{ rideId: string | null }>;
   addListener(
     event: "update",
     listener: (state: EngineState) => void,

@@ -3,6 +3,7 @@ import { useEngine } from "../../app/EngineContext";
 import { maxWatts, zoneOfWatts, zoneStartWatts } from "../../domain/workout";
 import { zoneOfLabel } from "../../domain/zones";
 import { engine, type EngineState, type FreeTarget } from "../../platform/engine";
+import { withTexts } from "./noticeTexts";
 
 /** One tap of − or +. */
 export const TARGET_STEP_W = 5;
@@ -176,7 +177,7 @@ export function useTargetStep(state: EngineState, ftp: number) {
             // Made inside: a target that cannot be made ends as failed, like a failed call.
             const made = chosen.make(fromW);
             settlesAt = made.settlesAt;
-            answer = await engine.changeTarget(made.target);
+            answer = await engine.changeTarget(withTexts(made.target, ftp));
           } catch {
             chosen.resolve("failed");
             break;
@@ -211,10 +212,9 @@ export function useTargetStep(state: EngineState, ftp: number) {
         }
         const watts = askedRef.current;
         sentRef.current = watts;
-        const answer = await engine.changeTarget({
-          watts,
-          label: `Z${zoneOfWatts(watts, ftp).id}`,
-        });
+        const answer = await engine.changeTarget(
+          withTexts({ watts, label: `Z${zoneOfWatts(watts, ftp).id}` }, ftp),
+        );
         // Refused: the ride is no longer running (paused, on hold or ended). The state that
         // follows shows it; what was asked for is dropped.
         // A target chosen whole that waits goes too: the answer may show the stop before the
