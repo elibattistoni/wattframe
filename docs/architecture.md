@@ -1679,6 +1679,9 @@ opens the same sheet as Profile's "Edit FTP", in its first-time form. There is n
 `src/features/builder/`. The Builder shows the draft (`src/app/DraftContext.tsx`), which
 lives above the views so it is still there after a change of tab.
 
+- **Builder header** (Builder v2, boards 6 and 12): Clear and Cancel edit share the same
+  right gutter as Import. In edit mode long workout names end with an ellipsis beside
+  Cancel edit.
 - **What is shown is what is saved,** as for the profile: a change is written to
   `draft.json` first and shown when the write is done. Every change starts in a sheet (or
   on "Undo"), which stays locked while the write runs and says so if it fails.

@@ -7,7 +7,7 @@
 /* As tall with "Clear" as without it, so the title does not move when the first block arrives. */
 .titleRow {
   min-height: 60px;
-  padding: var(--space-3) var(--space-2) 0 var(--gutter);
+  padding: var(--space-3) var(--gutter) 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
