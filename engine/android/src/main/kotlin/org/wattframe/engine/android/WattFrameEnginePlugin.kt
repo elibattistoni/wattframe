@@ -1,10 +1,8 @@
 package org.wattframe.engine.android
 
-import android.content.Context
 import android.content.Intent
 import android.util.Log
 import android.view.WindowManager
-import androidx.core.content.edit
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
@@ -15,7 +13,6 @@ import org.json.JSONObject
 import org.wattframe.engine.bridge.BadRequest
 import org.wattframe.engine.bridge.Controller
 import org.wattframe.engine.bridge.RecordingFailed
-import org.wattframe.engine.recording.SessionStore
 
 /**
  * The engine as the interface sees it (`src/platform/engine.ts`).
@@ -150,19 +147,15 @@ class WattFrameEnginePlugin : Plugin() {
     @PluginMethod
     fun takeOpenedRide(call: PluginCall) {
         val ride = openedRide.getAndSet(null)
-        if (ride != null) preferences().edit { putString(LAST_OPENED, ride) }
+        if (ride != null) CompletedTap.taken(context, ride)
         call.resolve(JSObject().put("rideId", ride ?: JSONObject.NULL))
     }
 
     /** Called with the intent of the launch too. */
     override fun handleOnNewIntent(intent: Intent) {
         val ride = intent.getStringExtra(RideService.EXTRA_OPEN_RIDE) ?: return
-        // Android gives an activity it makes again the intent it was first launched with: that
-        // ride was opened already.
-        if (SessionStore.isId(ride) && ride != preferences().getString(LAST_OPENED, null)) openedRide.set(ride)
+        if (CompletedTap.isOffered(context, ride)) openedRide.set(ride)
     }
-
-    private fun preferences() = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
 
     override fun handleOnStart() {
         host.run { controller -> if (attached(controller)) controller.appCameToFront() }
@@ -230,7 +223,5 @@ class WattFrameEnginePlugin : Plugin() {
         const val RIDE_ENDED = "rideEnded"
         const val BLOCK_ALERT = "blockAlert"
         const val START_SETTLED = "startSettled"
-        const val PREFERENCES = "wattframe_engine"
-        const val LAST_OPENED = "last_opened_ride"
     }
 }

@@ -289,6 +289,7 @@ class RideService : Service() {
                 manager.cancel(COMPLETED_ID)
                 return
             }
+            CompletedTap.offer(context, notice.rideId.takeIf { notice.opensRide })
             manager.notify(
                 COMPLETED_ID,
                 builder(context)

@@ -1422,8 +1422,9 @@ a ride the service runs, from its start to its end, in front too.
   intents apart by address, not by extras. `Controller.noticeAction` refuses anything else: an
   old button never controls a newer ride or a later state. The receiver is not exported, and
   without a running service it does nothing (no engine is made for a button left over).
-- **Resume from the notification** is the only Resume that works out of the front, and only
-  while the service runs the ride. It goes through the engine's own `resume()`: refused
+- **Resume from the notification** is the only Resume that can be asked for out of the front,
+  and only while the service runs the ride. (One pressed in the app just before leaving it, and
+  still waiting for the trainer's control, goes through as well.) It goes through the engine's own `resume()`: refused
   without a ready trainer, and no target is sent before the trainer grants control. If the
   trainer refuses, the ride stays on hold and nothing is tried again by itself. Every tap is in the
   recording (`notice_action`, with whether it was valid).
@@ -1435,8 +1436,9 @@ a ride the service runs, from its start to its end, in front too.
   ended by itself out of the front. Its average is the Completed view's (`rideDetail.ts`). A
   tap opens the ride's view, also when Android closed the app meanwhile: the launch intent
   carries the ride's id, and the app asks for it at launch and at each return to the front
-  (`useOpenedRide`, `takeOpenedRide`). Each ride is opened this way once, since Android gives an
-  activity it makes again its first intent. If the phone could not store all of the ride, it
+  (`useOpenedRide`, `takeOpenedRide`). The app opens only the ride of its last such
+  notification, kept on disk until it was opened (`CompletedTap`): any app can start the
+  launcher with that extra, and Android gives an activity it makes again its first intent. If the phone could not store all of the ride, it
   says so and opens the app as usual. Coming back to the app takes it away.
 - **The channel** is `ride_status` ("Ride"): normal importance, no sound or vibration, the same
   text on the lock screen. The first one, `ride`, was a silent one, which a phone may leave off
