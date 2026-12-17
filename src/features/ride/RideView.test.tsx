@@ -554,6 +554,14 @@ test("a ride running when the view opens is shown at once: power, target, zone a
   expect(screen.queryByRole("button", { name: "Start free ride" })).toBeNull();
 });
 
+test("free ride cadence rounds to whole rpm", () => {
+  renderRide({ state: riding({ cadenceRpm: 85.5 }) });
+  expect(metric("Cadence")).toBe("86rpm");
+
+  engineSays(riding({ cadenceRpm: 0 }));
+  expect(metric("Cadence")).toBe("0rpm");
+});
+
 test("a value that did not come shows a dash, never 0", () => {
   renderRide({ state: riding({ powerW: null, heartRateBpm: null, cadenceRpm: null }) });
 

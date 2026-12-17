@@ -189,6 +189,16 @@ test("power with the target and its zone, the block's time left, and the metrics
   expect(values("Workout left")).toBe("Workout left35:41");
 });
 
+test("planned ride cadence rounds to whole rpm and shows a dash when missing", async () => {
+  await renderRide(riding({ cadenceRpm: 85.5 }));
+
+  const cadence = () => screen.getByText("Cadence", { selector: "dt" }).nextElementSibling;
+  expect(cadence()?.textContent).toBe("86rpm");
+
+  act(() => fake.onState?.(riding({ cadenceRpm: null })));
+  expect(cadence()?.textContent).toBe("—");
+});
+
 // "Shown while riding" in plan mode: the sliders icon, and a planned ride's own choice.
 const shownValues = () =>
   [...document.querySelectorAll("dt")]

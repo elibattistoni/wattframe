@@ -198,7 +198,10 @@ export function RidingView({ state, bluetooth, onOpenDevices }: RidingViewProps)
               <div>
                 <dt className={styles.label}>Cadence</dt>
                 <dd className={styles.metric}>
-                  <Measured value={state.cadenceRpm} unit="rpm" />
+                  <Measured
+                    value={state.cadenceRpm === null ? null : Math.round(state.cadenceRpm)}
+                    unit="rpm"
+                  />
                 </dd>
               </div>
             ) : null}

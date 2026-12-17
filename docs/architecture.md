@@ -1691,6 +1691,9 @@ opens the same sheet as Profile's "Edit FTP", in its first-time form. There is n
 `src/features/builder/`. The Builder shows the draft (`src/app/DraftContext.tsx`), which
 lives above the views so it is still there after a change of tab.
 
+- **Builder header** (Builder v2, boards 6 and 12): Clear and Cancel edit share the same
+  right gutter as Import. In edit mode long workout names end with an ellipsis beside
+  Cancel edit.
 - **What is shown is what is saved,** as for the profile: a change is written to
   `draft.json` first and shown when the write is done. Every change starts in a sheet (or
   on "Undo"), which stays locked while the write runs and says so if it fails.
@@ -2152,6 +2155,8 @@ while one exists.
   the title, the power and the values (below), with board 3's own and the same sliders icon
   (`ShownWhileRidingButton`); the buttons, the notices and the sheets are the same in both
   modes.
+  - **Cadence** displays the nearest whole RPM in both modes and shows "—" for a missing
+    reading. The recording keeps the original precision for ride analysis and export.
   - **Shown while riding** (`ShownWhileRidingSheet.tsx`, `src/domain/rideMetrics.ts`; board
     4 of "Ride v1" and Profile's "While riding" row): the sliders icon in the head of the
     Ride view, in both modes, opens a sheet of switches for the kind of ride it is. **A free

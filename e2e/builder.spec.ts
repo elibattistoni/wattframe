@@ -182,6 +182,42 @@ test("Clear asks first, and the emptied Builder stays empty after a restart", as
   await expect(page.getByRole("img", { name: "Empty workout graph" })).toBeVisible();
 });
 
+test("Clear and Cancel edit align with Import at 360 px, even with a long title", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 728 });
+  await openBuilder(page);
+  await page.getByRole("button", { name: "Add first block" }).tap();
+  await addBlock(page, /Endurance/);
+
+  const importButton = page.getByRole("button", { name: "Import a .zwo file" });
+  const rightEdge = async (control: Locator) => {
+    const { x, width } = await boxOf(control);
+    return x + width;
+  };
+  expect(await rightEdge(page.getByRole("button", { name: "Clear" }))).toBeCloseTo(
+    await rightEdge(importButton),
+    1,
+  );
+
+  const name = "Long endurance workout with several tempo intervals";
+  await page.getByRole("button", { name: "Save workout" }).tap();
+  await sheet(page).getByRole("textbox", { name: "Name" }).fill(name);
+  await sheet(page).getByRole("button", { name: "Save", exact: true }).tap();
+  await page.getByRole("button", { name: new RegExp(name) }).tap();
+  await page.getByRole("button", { name: "More actions for this workout" }).tap();
+  await sheet(page).getByRole("button", { name: /^Edit/ }).tap();
+
+  const cancel = page.getByRole("button", { name: "Cancel edit" });
+  await expect(cancel).toBeVisible();
+  const title = page.getByRole("heading", { level: 1, name, exact: true });
+  await expect(title).toBeVisible();
+  expect(await rightEdge(cancel)).toBeCloseTo(await rightEdge(importButton), 1);
+  expect(await rightEdge(title)).toBeLessThan((await boxOf(cancel)).x);
+  await expect(title).toHaveCSS("text-overflow", "ellipsis");
+  expect(await title.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+});
+
 test("the Builder fits a small phone: nothing runs off the side, the graph's buttons sit on the graph", async ({
   page,
 }) => {
