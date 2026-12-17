@@ -438,6 +438,7 @@ src/platform/engine.ts ──▶ WattFrameEnginePlugin ──▶ EngineHost ─�
 | `listInterrupted()`          | The rides that did not end properly, newest first                      | `{ rides }`                 |
 | `finishInterrupted({ id })`  | "Save what was recorded": writes the ride's `end.csv`                  | `{ done }`                  |
 | `discardInterrupted({ id })` | "Discard ride" at launch: removes a ride without an end                | `{ done }`                  |
+| `takeOpenedRide()`           | The ride whose "Workout complete" notification was tapped, once        | `{ rideId }` or null        |
 | event `update`               | The state changed: at least once a second during a ride                | the state                   |
 | event `rideEnded`            | A ride ended: by itself, by End or by Discard; once                    | how it ended                |
 | event `blockAlert`           | A block change in 5 s: once per change, on time only; not kept         | the change                  |
@@ -451,6 +452,9 @@ while the web view sleeps. `blockAlert` is `{ rideId, stepIndex, nextStepLabel, 
 to it yet: the web view still times its own sound and edge (see "Block change alerts"), and
 the alert over other apps (R0.3 slice 13) will use it. The stand-in takes `blockAlerts` and
 `setBlockAlerts` and checks them, but sends no `blockAlert`: it moves one second at a time.
+
+`startRide` and `changeTarget` also take `texts`: what the ride notification says of the ride
+and of each step (see "The ride notification"). The engine shows them and never reads them.
 
 The state's `lastEnded` repeats the last `rideEnded`, and an end comes before the update that
 says there is no ride.
@@ -529,7 +533,7 @@ says there is no ride.
   trainer, see "Riding in the background"). Otherwise nothing keeps the engine running in
   the background, so only the rider's Resume continues, and only once the app is in front
   again (`handleOnStart`): a Start or a Resume still on its way when the app left is refused
-  (`not_in_front`, or `done: false`). **The screen stays on** while a ride exists
+  (`not_in_front`, or `done: false`). The ride notification's Resume is the one exception. **The screen stays on** while a ride exists
   (`FLAG_KEEP_SCREEN_ON`).
 - **In a browser there is no engine.** `engineStandIn.ts` takes its place: it keeps the
   engine's outward rules in a simple form (one second at a time, Pause and hold stop the
@@ -1332,6 +1336,8 @@ Controller ──wanted(rideId | null)──▶ RideService.Rides ──main thr
 | ------------------------- | ----------------------------------------------------------------------------------- |
 | `bridge/Controller.kt`    | Which ride may run in the background, and what leaving the front does to it         |
 | `android/RideService.kt`  | The foreground service, its notification and wake lock; `Rides` starts and stops it |
+| `bridge/RideNotice.kt`    | What the ride notification says in each state, and which button it has              |
+| `RideNoticeReceiver.kt`   | The taps on the notification's buttons, and its swipe                               |
 | `engine/android` manifest | The service (not exported, type `connectedDevice`) and its permissions              |
 
 - **Which ride.** The ride being recorded, once it has begun (not while its start waits for
@@ -1345,7 +1351,7 @@ Controller ──wanted(rideId | null)──▶ RideService.Rides ──main thr
   Resume already on its way go on. Every hold rule of the engine stays (Elisa, 14 Dec 2026):
   a lost, silent or refused trainer and a 3 s stall of the engine still hold the ride, and
   `interrupted` and `trainer_silent` holds still release the resistance (see "Trainer link"
-  and WF-34). Resume still needs the app in front; Resume from the notification is slice 12.
+  and WF-34). Resume still needs the app in front, or the ride notification's button.
   A start that waits for control is still given up when the app leaves.
 - **When the service is gone.** `backgroundStopped` out of the front puts a running ride on
   hold (`interrupted`), as if the app had just left; in front nothing changes until it
@@ -1377,11 +1383,6 @@ Controller ──wanted(rideId | null)──▶ RideService.Rides ──main thr
   than 3 s all the same puts the ride on hold (the stall rule), so a late wake never replays
   targets. A wake lock alone does not prove a deep Doze pass: the Doze run with a trainer
   dropout (R0.0 follow-up) and WF-29 check it.
-- **The notification.** Channel `ride` ("Ride", low importance: no sound, no pop-up), ongoing,
-  opens the app when tapped. Its title and text are placeholders until the designed one of
-  slice 12 (workout name, ride time, block, Pause). It is posted also when notifications are
-  refused; Android 13 and later then show it only in the task manager, until the rider
-  allows notifications (see "Ride alerts").
 - **No sound from the page out of sight.** The web view may keep counting down while the
   ride runs in the background, so `playBlockChangeSound` plays nothing while the page is
   hidden: a sound out of sight is a background alert, which slice 13 plays from the engine,
@@ -1391,6 +1392,63 @@ Not verified without a device (deferred to WF-29): a real ride with app switches
 screen locked (recording and targets go on, the app returns to the current state without
 replay), End, Discard and a refused start leaving no service and no retries, the service on
 real Android 12 hardware, and how long the timers stay on time with the screen off.
+
+### The ride notification
+
+R0.3 slice 12 (WF-26), boards A-Notif-States, A-Notif-Shade and A-Notif-BlockChange. Only for
+a ride the service runs, from its start to its end, in front too.
+
+| State               | Title · text                                                             | Button |
+| ------------------- | ------------------------------------------------------------------------ | ------ |
+| Riding              | Workout name · "Block 4 of 8 · Threshold · 189 W", with a running clock  | Pause  |
+| Block change in 5 s | "Recovery in 5 s" · "Next block: 4:00 at 103 W"                          | none   |
+| Paused              | "Ride paused" · "Sweet Spot · 35:42 left", "paused at 30:18"             | Resume |
+| Paused, no trainer  | "Ride paused" · "Trainer connection lost."                               | Open   |
+| Trainer lost        | "Trainer connection lost" · "Ride paused at 30:18. Reconnecting…"        | Open   |
+| Trainer back        | "Trainer reconnected" · "… Resume to continue the workout."              | Resume |
+| Other holds         | Interrupted, silent trainer, control refused: as the Ride view says them | Resume |
+| Workout complete    | "Sweet Spot · 1:06:00 · 153 W average. Saved in Completed."              | none   |
+
+- **Who decides what.** The interface writes the texts of the steps when the ride starts and
+  with each free target (`noticeTexts.ts`: blocks, rounds and zones are its rules), so the
+  notification follows the ride while the web view sleeps. `RideNotices` (engine/core, tested
+  on the JVM) picks the state, the title, the text and the button; `RideService` only shows
+  them. It is shown again only when something in it changed: the clock counts by itself, and a
+  ramp's target is not followed second by second. Texts that are missing get general ones.
+- **A button counts only in its own stretch of the ride.** Each notification has the ride's id
+  and a `moment`, a number that goes up whenever the ride's state, the reason for a hold or
+  the trainer's readiness changes, and is never used twice. Both are in the address of the
+  button's intent (`wattframe://ride/<id>/<moment>/<action>`), because Android tells pending
+  intents apart by address, not by extras. `Controller.noticeAction` refuses anything else: an
+  old button never controls a newer ride or a later state. The receiver is not exported, and
+  without a running service it does nothing (no engine is made for a button left over).
+- **Resume from the notification** is the only Resume that works out of the front, and only
+  while the service runs the ride. It goes through the engine's own `resume()`: refused
+  without a ready trainer, and no target is sent before the trainer grants control. If the
+  trainer refuses, the ride stays on hold and nothing is tried again by itself. Every tap is in the
+  recording (`notice_action`, with whether it was valid).
+- **The 5 s warning** replaces the riding text, with no sound and no pop-up (slice 13 adds
+  them), only out of the front and with block alerts on. A Pause tapped as it comes still counts.
+- **Swiped away** (Android 14 and later let the rider, also with an ongoing one): it stays
+  away through block changes and comes back when the `moment` changes (Elisa, 17 Dec 2026).
+- **"Workout complete"** is a second notification the rider can swipe, posted only when a plan
+  ended by itself out of the front. Its average is the Completed view's (`rideDetail.ts`). A
+  tap opens the ride's view, also when Android closed the app meanwhile: the launch intent
+  carries the ride's id, and the app asks for it at launch and at each return to the front
+  (`useOpenedRide`, `takeOpenedRide`). Each ride is opened this way once, since Android gives an
+  activity it makes again its first intent. If the phone could not store all of the ride, it
+  says so and opens the app as usual. Coming back to the app takes it away.
+- **The channel** is `ride_status` ("Ride"): normal importance, no sound or vibration, the same
+  text on the lock screen. The first one, `ride`, was a silent one, which a phone may leave off
+  the lock screen; an app cannot raise a channel that exists, so it is deleted. Posted also when
+  notifications are refused: Android 13 and later then show it only in the task manager.
+
+Checked on an API 37 emulator with the simulated trainer counted as a real one (a local
+change): riding, the warning, Pause and Resume from the panel and from a lock screen with a
+PIN, the swipe, "Workout complete" and its tap after the process was killed. Once a
+notification was seen, that Android shows it on the lock screen as a small icon until tapped.
+Not verified without a device: the lock screen of a Samsung phone, and the lost, reconnected
+and refused states with a real trainer (covered by `RideNoticeTest`).
 
 ## Storage
 
