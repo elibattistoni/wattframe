@@ -1,10 +1,15 @@
 package org.wattframe.engine.android
 
+import android.bluetooth.BluetoothAdapter
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
+import androidx.core.content.ContextCompat
 import java.io.File
 import org.wattframe.engine.SessionEngine
 import org.wattframe.engine.bridge.Controller
@@ -68,7 +73,32 @@ class EngineHost private constructor(context: Context) {
             // A ride on a real trainer runs on out of the front, in RideService (R0.3 slice 11).
             controller.background = RideService.Rides(context)
             connections.start()
+            if (real != null) watchBluetooth(context, connections)
         }
+    }
+
+    /**
+     * Tells [connections] when Bluetooth goes off. Here and not in the devices plugin, which
+     * goes with the activity: a ride can run on without it. Never unregistered: the host lives
+     * as long as the process. The broadcasts arrive on the engine's thread.
+     */
+    private fun watchBluetooth(context: Context, connections: Connections) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
+                if (state == BluetoothAdapter.STATE_TURNING_OFF || state == BluetoothAdapter.STATE_OFF) {
+                    connections.bluetoothOff()
+                }
+            }
+        }
+        ContextCompat.registerReceiver(
+            context,
+            receiver,
+            IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
+            null,
+            handler,
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
     }
 
     /** Runs [task] on the engine's thread, after everything asked before it. */
