@@ -1,0 +1,13 @@
+# Version-update PRs. Security updates are a repository setting, not this file.
+# Every Dependabot PR still gets the usual package checks before it is merged.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
