@@ -2782,6 +2782,26 @@ the lap's active time, against the completed ride.
   the file. What is read goes through the same checks as a workout file (`isBlock`).
 - GitHub Actions are pinned to a commit, and the workflow has read-only permissions.
 
+### Repository settings (WF-49, 20 Dec 2026)
+
+The repository is public. These GitHub settings are not in the code, so they are written
+here. Check them with `gh api repos/elibattistoni/wattframe/rulesets` and
+`gh api repos/elibattistoni/wattframe`.
+
+- **Ruleset `protect-main`** (active, no bypass for anyone): on `main`, a pull request is
+  required (0 approvals, because there is one owner), force pushes and deletion are blocked,
+  and the three `ci.yml` jobs must pass: "Lint, typecheck, tests, build", "Session engine
+  tests", "Android debug build". The `site.yml` check is not required, so a PR that does not
+  touch `site/` is never blocked by it. A push to `main` deploys the product page, so every
+  change reaches `main` through a PR: `gh pr merge --squash --match-head-commit <sha>`.
+- **Dependabot:** alerts and security updates are on. `.github/dependabot.yml` adds weekly
+  version-update PRs for npm and GitHub Actions (at most 5 open npm PRs). Each one gets the
+  usual package checks.
+- **Secret scanning and push protection:** on.
+- **Private vulnerability reporting:** on, described in `SECURITY.md`.
+- **`github-pages` environment:** deploys only from `main`.
+- **Merged branches** are deleted automatically.
+
 ## Bundle size
 
 Measured with `npm run size` after `npm run build`.
