@@ -2790,10 +2790,12 @@ here. Check them with `gh api repos/elibattistoni/wattframe/rulesets` and
 
 - **Ruleset `protect-main`** (active, no bypass for anyone): on `main`, a pull request is
   required (0 approvals, because there is one owner), force pushes and deletion are blocked,
-  and the three `ci.yml` jobs must pass: "Lint, typecheck, tests, build", "Session engine
-  tests", "Android debug build". The `site.yml` check is not required, so a PR that does not
-  touch `site/` is never blocked by it. A push to `main` deploys the product page, so every
-  change reaches `main` through a PR: `gh pr merge --squash --match-head-commit <sha>`.
+  and the three `ci.yml` jobs must pass, each reported by GitHub Actions (`integration_id`
+  15368): "Lint, typecheck, tests, build", "Session engine tests", "Android debug build".
+  The `site.yml` check is not required, so a PR that does not touch `site/` is never blocked
+  by it. A push to `main` that changes `site/**`, `scripts/raw-colours.mjs` or
+  `deploy-site.yml` deploys the product page (`deploy-site.yml` can also be run by hand).
+  Every change reaches `main` through a PR: `gh pr merge --squash --match-head-commit <sha>`.
 - **Dependabot:** alerts and security updates are on. `.github/dependabot.yml` adds weekly
   version-update PRs for npm and GitHub Actions (at most 5 open npm PRs). Each one gets the
   usual package checks.
