@@ -18,15 +18,27 @@ export function useMediaQuery(query: string): boolean {
   );
 }
 
+/** The room the app has, as {@link useScreenRoom} measures it. */
+export interface ScreenRoom {
+  /** The room is the limit or less, the limit grown with the text size. */
+  low: boolean;
+  /**
+   * Android's text size as a share of 100 % (1.3 at 130 %). It grows every font in the
+   * WebView, but not lengths in px or em, so a size that must follow the text uses it.
+   */
+  textScale: number;
+}
+
 /**
  * Whether the room the app has is [limit] px high or less: the screen less Android's status
  * and navigation bars (`--inset-top`, `--inset-bottom`). The app draws edge to edge, so a
  * `max-height` media query would count the bars as room. Measured on a hidden probe that CSS
  * sizes, so it follows the insets when Capacitor sets them, and the window when it resizes.
- * False where nothing is laid out (a probe 0 px high).
+ * The limit holds at 100 % text and grows with Android's text size: the probe's 100 px font
+ * is computed larger, as every font is. False where nothing is laid out (a probe 0 px high).
  */
-export function useLowScreen(limit: number): boolean {
-  const [low, setLow] = useState(false);
+export function useScreenRoom(limit: number): ScreenRoom {
+  const [room, setRoom] = useState<ScreenRoom>(EVEN);
   useLayoutEffect(() => {
     const probe = document.createElement("div");
     probe.setAttribute("aria-hidden", "true");
@@ -35,6 +47,7 @@ export function useLowScreen(limit: number): boolean {
       top: "0",
       left: "0",
       width: "0",
+      fontSize: `${PROBE_FONT_PX}px`,
       visibility: "hidden",
       pointerEvents: "none",
     });
@@ -47,7 +60,10 @@ export function useLowScreen(limit: number): boolean {
     document.body.append(probe);
     const measure = () => {
       const height = probe.getBoundingClientRect().height;
-      setLow(height > 0 && height <= limit);
+      const font = parseFloat(getComputedStyle(probe).fontSize);
+      const textScale = font > 0 ? Math.round((font / PROBE_FONT_PX) * 100) / 100 : 1;
+      const low = height > 0 && height <= limit * textScale;
+      setRoom((was) => (was.low === low && was.textScale === textScale ? was : { low, textScale }));
     };
     measure();
     const resize = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
@@ -59,5 +75,8 @@ export function useLowScreen(limit: number): boolean {
       probe.remove();
     };
   }, [limit]);
-  return low;
+  return room;
 }
+
+const PROBE_FONT_PX = 100;
+const EVEN: ScreenRoom = { low: false, textScale: 1 };

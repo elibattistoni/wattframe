@@ -26,12 +26,12 @@ import { rideTime } from "./rideTexts";
 import { ShownWhileRidingButton } from "./ShownWhileRidingSheet";
 import { useBlockCountdown } from "./useBlockCountdown";
 import { usePlannedRide } from "./usePlannedRide";
-import { useLowScreen, useMediaQuery } from "./useMediaQuery";
+import { useMediaQuery, useScreenRoom } from "./useMediaQuery";
 import styles from "./PlannedRide.module.css";
 
 /**
- * The room under 700 px high, Android's bars left out (the design's is 728): smaller numbers
- * and gaps, and the graph goes below Pause.
+ * The room under 700 px high, Android's bars left out (the design's is 728), and more at a
+ * larger text size: smaller numbers and gaps, and the graph goes below Pause.
  */
 const LOW_PX = 700;
 /** Narrower than the design's 360 px. */
@@ -117,7 +117,7 @@ export function PlannedRide({
   const place = planPlace(rows, state.stepIndex);
   const left = secondsLeft(state.stepRemainingMs);
   const workoutLeft = secondsLeft(workoutLeftMs(state));
-  const low = useLowScreen(LOW_PX);
+  const { low, textScale } = useScreenRoom(LOW_PX);
   const narrow = useMediaQuery(NARROW);
 
   // The band's content rises into place at a block change, not when the view opens.
@@ -209,7 +209,11 @@ export function PlannedRide({
 
   return (
     <>
-      <section className={className} data-low={low || undefined}>
+      <section
+        className={className}
+        data-low={low || undefined}
+        style={{ "--text-scale": textScale } as React.CSSProperties}
+      >
         <BlockChangeEdge beat={beat} />
         <div className={styles.head}>
           <h2 className={styles.title} tabIndex={-1}>

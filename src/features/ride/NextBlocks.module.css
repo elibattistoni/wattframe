@@ -12,7 +12,6 @@
 
 /* Sideways only; a scroll that reaches the end is not passed on to the page. */
 .scroller {
-  height: 40px;
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior: contain;
@@ -77,11 +76,13 @@
 
 /* Plain, read-only: no box. The widths keep one block cut at the edge when the row scrolls. */
 /* Read-only, and never a touch's target: one removed at a block change would lose the touch's end. */
+/* Android's text size grows the text but not px sizes: the width follows it (`--text-scale`, */
+/* set on the ride's section), and the height grows with its two lines. */
 .block {
   pointer-events: none;
   flex: none;
-  width: 92px;
-  height: 40px;
+  width: calc(92px * var(--text-scale, 1));
+  min-height: 40px;
   display: flex;
   gap: var(--space-2);
 }
@@ -143,6 +144,6 @@
 /* Two blocks in view and about half of a third. */
 @media (max-width: 359px) {
   .block {
-    width: 108px;
+    width: calc(108px * var(--text-scale, 1));
   }
 }
