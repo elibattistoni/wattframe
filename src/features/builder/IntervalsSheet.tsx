@@ -310,6 +310,11 @@ export function IntervalsSheet({ mode, place, ftp, block, onSave, onClose }: Int
   const tooLong = fitting < REPEATS_MIN;
   const most = Math.max(REPEATS_MIN, fitting);
 
+  // The message makes the pinned bar taller: the step being edited stays clear of it.
+  useLayoutEffect(() => {
+    if (tooLong) cardRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [tooLong]);
+
   /** Every change of the steps: the rounds that no longer fit in 3 hours go. */
   function put(next: DraftStep[]) {
     setSteps(next);
@@ -443,7 +448,11 @@ export function IntervalsSheet({ mode, place, ftp, block, onSave, onClose }: Int
           <div>
             <span className={styles.name}>Repeats</span>
             <span className={styles.detail} aria-live="polite">
-              {most < REPEATS_MAX ? `at most ${most} in 3 hours` : "the round, × times"}
+              {tooLong
+                ? "no round fits in 3 hours"
+                : most < REPEATS_MAX
+                  ? `at most ${most} in 3 hours`
+                  : "the round, × times"}
             </span>
           </div>
           <StepperField

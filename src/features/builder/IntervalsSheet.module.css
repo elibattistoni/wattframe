@@ -9,6 +9,11 @@ section:has(> .form) {
   scroll-padding-bottom: 104px;
 }
 
+/* With a message of two lines above the buttons. */
+section:has(> .form [role="alert"]) {
+  scroll-padding-bottom: 148px;
+}
+
 /* A label with its control at the right. */
 .line {
   padding: 6px 0;

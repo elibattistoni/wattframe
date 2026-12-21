@@ -24,6 +24,12 @@ async function settled(page: Page) {
  * replaces it, and the keyboard's done key takes it.
  */
 async function type(page: Page, name: string, text: string) {
+  await typeOnly(page, name, text);
+  await page.keyboard.press("Enter");
+}
+
+/** The same without the done key: the value is taken when the field is left. */
+async function typeOnly(page: Page, name: string, text: string) {
   const input = field(page, name);
   await input.tap();
   await expect
@@ -37,7 +43,6 @@ async function type(page: Page, name: string, text: string) {
     )
     .toBe(true);
   await page.keyboard.type(text);
-  await page.keyboard.press("Enter");
 }
 
 /** Opens the Builder as a rider with an FTP of 205 W. */
@@ -208,6 +213,54 @@ test("with the keyboard open the field being typed in stays clear of the buttons
     expect(input.y + input.height).toBeLessThanOrEqual(button.y);
     expect(button.y + button.height).toBeLessThanOrEqual(420);
   }
+});
+
+test("a value typed without the done key is taken by a tap on another control", async ({
+  page,
+}) => {
+  await openIntervals(page);
+  await typeOnly(page, "Step 1 duration", "4");
+  await sheet(page).getByRole("button", { name: "Move step 1 later" }).tap();
+  await expect(field(page, "Step 2 duration")).toHaveValue("4:00");
+  await typeOnly(page, "Step 2 power in watts", "190");
+  await sheet(page).getByRole("button", { name: "Add step" }).tap();
+  await expect(field(page, "Step 3 power in watts")).toHaveValue("190 W");
+  await typeOnly(page, "Step 3 duration", "2");
+  await pinned(page).tap();
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(blocks(page).first()).toHaveAccessibleName(
+    /5 rounds of 3:00 at 105 W, 4:00 at 190 W and 2:00 at 190 W/,
+  );
+});
+
+test("the message about a round over 3 hours never covers the step being edited", async ({
+  page,
+}) => {
+  await openIntervals(page);
+  await type(page, "Step 1 duration", "60");
+  await sheet(page)
+    .getByRole("button", { name: /^Step 2 of 2: / })
+    .tap();
+  await type(page, "Step 2 duration", "60");
+  await sheet(page).getByRole("button", { name: "Add step" }).tap();
+  await sheet(page).getByRole("button", { name: "Add step" }).tap();
+  const alert = sheet(page).getByRole("alert");
+  const clear = async (number: number) => {
+    const input = await boxOf(field(page, `Step ${number} duration`));
+    expect(input.y + input.height).toBeLessThanOrEqual((await boxOf(alert)).y);
+  };
+  await expect(alert).toBeVisible();
+  await clear(4);
+  // It also comes and goes while a duration changes.
+  await type(page, "Step 4 duration", "0:15");
+  await type(page, "Step 4 duration", "30");
+  await expect(alert).toBeVisible();
+  await clear(4);
+  await sheet(page)
+    .getByRole("button", { name: /^Step 3 of 4: / })
+    .tap();
+  await clear(3);
+  await expect(pinned(page)).toBeDisabled();
 });
 
 test("on a 320 px wide screen nothing of a step is cut off", async ({ page }) => {

@@ -293,6 +293,7 @@ test("one round over 3 hours cannot be saved, and the sheet says why", () => {
   expect(within(sheet()).getByRole("alert").textContent).toBe(
     "One round is longer than 3 hours. Shorten or remove a step.",
   );
+  expect(within(sheet()).getByText("no round fits in 3 hours")).toBeTruthy();
   expect(button("Add intervals").disabled).toBe(true);
   fireEvent.submit(button("Add intervals").closest("form") as HTMLFormElement);
   expect(onSave).not.toHaveBeenCalled();
