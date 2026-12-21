@@ -200,9 +200,11 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
    * written, so a message does; `again` when that message asked for it.
    */
   async function drop(from: number, to: number, again = false) {
+    const moving = moveTo(from, to);
+    // After `change`, which has forgotten the drag before this one.
     setDragged({ before: blocks, from, to, failed: again });
     try {
-      await moveTo(from, to);
+      await moving;
       setDragged({ before: blocks, from, to, failed: false });
     } catch {
       setDragged({ before: blocks, from, to, failed: true });
@@ -211,6 +213,8 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
 
   /** Writes the workout. Only a deletion or a move can be undone afterwards. */
   async function change(next: Block[], after: { focus?: FocusTarget; undoable?: Undoable } = {}) {
+    // An Undo of this change brings back the very blocks of an earlier drag.
+    setDragged(null);
     await saveBlocks(next, { undoable: after.undoable });
     // A block moved from its sheet keeps the focus it is owed, whatever the sheets do next.
     focusNext.current = after.focus ?? focusNext.current;
