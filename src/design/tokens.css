@@ -29,6 +29,16 @@
   --color-border-dashed: #6b7480; /* Dashed empty slot, outline of a quiet button on a message */
   --color-slot: rgba(255, 255, 255, 0.03); /* Fill of an empty slot */
   --mask-faded: rgba(0, 0, 0, 0.45); /* A mask's alpha: a cut-off edge drawn at 45 % */
+  --color-strip: rgba(255, 255, 255, 0.03); /* Builder overview strip under the graph */
+  --color-strip-frame: rgba(
+    255,
+    255,
+    255,
+    0.07
+  ); /* Fill of the strip's frame (the part on screen) */
+  --color-chip-backdrop: rgba(15, 17, 20, 0.82); /* Pill behind the Builder's "FTP" label */
+  --mask-opaque: #000; /* Mask: fully shown */
+  --mask-graph-faded: rgba(0, 0, 0, 0.3); /* Mask: the Builder graph's scrolling edge, at 30% */
   --shadow-message: 0 8px 24px rgba(0, 0, 0, 0.45); /* Under a message that floats over the view */
   --color-positive: #3dd68c; /* Connected, done, saved */
   --color-danger-text: #ff8a80; /* Delete text, lost-device icon */

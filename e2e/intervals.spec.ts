@@ -115,7 +115,9 @@ test("the canvas's Sweet Spot 3×12 is built, saved and shown as Threshold · 66
   await expect(blocks(page).nth(1)).toHaveAccessibleName(
     "Block 2 of 3: Intervals, 3 rounds of 12:00 at 189 W and 4:00 at 103 W, 48:00",
   );
-  const group = page.locator("g[data-intervals='3']");
+  const group = page
+    .getByRole("region", { name: "Workout graph" })
+    .locator("g[data-intervals='3']");
   await expect(group.locator("rect[data-zone]")).toHaveCount(6);
   await expect(group.locator("text")).toHaveText("Intervals · 3 rounds");
   await expect(page.getByText("Total 1:06:00")).toBeVisible();

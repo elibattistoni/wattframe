@@ -41,16 +41,18 @@ const field = (name: string) => screen.getByRole<HTMLInputElement>("textbox", { 
 const noSheet = () => waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 const blockNames = () =>
   screen.queryAllByRole("button", { name: /^Block \d+ of \d+:/ }).map((block) => block.ariaLabel);
-/** The intervals drawn in a graph: how many rounds, the bars and the group's label. */
+/** The intervals drawn in a graph (not in its overview strip): rounds, bars and label. */
 const drawnIntervals = () =>
-  Array.from(document.querySelectorAll("g[data-intervals]")).map((group) => ({
-    repeats: group.getAttribute("data-intervals"),
-    bars: Array.from(group.querySelectorAll("rect[data-zone]")).map((bar) =>
-      bar.getAttribute("data-zone"),
-    ),
-    grouped: group.querySelectorAll("rect:not([data-zone])").length === 1,
-    label: group.querySelector("text")?.textContent ?? null,
-  }));
+  Array.from(document.querySelectorAll("g[data-intervals]"))
+    .filter((group) => group.closest("[data-overview]") === null)
+    .map((group) => ({
+      repeats: group.getAttribute("data-intervals"),
+      bars: Array.from(group.querySelectorAll("rect[data-zone]")).map((bar) =>
+        bar.getAttribute("data-zone"),
+      ),
+      grouped: group.querySelectorAll("rect:not([data-zone])").length === 1,
+      label: group.querySelector("text")?.textContent ?? null,
+    }));
 
 function type(input: HTMLInputElement, text: string) {
   fireEvent.focus(input);
@@ -133,7 +135,7 @@ test("a short intervals block is labelled with its rounds alone, and a tiny one 
     recovery: { ...threeByTwelve.recovery, seconds },
     repeats,
   });
-  // Keep the 10-minute block narrow even on the fitted axis.
+  // 10 minutes are 112 px here, under the 124 px of the full label.
   openBuilder([short(150, 2), short(15, 1), { ...coolDown, seconds: 2700 }]);
   expect(drawnIntervals().map(({ label }) => label)).toEqual(["2×", null]);
 });
@@ -188,16 +190,25 @@ test("a planned Sweet Spot 3×12 reads Threshold · 66 min and lists and draws e
   ]);
 });
 
-test("a short draft has room for a full label on its fitted 15-minute axis", () => {
+test("the intervals label sits on the part of the block that is on screen", () => {
   openBuilder([
+    { type: "steady", power: 0.6, seconds: 1200 },
     {
       ...threeByTwelve,
-      work: { power: 1.1, seconds: 150 },
-      recovery: { power: 0.5, seconds: 150 },
-      repeats: 2,
+      work: { power: 1.1, seconds: 300 },
+      recovery: { power: 0.5, seconds: 300 },
+      repeats: 4,
     },
-    { ...coolDown, seconds: 30 },
   ]);
-  expect(screen.getByText("15 min")).toBeTruthy();
-  expect(drawnIntervals()[0]?.label).toBe("Intervals · 2 rounds");
+  // The window is 337 px here, 30 minutes: 20 minutes in, 80 px of the block are on
+  // screen, less the 34 px kept clear of "FTP". Too few for the full label.
+  expect(drawnIntervals()[0]?.label).toBe("4×");
+
+  const window = screen.getByRole("group", { name: /^Workout graph:/ });
+  window.scrollLeft = 300;
+  fireEvent.scroll(window);
+  expect(drawnIntervals()[0]?.label).toBe("Intervals · 4 rounds");
+  // Centred on what is on screen: from 300 px to 34 px before the window's end.
+  const label = document.querySelector("g[data-intervals] text");
+  expect(Number(label?.getAttribute("x"))).toBeCloseTo(300 + (337 - 34) / 2, 0);
 });

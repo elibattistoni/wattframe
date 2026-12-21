@@ -97,13 +97,15 @@ test("an empty Builder shows the FTP, the zones and a graph with one slot", () =
       .map((item) => item.textContent),
   ).toEqual(["Z10–113", "Z2114–154", "Z3155–185", "Z4186–215", "Z5216–246", "Z6247+"]);
   const graph = screen.getByRole("region", { name: "Workout graph" });
-  expect(within(graph).getByRole("img", { name: "Empty workout graph" })).toBeTruthy();
+  expect(within(graph).getByRole("group", { name: "Empty workout graph" })).toBeTruthy();
   expect(
     within(graph)
       .getAllByRole("button")
       .map((item) => item.textContent),
   ).toEqual(["Add first block"]);
-  expect(graph.textContent).toContain("60+ min");
+  // The 30-minute window, its unit once under the watt labels, and no overview strip.
+  expect(graph.textContent).toContain("min051015202530");
+  expect(screen.queryByRole("slider")).toBeNull();
   expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
   expect(screen.queryByText(/^Total/)).toBeNull();
   expect(screen.queryByText("Tap a block for options")).toBeNull();
@@ -147,9 +149,15 @@ test("the first block is added through the block types and the block's details",
 
   expect(screen.getByText("Total 10:00")).toBeTruthy();
   expect(screen.getByText(/· 1 block$/)).toBeTruthy();
-  expect(screen.getByText("Tap a block for options")).toBeTruthy();
+  // The hint "Tap a block for options" is gone with the redesign (WF-61).
+  expect(screen.queryByText("Tap a block for options")).toBeNull();
   expect(blockNames()).toEqual(["Block 1 of 1: Z2 Endurance, 135 W, 10:00"]);
-  expect(screen.getByRole("img", { name: "Workout graph: 1 block, 10:00 in total" })).toBeTruthy();
+  expect(
+    screen.getByRole("group", {
+      // It fits the window: nothing to scroll, so nothing said about it.
+      name: "Workout graph: 1 block, 10:00 in total.",
+    }),
+  ).toBeTruthy();
   expect(savedBlocks(store)).toEqual([steady(135, 600)]);
   // The slot that was tapped is gone; the small one after the block has the focus.
   expect(document.activeElement).toBe(button("Add block after the last one"));
@@ -477,13 +485,30 @@ test("the blocks keep their share of the FTP: another FTP gives other watts", ()
   expect(powerLine()).toBe("66% FTP · Z2 Endurance");
 });
 
-test("a workout longer than an hour gets a longer time axis", () => {
-  openBuilder([steady(135, 3600), steady(105, 600)]);
+test("a workout longer than an hour keeps the 30-minute window and scrolls, with an overview", () => {
+  openBuilder([steady(135, 3600), steady(105, 60)]);
 
   const graph = screen.getByRole("region", { name: "Workout graph" });
-  expect(graph.textContent).toContain("90 min");
-  expect(graph.textContent).not.toContain("60+ min");
-  expect(screen.getByText("Total 1:10:00")).toBeTruthy();
+  // Marks every 5 minutes, past the end of the workout to where the + slot ends, then "FTP".
+  expect(graph.textContent).toContain("min05101520253035404550556065FTP");
+  expect(graph.textContent).not.toContain("90");
+  expect(screen.getByText("Total 1:01:00")).toBeTruthy();
+
+  const overview = screen.getByRole("slider", { name: "Part of the workout on screen" });
+  expect(overview.getAttribute("aria-valuetext")).toBe("0:00 to 30:00 of 1:01:00");
+  // Moving the slider scrolls the graph; the graph's scroll moves the slider.
+  const window = screen.getByRole("group", { name: /^Workout graph: 2 blocks, 1:01:00/ });
+  fireEvent.change(overview, { target: { value: "190" } });
+  expect(window.scrollLeft).toBe(190);
+  fireEvent.scroll(window);
+  // 190 px of a 337 px window that holds 30 minutes: 16:55 in.
+  expect(overview.getAttribute("aria-valuetext")).toBe("16:55 to 46:55 of 1:01:00");
+});
+
+test("a workout that fits the window has no overview and no Blocks button", () => {
+  openBuilder([steady(135, 600), steady(105, 600)]);
+  expect(screen.queryByRole("slider")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Blocks" })).toBeNull();
 });
 
 test("without an FTP, the first block starts with setting the FTP", async () => {
@@ -805,7 +830,20 @@ test("a tiny block between long blocks opens its own actions through the list", 
   expect(screen.queryByRole("button", { name: "Blocks" })).toBeNull();
 });
 
-test("a filled 55-minute draft labels the end of the axis at 60 minutes", () => {
-  openBuilder([steady(135, 3300)]);
-  expect(screen.getByText("60 min")).toBeTruthy();
+test("a 61-minute workout is drawn at the scale of a 59-minute one", () => {
+  const width = (blocks: Block[]) => {
+    const { unmount } = openBuilder(blocks);
+    const first = screen.getByRole("button", { name: /^Block 1 of/ }).style.width;
+    const content = screen.getByRole("button", { name: /^Block 1 of/ }).parentElement?.style.width;
+    unmount();
+    return { first, content };
+  };
+  const short = width([steady(135, 600), steady(105, 2940)]);
+  const long = width([steady(135, 600), steady(105, 3060)]);
+  // The content grows by the 2 minutes; a 10-minute block keeps its px.
+  const px = (value: string | undefined) => Number.parseFloat(value ?? "");
+  const share = (size: { first: string; content: string | undefined }) =>
+    (px(size.first) / 100) * px(size.content);
+  expect(share(long)).toBeCloseTo(share(short), 3);
+  expect(px(long.content)).toBeGreaterThan(px(short.content));
 });

@@ -36,6 +36,7 @@ const blockNames = () =>
 /** The ramps drawn in the graph, by type. */
 const ramps = () =>
   Array.from(document.querySelectorAll("[data-ramp]"))
+    .filter((shape) => shape.closest("[data-overview]") === null)
     .filter((shape) => shape.tagName === "g")
     .map((shape) => shape.getAttribute("data-ramp"));
 
