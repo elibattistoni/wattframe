@@ -147,3 +147,14 @@ test("seconds past the plot are left out, not piled up in its last column", () =
   expect(points.every(([second]) => second <= 60)).toBe(true);
   expect(points.length).toBeLessThanOrEqual(4 * 350);
 });
+
+test("the average of a stretch of seconds leaves out missing power and seconds outside it", () => {
+  const trace = new PowerTrace();
+  [100, null, 200, 300, 400].forEach((watts, second) => trace.add(second + 10, watts));
+  // Seconds 10 to 12: 100 and 200 W; 11 has none.
+  expect(trace.average(10, 13)).toBe(150);
+  expect(trace.average(12, 15)).toBe(300);
+  expect(trace.average(0, 10)).toBeNull();
+  expect(trace.average(11, 12)).toBeNull();
+  expect(trace.average(14, 100)).toBe(400);
+});
