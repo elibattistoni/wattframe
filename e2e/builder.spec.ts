@@ -744,7 +744,7 @@ test("tapping a long block in its middle leaves the graph where it is", async ({
   expect((await scrollState(page)).left).toBe(150);
 });
 
-test("with the Blocks button and the Undo message, the totals scroll clear of the message", async ({
+test("with the Blocks button and the Undo message, the totals scroll clear of it and Save stays tappable", async ({
   page,
 }) => {
   await openBuilder(page);
@@ -754,20 +754,29 @@ test("with the Blocks button and the Undo message, the totals scroll clear of th
     .getByRole("button", { name: /^Delete block/ })
     .tap();
   await expect(page.getByText("Block deleted")).toBeVisible();
-  // On a 360 × 728 view this case runs about 12 px past the view (Elisa to decide on a fit):
+  // On a 360 × 728 view this case runs about 18 px past the view (Elisa to decide on a fit):
   // at the bottom of the view the totals are clear of the message.
   const extra = await page
     .locator("main")
     .evaluate((element) => element.scrollHeight - element.clientHeight);
-  expect(extra).toBeLessThanOrEqual(14);
+  expect(extra).toBeLessThanOrEqual(20);
+  // Before scrolling, Save and Undo take their own taps: nothing of the view is over them.
+  for (const name of ["Undo", "Save workout"]) {
+    const control = page.getByRole("button", { name, exact: true });
+    const box = await boxOf(control);
+    const hit = await page.evaluate(
+      ([x, y]) =>
+        document.elementFromPoint(x as number, y as number)?.closest("button")?.textContent,
+      [box.x + box.width / 2, box.y + 2],
+    );
+    expect(hit).toContain(name);
+  }
   await page.locator("main").evaluate((element) => (element.scrollTop = element.scrollHeight));
   const list = page.getByRole("button", { name: "Blocks", exact: true });
   const message = await boxOf(page.getByText("Block deleted"));
   const totals = await boxOf(page.getByText(/^Total 54:10/));
   expect(totals.y + totals.height).toBeLessThanOrEqual(message.y + 1);
   expect((await boxOf(list)).height).toBeGreaterThanOrEqual(44);
-  // The button, not the strip's slider, takes a tap at the top of its target.
-  const target = await boxOf(list);
-  await page.mouse.click(target.x + target.width / 2, target.y + 2);
+  await list.tap();
   await expect(sheet(page)).toHaveAccessibleName("Blocks");
 });

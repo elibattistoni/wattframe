@@ -1901,7 +1901,8 @@ lives above the views so it is still there after a change of tab.
   the graph, and a screen reader hears "17:00 to 47:00 of 1:01:00". Tests that count
   drawn shapes skip it through `[data-overview]`.
 - **Scroll position.** The graph opens at the start; where it was scrolled to is kept in
-  the module (`keptScroll`) while the app is open. After an add the Builder passes
+  the module (`kept`) while the app is open, with the blocks it belongs to: other blocks
+  (an import, Edit or Duplicate, a Builder emptied by a save) open at the start. After an add the Builder passes
   `added` to the graph, which scrolls to the end (an add at the end, so the + shows) or
   to the new block; an import or an edit does not move it. A block button that gets the
   focus scrolls into view. Reduce motion makes these scrolls jump.
@@ -1948,7 +1949,7 @@ lives above the views so it is still there after a change of tab.
   view scrolls under that area, so nothing written is covered for good. On a 360 × 728
   view the FTP row is 16 px shorter and the graph has 12 px above it, so the overview
   strip, the totals and "Block deleted · Undo" fit without scrolling; with the Blocks
-  button too the view scrolls about 12 px (Elisa to decide on a fit).
+  button too the view scrolls about 18 px (Elisa to decide on a fit).
   Up to 620 px tall, the title, FTP row and gaps shrink further to keep the add slot
   clear of Save, even after a low-power block fills the axis.
 
