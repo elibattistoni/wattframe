@@ -2274,9 +2274,11 @@ while one exists.
     Below Pause, reached by scrolling the page: the values that did not fit, the graph on a
     low phone, then **Completed blocks**. `RidingView` hands its buttons and sheets to
     `PlannedRide`, which renders the ride's section and what follows it; `RideView` gives
-    the first part of a ride in either mode the full height (`data-riding`).
+    the first part of a ride in either mode the full height (`data-riding`), and in either
+    mode scrolls back to the top when the ride goes on hold, so its reason is in view.
   - **The NOW band** (`aria-current="step"`): the current step's length and zone ("12:00 ·
-    Z4", a ramp "10:00 · Z1→Z2"), its detail ("189 W · 2/3", "Warm-up"), "Block ends in"
+    Z4", a ramp "10:00 · Z1→Z2"; only a block of hours beside a countdown of hours at
+    320 px wraps), its detail ("189 W · 2/3", "Warm-up"), "Block ends in"
     (the step's `stepRemainingMs`; on hold "Left in block") and a progress bar in the step's
     end zone. At a block change its content rises 8 px and fades in from 35 % (400 ms), not
     when the view opens; with "Remove animations" it swaps at once.
@@ -2286,12 +2288,20 @@ while one exists.
     always cut at the edge when the row can scroll; a cut-off edge fades its last 24 px to 45 %
     (`--mask-faded`), and a 3 px scroll line under the row shows the share in view and where
     it is scrolled to (hidden when every block fits; its room stays). Nothing on the last
-    step: the section is not rendered and its height goes above Pause.
+    step: the section is not rendered and its height goes above Pause, nor on hold (WF-66
+    decision: the hold's notice, Resume and End and save need its room at 360 × 728, as they
+    did the graph's). If the row had the focus when it goes, the focus moves to Pause (or
+    Resume): the browser drops it without a word. The scroller's focus ring is drawn by a
+    frame around it, since the faded edges' mask would cut a ring of its own.
     - **Back by itself** (`useReturnAfterScroll.ts`; the 5 s rule decided for the free
       ride's zone row in WF-32): 5 s after the last scroll, touch or click the row goes back
-      to its start in 400 ms, ease-out cubic, never while a finger is down. Touches are followed with touch events:
-      the browser cancels a pointer as soon as it takes over the scroll, with the finger
-      still on the row. The row's own movement is told apart from the rider's by where it
+      to its start in 400 ms, ease-out cubic, never while a finger is down. Touches are
+      followed with touch events: the browser cancels a pointer as soon as it takes over the
+      scroll, with the finger still on the row. Only the touches that began on the row
+      count, by identifier, and their ends are heard on the window, so a finger lifted away
+      from the row or a second finger elsewhere does the right thing. The blocks have
+      `pointer-events: none`: a touch whose target (a block) was removed at a block change
+      would never deliver its end. The row's own movement is told apart from the rider's by where it
       put the row, so it does not restart the 5 s. With "Remove animations" it jumps.
     - **At a block change** the row is back at once (the 5 s of an earlier scroll are
       dropped) and its blocks slide one place to the left (their width and the 8 px gap,
@@ -2339,11 +2349,15 @@ while one exists.
     power. It is one SVG path, broken where seconds without power are wider than a plot unit
     and than 2 s (never drawn as 0); a stretch of one second is a short dash. The step shapes
     are drawn once for the ride, the line only when the power ridden changes (its revision).
-  - **Smaller phones.** Under 700 px of height the power shrinks to 44 px and the countdown
-    to 40 px, the gaps to 10 px, and the graph goes below Pause. At 320 × 568 (low and
+  - **Smaller phones.** With 700 px of height or less the power shrinks to 44 px and the
+    countdown to 40 px, the gaps to 10 px, and the graph goes below Pause. The height is the
+    room the app has, Android's bars left out (`useLowScreen` measures a hidden probe sized
+    `100dvh − --inset-top − --inset-bottom`, and sets `data-low` on the section): the app
+    draws edge to edge, so a `max-height` media query would count the bars as room. At 320 × 568 (low and
     narrow) only the first two values stay above Pause; the others follow it. The browser
     tests measure the room left above Pause on a 13-block workout: 16 px at 360 × 728 and
-    at 320 × 568 (21 Dec 2026; the design estimated about 7 and 9).
+    at 320 × 568 (21 Dec 2026; the design estimated about 7 and 9), and with Android's bars
+    (24 + 48 px) at 360 × 800 and 360 × 740.
   - **Block change alerts** (`blockAlerts.ts`, `useBlockCountdown.ts`, `BlockChangeEdge.tsx`,
     `src/platform/alertSound.ts`; board 19 of "Android v1", R0.2 slice 13): 5 s before each
     step change the alert sound plays once and the edge of the app's area pulses once a
