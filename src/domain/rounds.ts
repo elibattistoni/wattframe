@@ -1,5 +1,12 @@
 import type { RecordedStep } from "../platform/engine";
-import { isIntervals, ROUND_STEPS_MAX, ROUND_STEPS_MIN, type Block } from "./workout";
+import {
+  isIntervals,
+  REPEATS_MAX,
+  ROUND_STEPS_MAX,
+  ROUND_STEPS_MIN,
+  stepCount,
+  type Block,
+} from "./workout";
 
 /** Where a planned step stands in its workout. */
 export interface StepPlace {
@@ -21,13 +28,14 @@ function blockOf(step: RecordedStep): number {
 }
 
 /**
- * How many steps a round has. The workout kept with the ride says it. Without it (a workout
- * too big to be kept, or a damaged `info`) it is the shortest round that, repeated, gives the
- * steps: 2:00 at 200 W and 1:00 at 100 W, twice, are rounds of two.
+ * How many steps a round has when the workout was not kept with the ride (one too big to be
+ * kept, or a damaged `info`): the shortest round that, repeated, gives the steps. 2:00 at
+ * 200 W and 1:00 at 100 W, twice, are rounds of two.
  */
-function roundLength(steps: readonly RecordedStep[], block: Block | undefined): number {
-  if (block && isIntervals(block)) return block.steps.length;
+function roundLength(steps: readonly RecordedStep[]): number {
   for (let length = ROUND_STEPS_MIN; length <= ROUND_STEPS_MAX; length++) {
+    const rounds = steps.length / length;
+    if (!Number.isInteger(rounds) || rounds > REPEATS_MAX) continue;
     const repeated = steps.every((step, index) => {
       const same = steps[index % length] as RecordedStep;
       return (
@@ -36,15 +44,16 @@ function roundLength(steps: readonly RecordedStep[], block: Block | undefined): 
         step.endW === same.endW
       );
     });
-    if (steps.length % length === 0 && repeated) return length;
+    if (repeated) return length;
   }
   return steps.length;
 }
 
 /**
- * The place of each step of a planned ride, in the order given. Steps with the same block
- * index are the rounds of an intervals block; any other block gives one step. [blocks] is the
- * workout kept with the ride, when there is one.
+ * The place of each step of a planned ride, in the order given. [blocks] is the workout kept
+ * with the ride, when there is one: a step's index then says which round it is in, also when
+ * a damaged recording lost other steps. Without it, steps with the same block index are the
+ * rounds of an intervals block; any other block gives one step.
  */
 export function stepPlaces(
   steps: readonly RecordedStep[],
@@ -57,21 +66,23 @@ export function stepPlaces(
     if (own) own.push(step);
     else perBlock.set(block, [step]);
   }
-  const lengths = new Map(
-    [...perBlock].map(([block, own]) => [block, roundLength(own, blocks?.[block])]),
-  );
-  const seen = new Map<number, number>();
-  return steps.map((step) => {
-    const block = blockOf(step);
-    const at = seen.get(block) ?? 0;
-    seen.set(block, at + 1);
-    const count = perBlock.get(block)?.length ?? 1;
-    if (count === 1) return { block, round: null, first: true };
-    const length = lengths.get(block) ?? count;
-    return {
-      block,
-      round: { number: Math.floor(at / length) + 1, of: Math.ceil(count / length) },
-      first: at % length === 0,
-    };
-  });
+  const places = new Map<RecordedStep, StepPlace>();
+  for (const [block, own] of perBlock) {
+    const kept = blocks?.[block];
+    const intervals = kept && isIntervals(kept) ? kept : null;
+    const length = intervals ? intervals.steps.length : roundLength(own);
+    const of = intervals ? intervals.repeats : own.length / length;
+    // The index of the block's first step in the whole workout.
+    const start = (blocks ?? []).slice(0, block).reduce((sum, each) => sum + stepCount(each), 0);
+    for (const [place, step] of own.entries()) {
+      const at = intervals ? step.index - start : place;
+      places.set(
+        step,
+        intervals || own.length > 1
+          ? { block, round: { number: Math.floor(at / length) + 1, of }, first: at % length === 0 }
+          : { block, round: null, first: true },
+      );
+    }
+  }
+  return steps.map((step) => places.get(step) as StepPlace);
 }
