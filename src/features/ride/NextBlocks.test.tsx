@@ -193,7 +193,10 @@ test("a skipped step stops the slide and measures the edges again, without a new
   const { rerender } = render(<NextBlocks rows={rows(3)} stepIndex={2} />);
   rerender(<NextBlocks rows={rows(4)} stepIndex={3} />);
   const first = animate.mock.results[0]?.value as { cancel: ReturnType<typeof vi.fn> };
-  layOut(scroller());
+  // Until the slide stops the row measures as nothing; stopping it lays the row out, so only a
+  // measure after the stop sees the edges.
+  first.cancel.mockImplementation(() => layOut(scroller()));
+  expect(line().hasAttribute("data-shown")).toBe(false);
   // Two steps on at once: no slide, the first one stopped, the edges as they are now.
   rerender(<NextBlocks rows={rows(6)} stepIndex={5} />);
   expect(first.cancel).toHaveBeenCalledTimes(1);
