@@ -2306,6 +2306,11 @@ while one exists.
     - **At a block change** the row is back at once (the 5 s of an earlier scroll are
       dropped) and its blocks slide one place to the left (their width and the 8 px gap,
       400 ms, `cubic-bezier(.2,.8,.2,1)`, Web Animations API); none with "Remove animations".
+    - **Android's back gesture** (gesture navigation): a swipe that starts in the last
+      ~30 px of the screen's right edge is Android's, not the row's. On the emulator (360 px
+      wide, 21 Dec 2026) a swipe from 330 px or further right gave "Use Pause to stop the
+      ride" and did not scroll the row; one from 300 px scrolled it. The ride goes on, so
+      nothing switches the gesture off over the row (that would need native code).
   - **The rows** (`planProgress.ts`) are **one for each step**: an intervals block is a row
     for every work and every recovery, the work marked "189 W · 2/3". The rounds are counted
     from the steps that share a block index (the step's label, as the interface gave it:
@@ -2351,13 +2356,24 @@ while one exists.
     are drawn once for the ride, the line only when the power ridden changes (its revision).
   - **Smaller phones.** With 700 px of height or less the power shrinks to 44 px and the
     countdown to 40 px, the gaps to 10 px, and the graph goes below Pause. The height is the
-    room the app has, Android's bars left out (`useLowScreen` measures a hidden probe sized
+    room the app has, Android's bars left out (`useScreenRoom` measures a hidden probe sized
     `100dvh − --inset-top − --inset-bottom`, and sets `data-low` on the section): the app
     draws edge to edge, so a `max-height` media query would count the bars as room. At 320 × 568 (low and
     narrow) only the first two values stay above Pause; the others follow it. The browser
     tests measure the room left above Pause on a 13-block workout: 16 px at 360 × 728 and
     at 320 × 568 (21 Dec 2026; the design estimated about 7 and 9), and with Android's bars
     (24 + 48 px) at 360 × 800 and 360 × 740.
+  - **Android's text size.** It grows every font in the WebView (a 16 px font is computed
+    20.8 px at 130 %), but not lengths in px, nor in em. So the 700 px limit holds at 100 %
+    and grows with it: the probe's font is 100 px, and its computed size gives the scale
+    (`textScale`), set as `--text-scale` on the section. The Next blocks take their width from
+    it (92 px × scale) and their height from their two lines (40 px at least). On the
+    emulator at 360 × 800 with 24 + 24 px bars (752 px of room, 21 Dec 2026): at 100 % the
+    full layout, 48 px spare above Pause; at 115 % and 130 % the low one (before this, at
+    130 % Pause ended 16 px under the screen and the blocks cut their second line). A
+    13-block ride at 100 % and at 115 % kept the band, the Next row, the power and Pause in
+    view at every block, without scrolling. "Target 1250 W" keeps the number and its W
+    together: at 130 % "Target" takes its own line.
   - **Block change alerts** (`blockAlerts.ts`, `useBlockCountdown.ts`, `BlockChangeEdge.tsx`,
     `src/platform/alertSound.ts`; board 19 of "Android v1", R0.2 slice 13): 5 s before each
     step change the alert sound plays once and the edge of the app's area pulses once a
