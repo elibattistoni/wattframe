@@ -796,3 +796,33 @@ test("with the Blocks button and the Undo message, the totals scroll clear of it
   await list.tap();
   await expect(sheet(page)).toHaveAccessibleName("Blocks");
 });
+
+test("after Move later, Add block after scrolls to the new block and the + at the end", async ({
+  page,
+}) => {
+  await openBuilder(page);
+  await importSteadyBlocks(page, [600, 3600]);
+  await blocks(page).first().tap();
+  await sheet(page).getByRole("button", { name: "Move later" }).tap();
+  await expect(sheet(page)).toHaveAccessibleName("Block 2 of 2");
+  // The moved block comes on screen: the graph follows it (a smooth scroll).
+  const window = await boxOf(scroller(page));
+  await expect
+    .poll(async () => {
+      const moved = await boxOf(blocks(page).last());
+      return moved.x >= window.x && moved.x + moved.width <= window.x + window.width;
+    })
+    .toBe(true);
+
+  await sheet(page)
+    .getByRole("button", { name: /^Add block after/ })
+    .tap();
+  await addBlock(page, /Recovery/);
+  await expect(blocks(page)).toHaveCount(3);
+  // The add wins over the focus the move asked for.
+  await page.waitForTimeout(600);
+  const { left, max } = await scrollState(page);
+  expect(left).toBe(max);
+  const add = await boxOf(slot(page));
+  expect(add.x + add.width).toBeLessThanOrEqual(window.x + window.width);
+});
