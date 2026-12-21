@@ -1833,8 +1833,8 @@ lives above the views so it is still there after a change of tab.
   and a screen reader hears that they cannot be used.
 - **The block sheet** (`BlockActionsSheet.tsx`, WF-64, boards 3.1 to 3.3 of Builder v3): a tap
   on a block says what it is (`BlockSummary.tsx`: zone, power and time; both ends of a ramp;
-  a row for each step of a round of intervals, drawn from a list of steps; its share of the
-  FTP and when it starts) and where it sits in the workout (`BlockPlace.tsx`: a strip with
+  a row for each of the first three steps of a round of intervals, and with more the line
+  under the title says "6 steps, first 3 shown"; its share of the FTP and when it starts) and where it sits in the workout (`BlockPlace.tsx`: a strip with
   the block outlined in `--color-located`), above what can be done with it.
 - **Move earlier / Move later**, in that sheet, swap the block with its neighbour: the way to
   move a block without dragging. The sheet stays open and follows the block; at the ends of
