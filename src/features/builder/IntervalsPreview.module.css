@@ -1,6 +1,6 @@
-/* The same box as the ramp's preview: a dark box with 12 px of room around the drawing. */
+/* A dark box, lower than the ramp's preview: the steps need the room under it. */
 .preview {
-  padding: var(--space-3);
+  padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-button);
   background: var(--color-bg);
 }
