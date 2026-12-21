@@ -151,7 +151,9 @@ test("a block change brings the row back at once, and the blocks slide one place
   expect(frames).toEqual([{ transform: "translateX(8px)" }, { transform: "none" }]);
   expect(timing).toEqual({ duration: RETURN_MS, easing: "cubic-bezier(.2,.8,.2,1)" });
   // A second change stops the first slide before it starts its own.
+  const first = animate.mock.results[0]?.value as { cancel: ReturnType<typeof vi.fn> };
   rerender(<NextBlocks rows={rows(5)} stepIndex={4} />);
+  expect(first.cancel).toHaveBeenCalledTimes(1);
   expect(animate).toHaveBeenCalledTimes(2);
   // The 5 s of the earlier scroll no longer run.
   act(() => vi.advanceTimersByTime(RETURN_AFTER_MS + RETURN_MS));
@@ -185,4 +187,17 @@ test("the scroll line and the cut-off edges follow the scroll", () => {
   expect(scroller().hasAttribute("data-right")).toBe(false);
   expect(scroller().hasAttribute("data-left")).toBe(true);
   expect(bar.style.left).toBe("72.7%");
+});
+
+test("a skipped step stops the slide and measures the edges again, without a new slide", () => {
+  const { rerender } = render(<NextBlocks rows={rows(3)} stepIndex={2} />);
+  rerender(<NextBlocks rows={rows(4)} stepIndex={3} />);
+  const first = animate.mock.results[0]?.value as { cancel: ReturnType<typeof vi.fn> };
+  layOut(scroller());
+  // Two steps on at once: no slide, the first one stopped, the edges as they are now.
+  rerender(<NextBlocks rows={rows(6)} stepIndex={5} />);
+  expect(first.cancel).toHaveBeenCalledTimes(1);
+  expect(animate).toHaveBeenCalledTimes(1);
+  expect(line().hasAttribute("data-shown")).toBe(true);
+  expect(scroller().hasAttribute("data-right")).toBe(true);
 });

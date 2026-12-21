@@ -38,9 +38,12 @@ export function useLowScreen(limit: number): boolean {
       visibility: "hidden",
       pointerEvents: "none",
     });
-    probe.style.height = "calc(100vh - var(--inset-top) - var(--inset-bottom))";
-    // Where the browser knows it, the height of the screen as it is now.
-    probe.style.height = "calc(100dvh - var(--inset-top) - var(--inset-bottom))";
+    // The height of the screen as it is now, where the browser knows it. Chosen here, not with
+    // a CSS fallback: with var() in it, an unknown unit would only fail once computed, and
+    // the probe would be 0 px high rather than fall back.
+    const screen =
+      typeof CSS !== "undefined" && CSS.supports?.("height", "100dvh") ? "100dvh" : "100vh";
+    probe.style.height = `calc(${screen} - var(--inset-top) - var(--inset-bottom))`;
     document.body.append(probe);
     const measure = () => {
       const height = probe.getBoundingClientRect().height;

@@ -25,18 +25,26 @@
   display: none;
 }
 
-/* The focus ring is the frame's: a ring on the scroller would be cut by its mask. */
+/* Where the frame cannot draw it (no :has), the scroller's own ring, inside its edges. */
 .scroller:focus-visible {
-  outline: none;
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
 }
 
 .frame {
   border-radius: 4px;
 }
 
-.frame:has(> .scroller:focus-visible) {
-  outline: 2px solid var(--color-focus);
-  outline-offset: 2px;
+/* The focus ring is the frame's: a ring on the scroller would be cut by its mask. */
+@supports selector(:has(*)) {
+  .scroller:focus-visible {
+    outline: none;
+  }
+
+  .frame:has(> .scroller:focus-visible) {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
 }
 
 /* Blocks beyond an edge: its last 24 px fade to 45 %. A mask uses only the alpha. */

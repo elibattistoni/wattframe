@@ -106,6 +106,8 @@ export function NextBlocks({ rows, stepIndex, focused }: NextBlocksProps) {
     slide.current?.cancel();
     slide.current = null;
     returnNow();
+    // Without the slide the blocks are back in place: the edges as they are now.
+    measure();
     const list = track.current;
     const first = list?.firstElementChild;
     if (!oneOn || !list || !(first instanceof HTMLElement) || prefersReducedMotion()) return;
