@@ -2705,7 +2705,7 @@ not the newest ones. Upgrades are their own pull requests.
 packages and no scripts in the pages. It shares nothing with the app at run time: it keeps its own
 copies of the tokens and fonts, and only its browser checks use the app's installed Playwright.
 The app's lint and format checks cover it too. `.github/workflows/deploy-site.yml` publishes it to
-GitHub Pages on pushes to `main`. Details in `site/README.md`.
+GitHub Pages only when started by hand (WF-60). Details in `site/README.md`.
 
 ## Tests
 
@@ -2793,9 +2793,10 @@ here. Check them with `gh api repos/elibattistoni/wattframe/rulesets` and
   and the three `ci.yml` jobs must pass, each reported by GitHub Actions (`integration_id`
   15368): "Lint, typecheck, tests, build", "Session engine tests", "Android debug build".
   The `site.yml` check is not required, so a PR that does not touch `site/` is never blocked
-  by it. A push to `main` that changes `site/**`, `scripts/raw-colours.mjs` or
-  `deploy-site.yml` deploys the product page (`deploy-site.yml` can also be run by hand).
-  Every change reaches `main` through a PR: `gh pr merge --squash --match-head-commit <sha>`.
+  by it. Every change reaches `main` through a PR:
+  `gh pr merge --squash --match-head-commit <sha>`.
+- **Website deploys:** by hand only (WF-60, 21 Dec 2026). `deploy-site.yml` has no `push`
+  trigger, so a merge never publishes; workers that merge by themselves (AW-57) rely on this.
 - **Dependabot:** alerts and security updates are on. `.github/dependabot.yml` adds weekly
   version-update PRs for npm and GitHub Actions (at most 5 open npm PRs). Each one gets the
   usual package checks.
