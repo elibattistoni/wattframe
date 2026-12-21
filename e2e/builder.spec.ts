@@ -52,7 +52,7 @@ async function addBlock(page: Page, zone: RegExp) {
 
 test("a workout is built block by block and is still there after a restart", async ({ page }) => {
   await openBuilder(page);
-  await expect(page.getByRole("img", { name: "Empty workout graph" })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Empty workout graph" })).toBeVisible();
 
   await page.getByRole("button", { name: "Add first block" }).tap();
   await expect(sheet(page).getByRole("heading", { name: "Add block" })).toBeVisible();
@@ -66,7 +66,8 @@ test("a workout is built block by block and is still there after a restart", asy
 
   await expect(blocks(page)).toHaveCount(1);
   await expect(page.getByText("Total 10:00")).toBeVisible();
-  await expect(page.getByText("Tap a block for options")).toBeVisible();
+  // The hint "Tap a block for options" is gone with the redesign (WF-61).
+  await expect(page.getByText("Tap a block for options")).toHaveCount(0);
   // The slot that was tapped is gone: the focus is on the one that took its place.
   await expect(slot(page)).toBeFocused();
 
@@ -179,7 +180,7 @@ test("Clear asks first, and the emptied Builder stays empty after a restart", as
 
   await page.goto("/");
   await goToBuilder(page);
-  await expect(page.getByRole("img", { name: "Empty workout graph" })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Empty workout graph" })).toBeVisible();
 });
 
 test("Clear and Cancel edit align with Import at 360 px, even with a long title", async ({
@@ -351,7 +352,9 @@ test("the block's details fit the screen, with the view behind switched off", as
   await expect(sheet(page)).toHaveCount(0);
 });
 
-test("a one-minute warm-up is easy to tap on the five-minute axis", async ({ page }) => {
+test("a one-minute warm-up keeps the 30-minute scale and is reached through Blocks", async ({
+  page,
+}) => {
   await openBuilder(page);
   await page.getByRole("button", { name: "Add first block" }).tap();
   await sheet(page)
@@ -361,12 +364,16 @@ test("a one-minute warm-up is easy to tap on the five-minute axis", async ({ pag
   await page.keyboard.type("1");
   await page.keyboard.press("Enter");
   await sheet(page).getByRole("button", { name: "Add warm-up" }).tap();
-  await expect(page.getByText("5 min", { exact: true })).toBeVisible();
-  expect((await boxOf(blocks(page).first())).width).toBeGreaterThanOrEqual(44);
-  await blocks(page).first().tap();
+  // The axis does not grow to fit a short workout: the window still ends at 30 minutes.
+  await expect(page.getByText("30", { exact: true })).toBeVisible();
+  // One minute is about 10 px: the Blocks button lists it in a full row.
+  expect((await boxOf(blocks(page).first())).width).toBeLessThan(44);
+  await page.getByRole("button", { name: "Blocks", exact: true }).tap();
+  await sheet(page)
+    .getByRole("button", { name: /^Block 1 / })
+    .tap();
   await expect(sheet(page)).toHaveAccessibleName("Block 1 of 1");
 });
-
 async function importSteadyBlocks(page: Page, durations: number[]) {
   const xml = durations
     .map((seconds) => `<SteadyState Duration="${seconds}" Power="0.6"/>`)
@@ -385,12 +392,15 @@ test("in 24 hours even the 30 seconds between two long blocks have a full row", 
   await openBuilder(page);
   const durations = [10800, 30, 10770, ...Array<number>(6).fill(10800)];
   await importSteadyBlocks(page, durations);
-  await expect(page.getByText("1440 min", { exact: true })).toBeVisible();
+  await expect(page.getByText("Total 24:00:00")).toBeVisible();
   expect((await boxOf(slot(page))).width).toBeGreaterThanOrEqual(44);
   const list = page.getByRole("button", { name: "Blocks", exact: true });
+  // With the overview strip this small screen scrolls a little under the sticky Save.
+  await page.locator("main").evaluate((element) => (element.scrollTop = element.scrollHeight));
   const button = await boxOf(list);
+  // Less than a px may be lost to the rounding of the scroll position.
   expect(button.y + button.height).toBeLessThanOrEqual(
-    (await boxOf(page.getByRole("button", { name: "Save workout" }))).y,
+    (await boxOf(page.getByRole("button", { name: "Save workout" }))).y + 1,
   );
   await list.tap();
   const tiny = sheet(page).getByRole("button", { name: /^Block 2 .*0:30/ });
@@ -452,7 +462,8 @@ test("an edit that removes Blocks leaves focus on the edited graph block", async
 
 test("Blocks follows the 44 px threshold as the graph resizes", async ({ page }) => {
   await openBuilder(page);
-  await importSteadyBlocks(page, [600, 3000]);
+  // 4:10 is 42 px at 360 px and 45 px at 390 px.
+  await importSteadyBlocks(page, [250, 3000]);
   const list = page.getByRole("button", { name: "Blocks", exact: true });
   await expect(list).toBeVisible();
   expect((await boxOf(blocks(page).first())).width).toBeLessThan(44);
@@ -535,3 +546,108 @@ for (const size of [
     }
   });
 }
+
+/** The graph's sideways scroller: how far it is scrolled, and how far it can be. */
+const scroller = (page: Page) => page.getByRole("group", { name: /^Workout graph:/ });
+const scrollState = (page: Page) =>
+  scroller(page).evaluate((element) => ({
+    left: Math.round(element.scrollLeft),
+    max: Math.round(element.scrollWidth - element.clientWidth),
+    width: element.clientWidth,
+  }));
+
+test("a 61-minute workout scrolls in a 30-minute window, with an overview to drag", async ({
+  page,
+}) => {
+  await openBuilder(page);
+  await importSteadyBlocks(page, [600, 3060]);
+  await expect(page.getByText("Total 1:01:00")).toBeVisible();
+
+  // 30 minutes fill the 307 px window: a 10-minute block is about 102 px, as at 59 minutes.
+  const state = await scrollState(page);
+  expect(Math.abs(state.width - 307)).toBeLessThanOrEqual(1);
+  expect(Math.abs((await boxOf(blocks(page).first())).width - 101.4)).toBeLessThan(1.5);
+  expect(state.left).toBe(0);
+  expect(state.max).toBeGreaterThan(0);
+  // Only the graph scrolls, not the page.
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBe(0);
+
+  // The overview's slider moves the window to the end, where the + is.
+  const overview = page.getByRole("slider", { name: "Part of the workout on screen" });
+  await expect(overview).toHaveAttribute("aria-valuetext", "0:00 to 30:00 of 1:01:00");
+  await overview.focus();
+  await page.keyboard.press("End");
+  await expect.poll(async () => (await scrollState(page)).left).toBe(state.max);
+  const window = await boxOf(scroller(page));
+  const add = await boxOf(slot(page));
+  expect(add.x).toBeGreaterThanOrEqual(window.x);
+  expect(add.x + add.width).toBeLessThanOrEqual(window.x + window.width);
+  await expect(overview).toHaveAttribute("aria-valuetext", /of 1:01:00$/);
+
+  // The totals row sits above Save: nothing is covered on a 360 × 728 screen.
+  const totals = await boxOf(page.getByText("Total 1:01:00"));
+  expect(totals.y + totals.height).toBeLessThanOrEqual(
+    (await boxOf(page.getByRole("button", { name: "Save workout" }))).y,
+  );
+});
+
+test("adding a block at the end scrolls the graph to show it and the +", async ({ page }) => {
+  await openBuilder(page);
+  await importSteadyBlocks(page, [3600]);
+  expect((await scrollState(page)).left).toBe(0);
+
+  await blocks(page).first().tap();
+  await sheet(page)
+    .getByRole("button", { name: /^Add block after/ })
+    .tap();
+  await addBlock(page, /Recovery/);
+  await expect(blocks(page)).toHaveCount(2);
+
+  const max = (await scrollState(page)).max;
+  await expect.poll(async () => (await scrollState(page)).left).toBe(max);
+  const window = await boxOf(scroller(page));
+  const added = await boxOf(blocks(page).last());
+  expect(added.x).toBeGreaterThanOrEqual(window.x);
+  const add = await boxOf(slot(page));
+  expect(add.x + add.width).toBeLessThanOrEqual(window.x + window.width);
+});
+
+test("the graph keeps where it was scrolled to when the Builder is left and opened again", async ({
+  page,
+}) => {
+  await openBuilder(page);
+  await importSteadyBlocks(page, [600, 3060]);
+  await scroller(page).evaluate((element) => (element.scrollLeft = 150));
+  await expect.poll(async () => (await scrollState(page)).left).toBe(150);
+
+  await page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("button", { name: "Workouts" })
+    .tap();
+  await goToBuilder(page);
+  await expect.poll(async () => (await scrollState(page)).left).toBe(150);
+});
+
+test("on a 360 × 728 screen the overview, the totals and the Undo message fit above Save", async ({
+  page,
+}) => {
+  await openBuilder(page);
+  await importSteadyBlocks(page, [600, 3060, 600]);
+  await blocks(page).last().tap();
+  await sheet(page)
+    .getByRole("button", { name: /^Delete block/ })
+    .tap();
+  await expect(page.getByText("Block deleted")).toBeVisible();
+  await expect(page.getByRole("slider", { name: "Part of the workout on screen" })).toBeAttached();
+  const totals = await boxOf(page.getByText("Total 1:01:00"));
+  const message = await boxOf(page.getByText("Block deleted"));
+  expect(totals.y + totals.height).toBeLessThanOrEqual(message.y);
+  // The view does not scroll.
+  const extra = await page
+    .locator("main")
+    .evaluate((element) => element.scrollHeight - element.clientHeight);
+  expect(extra).toBeLessThanOrEqual(0);
+});
