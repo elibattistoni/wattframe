@@ -61,6 +61,16 @@ test("a damaged recording that lost steps keeps the others in their rounds", () 
   expect(rounds(steps.slice(5, 6), workout)).toEqual(["2/4"]);
 });
 
+test("a step whose damaged index is outside its block is in no round", () => {
+  const steps = recorded(workout);
+  // The block's steps are 1 to 12 in the workout.
+  const last = (index: number) =>
+    rounds([...steps.slice(1, 12), { ...(steps[12] as RecordedStep), index }], workout).slice(-2);
+  expect(last(12)).toEqual(["4/4", "4/4"]);
+  expect(last(13)).toEqual(["4/4", null]);
+  expect(last(0)).toEqual(["4/4", null]);
+});
+
 test("without the kept workout there are never more than 50 rounds", () => {
   const pair = [step(1.1, 15), step(0.5, 15)];
   const blocks: Block[] = [{ type: "intervals", steps: [...pair, ...pair, ...pair], repeats: 50 }];

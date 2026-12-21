@@ -76,9 +76,11 @@ export function stepPlaces(
     const start = (blocks ?? []).slice(0, block).reduce((sum, each) => sum + stepCount(each), 0);
     for (const [place, step] of own.entries()) {
       const at = intervals ? step.index - start : place;
+      // A damaged recording can also hold an index outside its block: in no round then.
+      const inside = at >= 0 && at < length * of;
       places.set(
         step,
-        intervals || own.length > 1
+        inside && (intervals || own.length > 1)
           ? { block, round: { number: Math.floor(at / length) + 1, of }, first: at % length === 0 }
           : { block, round: null, first: true },
       );
