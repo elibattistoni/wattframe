@@ -123,6 +123,14 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
   const [open, setOpen] = useState<Open | null>(null);
   /** "Cancel edit" without a sheet could not empty the Builder. */
   const [cancelFailed, setCancelFailed] = useState(false);
+  /** The last block that was dragged to another place, and whether that could not be written. */
+  const [dragged, setDragged] = useState<{
+    /** The workout it was dragged in. */
+    before: Block[];
+    from: number;
+    to: number;
+    failed: boolean;
+  } | null>(null);
   const viewRef = useRef<HTMLDivElement>(null);
   /** The block the graph is to bring on screen: a new object for each add, move or Undo. */
   const [bring, setBring] = useState<{ index: number; end?: boolean } | null>(null);
@@ -185,6 +193,20 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
       focus: `block-${to}`,
     });
     setBring({ index: to });
+  }
+
+  /**
+   * A block was dragged to another place. There is no sheet to say that it could not be
+   * written, so a message does; `again` when that message asked for it.
+   */
+  async function drop(from: number, to: number, again = false) {
+    setDragged({ before: blocks, from, to, failed: again });
+    try {
+      await moveTo(from, to);
+      setDragged({ before: blocks, from, to, failed: false });
+    } catch {
+      setDragged({ before: blocks, from, to, failed: true });
+    }
   }
 
   /** Writes the workout. Only a deletion or a move can be undone afterwards. */
@@ -325,34 +347,55 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
   const edited =
     open?.sheet === "edit" || open?.sheet === "actions" ? blocks[open.index] : undefined;
 
+  // Any change since then ends it: the places are not the same any more.
+  const notMoved = dragged?.failed && dragged.before === blocks ? dragged : null;
+
   const message: React.ComponentProps<typeof Message> =
-    undo !== null
+    notMoved !== null
       ? {
-          text:
-            undo.state === "failed"
-              ? "The block could not be put back"
-              : UNDO_TEXT[undo.change.kind],
-          tone: undo.state === "failed" ? "problem" : "done",
+          text: "The block could not be moved",
+          tone: "problem",
           action: {
-            label: undo.state === "failed" ? "Try again" : "Undo",
-            onClick: () => void restore(),
+            label: "Try again",
+            onClick: () => void drop(notMoved.from, notMoved.to, true),
             disabled: saving,
           },
         }
-      : // Not on the design: "Cancel edit" could not empty the Builder. Only while the
-        // blocks are still the saved ones: after a change, Cancel edit asks first.
-        cancelFailed && original !== undefined && samePlan(original, draft)
+      : undo !== null
         ? {
-            text: "The edit could not be cancelled",
-            tone: "problem",
-            action: { label: "Try again", onClick: cancelUnchanged, disabled: saving },
+            text:
+              undo.state === "failed"
+                ? "The block could not be put back"
+                : UNDO_TEXT[undo.change.kind],
+            // A move from the sheet is told there.
+            spoken:
+              undo.state !== "failed" &&
+              undo.change.kind === "moved" &&
+              dragged?.failed === false &&
+              undo.change.before === dragged.before
+                ? `to place ${dragged.to + 1} of ${blocks.length}`
+                : undefined,
+            tone: undo.state === "failed" ? "problem" : "done",
+            action: {
+              label: undo.state === "failed" ? "Try again" : "Undo",
+              onClick: () => void restore(),
+              disabled: saving,
+            },
           }
-        : {
-            // Not on the design: the Builder could not be emptied after its workout was saved.
-            text: notEmptied ? "Saved, but the Builder could not be emptied" : null,
-            tone: "problem",
-            action: { label: "Try again", onClick: () => void emptyAgain(), disabled: saving },
-          };
+        : // Not on the design: "Cancel edit" could not empty the Builder. Only while the
+          // blocks are still the saved ones: after a change, Cancel edit asks first.
+          cancelFailed && original !== undefined && samePlan(original, draft)
+          ? {
+              text: "The edit could not be cancelled",
+              tone: "problem",
+              action: { label: "Try again", onClick: cancelUnchanged, disabled: saving },
+            }
+          : {
+              // Not on the design: the Builder could not be emptied after its workout was saved.
+              text: notEmptied ? "Saved, but the Builder could not be emptied" : null,
+              tone: "problem",
+              action: { label: "Try again", onClick: () => void emptyAgain(), disabled: saving },
+            };
 
   return (
     <div ref={viewRef} className={styles.view}>
@@ -466,6 +509,7 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
         onBlock={(index) =>
           show(ftp === null ? { sheet: "ftp", thenAddAt: null } : { sheet: "actions", index })
         }
+        onMove={drop}
       />
 
       {/* The space that is left goes above the button, as on the design. */}
