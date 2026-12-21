@@ -321,9 +321,9 @@ test("a planned ride shows Blocks: every block it rode against its target", asyn
       .map((row) => row.textContent),
   ).toEqual([
     "Warm-up1:00120 Wtarget 90→15012088",
-    "Z3Work1 of 2 · 1:00181 Wtarget 18015088",
+    "Z3Tempo1 of 2 · 1:00181 Wtarget 18015088",
     "Z1Recovery1 of 2 · 0:3099 Wtarget 10012088",
-    "Z3Work2 of 2 · 1:00179 Wtarget 18015288",
+    "Z3Tempo2 of 2 · 1:00179 Wtarget 18015288",
     "Z1Recovery2 of 2 · 0:30101 Wtarget 10012088",
     "Z3Tempo1:00160 Wtarget 16012088",
   ]);
