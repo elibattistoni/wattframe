@@ -1879,16 +1879,32 @@ lives above the views so it is still there after a change of tab.
   `WORKOUT_SECONDS_MAX`, `STEPS_MAX`): time in zones counts a ramp a second at a time, so a
   crafted file must not bring in days of ramps. The test files are in `fixtures/zwo/`,
   written for this project.
-- **The graph** (`WorkoutGraph.tsx`, geometry in `graph.ts`) keeps the empty 60-minute
-  scale. With blocks it rounds the total up to the nearest 5 minutes through 30 minutes,
-  10 minutes through an hour, then 30 minutes. At most seven whole-minute marks include
-  both ends. Power keeps the same scale (above 132 % it stops at the top). The dashed
-  slot follows the last block and has its own room even at the end of the axis.
-- **Small targets.** Buttons over the drawing span the height of the plot. A 30-second
-  block in a 24-hour plan takes only 0.1 drawing unit. Widening its button would cover
-  its neighbours. When any button is narrower than 44 px, the hint beside Total becomes
-  a Blocks button. The sheet lists every block in order with the same actions as the
-  graph, so all remain reachable without changing durations or import limits.
+- **The graph** (`WorkoutGraph.tsx`, geometry in `graph.ts`, design WF-61, built in WF-62)
+  shows a fixed 30-minute window: 30 minutes always fill it (`timeline`), for an empty, a
+  short or a long workout, so the scale never jumps (before, one minute over an hour
+  rescaled the axis from 60 to 90 minutes and made the blocks narrow). On a 360 px phone
+  that is 10.2 px a minute, 9 px at 320 px. The window runs from the watt labels' column
+  (34 units) to 16 px from the screen's edge. Power keeps the same scale (above 132 % it
+  stops at the top).
+- **Three layers.** A fixed drawing holds the zone bands, the base line, the dashed FTP
+  line, the watt labels and "min" under "0 W". Over it, a native sideways scroller
+  (`.window`, scrollbar hidden, `overscroll-behavior-x: contain`) holds the blocks, their
+  buttons, the + slot and the time marks, every 5 minutes (`timeTicks`). The content is the
+  window, or the blocks plus the slot (2 + 55 + 8 units) when wider. On top, "FTP" on a
+  pill, drawn in SVG so it counts as a graph label (11 px at least). A side with more
+  content fades over its last 24 px. The "Intervals · N rounds" label sits on the part of
+  the block that is on screen, 34 px clear of the FTP pill; "N×" under 124 px, nothing
+  under 30 px.
+- **Overview strip.** Under the graph, only when the content is wider than the window: the
+  whole workout small (132 % FTP is 20 px), with a frame around the part on screen. It is a
+  transparent `input type="range"` over the strip, so dragging and the arrow keys scroll
+  the graph, and a screen reader hears "17:00 to 47:00 of 1:01:00". Tests that count
+  drawn shapes skip it through `[data-overview]`.
+- **Scroll position.** The graph opens at the start; where it was scrolled to is kept in
+  the module (`keptScroll`) while the app is open. After an add the Builder passes
+  `added` to the graph, which scrolls to the end (an add at the end, so the + shows) or
+  to the new block; an import or an edit does not move it. A block button that gets the
+  focus scrolls into view. Reduce motion makes these scrolls jump.
 - **Focus.** When a change removes the control the focus would return to (the first slot,
   a deleted block, "Clear", "Undo"), the view moves the focus to what took its place.
   After an edit the dialog returns focus to the control that opened it. If the Blocks
@@ -1930,7 +1946,9 @@ lives above the views so it is still there after a change of tab.
 - **The message and Save workout** sit in an area at the bottom of the view that stays in
   place and takes the room it needs (`.footer`). When the view is too short for both, the
   view scrolls under that area, so nothing written is covered for good. On a 360 × 728
-  view the FTP row is 16 px shorter, so "Block deleted · Undo" fits without scrolling.
+  view the FTP row is 16 px shorter and the graph has 12 px above it, so the overview
+  strip, the totals and "Block deleted · Undo" fit without scrolling; with the Blocks
+  button too the view scrolls about 20 px.
   Up to 620 px tall, the title, FTP row and gaps shrink further to keep the add slot
   clear of Save, even after a low-power block fills the axis.
 
