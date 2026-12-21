@@ -1,5 +1,5 @@
 import { isValidFtp, workoutFtp } from "../../domain/ftp";
-import { expand, isBlock, keptBlock, type Block } from "../../domain/workout";
+import { expand, keptBlock, readBlocks, type Block } from "../../domain/workout";
 import type { StartRequest, StartResult } from "../../platform/engine";
 import { isWorkoutId, type Workout } from "../../storage/workoutFiles";
 import { planTexts } from "./noticeTexts";
@@ -93,18 +93,9 @@ export const INFO_MAX_BYTES = 64 * 1024;
 
 /** The blocks kept with a planned ride, or null when its `info` holds none it can use. */
 export function plannedBlocks(info: string | null): Block[] | null {
-  try {
-    const data: unknown = JSON.parse(info ?? "null");
-    const blocks =
-      typeof data === "object" && data !== null
-        ? (data as { workout?: { blocks?: unknown } }).workout?.blocks
-        : undefined;
-    return Array.isArray(blocks) && blocks.length > 0 && blocks.every(isBlock)
-      ? blocks.map(keptBlock)
-      : null;
-  } catch {
-    return null;
-  }
+  const workout = infoObject(info)?.workout as { blocks?: unknown } | null | undefined;
+  const blocks = readBlocks(workout?.blocks);
+  return blocks !== null && blocks.length > 0 ? blocks : null;
 }
 
 /** What the rider is told when a start was refused. Not on the design. */

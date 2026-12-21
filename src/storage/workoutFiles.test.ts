@@ -360,8 +360,10 @@ test("a workout with intervals is saved and read back, rounds and all", async ()
       { type: "warm-up", from: 0.45, to: 0.75, seconds: 600 },
       {
         type: "intervals",
-        work: { power: 189 / 205, seconds: 720 },
-        recovery: { power: 103 / 205, seconds: 240 },
+        steps: [
+          { power: 189 / 205, seconds: 720 },
+          { power: 103 / 205, seconds: 240 },
+        ],
         repeats: 3,
       },
       { type: "cool-down", from: 0.65, to: 0.4, seconds: 480 },
@@ -369,4 +371,31 @@ test("a workout with intervals is saved and read back, rounds and all", async ()
   };
   await saveWorkout(store, sweetSpot, []);
   expect(await loadWorkouts(store)).toEqual([sweetSpot]);
+});
+
+test("a workout saved with a work and a recovery opens unchanged, as two steps", async () => {
+  const id = "33333333-3333-4333-8333-333333333333";
+  const work = { power: 189 / 205, seconds: 720 };
+  const recovery = { power: 103 / 205, seconds: 240 };
+  const saved = {
+    id,
+    name: "Sweet Spot 3×12",
+    created: "2026-12-05T10:00:00.000Z",
+    blocks: [
+      { type: "warm-up", from: 0.45, to: 0.75, seconds: 600 },
+      { type: "intervals", work, recovery, repeats: 3 },
+    ],
+    ftp: 220,
+    tags: [],
+  };
+  const store = memoryFileStore({
+    "workouts.json": JSON.stringify({ version: 1, ids: [id] }),
+    [`workout-${id}.json`]: JSON.stringify({ version: 1, ...saved }),
+  });
+  expect(await loadWorkouts(store)).toEqual([
+    {
+      ...saved,
+      blocks: [saved.blocks[0], { type: "intervals", steps: [work, recovery], repeats: 3 }],
+    },
+  ]);
 });

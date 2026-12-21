@@ -1,6 +1,15 @@
 import { expect, test } from "vitest";
 import type { Block } from "../../domain/workout";
-import { blockBoxes, GRAPH, slotBox, timeline, timeTicks, yOfPower, zoneBands } from "./graph";
+import {
+  blockBoxes,
+  blockZones,
+  GRAPH,
+  slotBox,
+  timeline,
+  timeTicks,
+  yOfPower,
+  zoneBands,
+} from "./graph";
 
 const steady = (power: number, seconds: number): Block => ({ type: "steady", power, seconds });
 
@@ -150,18 +159,18 @@ test("a cool-down slopes down, and its low end never drops out of sight", () => 
   expect(box?.y).toBe(box?.yStart);
 });
 
-test("intervals are a bar per work and recovery, as wide as their time, a unit apart", () => {
+test("intervals are a bar per step of every round, as wide as their time, a unit apart", () => {
   const intervals: Block = {
     type: "intervals",
-    work: { power: 1.1, seconds: 180 },
-    recovery: { power: 0.5, seconds: 180 },
+    steps: [
+      { power: 1.1, seconds: 180 },
+      { power: 0.5, seconds: 180 },
+    ],
     repeats: 5,
   };
   // 3 minutes of a 60-minute axis are 14.4 units: a bar of 13.4 and a unit of room.
   const parts = blockBoxes([intervals], BOARD)[0]?.parts ?? [];
-  expect(parts.map(({ part }) => part)).toEqual(
-    Array.from({ length: 5 }, () => ["work", "recovery"]).flat(),
-  );
+  expect(parts.map(({ step }) => step)).toEqual(Array.from({ length: 5 }, () => [0, 1]).flat());
   expect(parts[0]?.x).toBe(0);
   expect(parts[0]?.width).toBeCloseTo(13.4, 5);
   expect(parts[1]?.x).toBeCloseTo(14.4, 5);
@@ -172,11 +181,34 @@ test("intervals are a bar per work and recovery, as wide as their time, a unit a
   expect(slotBox([intervals], boardLine).y).toBe(Math.min(yOfPower(0.5), GRAPH.base - 55));
 });
 
+test("a round of three steps has three bars, each in its own zone", () => {
+  const intervals: Block = {
+    type: "intervals",
+    steps: [
+      { power: 1.1, seconds: 60 },
+      { power: 0.93, seconds: 120 },
+      { power: 0.5, seconds: 120 },
+    ],
+    repeats: 2,
+  };
+  const parts = blockBoxes([intervals], BOARD)[0]?.parts ?? [];
+  expect(parts.map(({ step }) => step)).toEqual([0, 1, 2, 0, 1, 2]);
+  // The second round starts after 5 minutes: 24 units of the 60-minute axis.
+  expect(parts[3]?.x).toBeCloseTo(24, 5);
+  expect(blockZones(intervals, 205)).toEqual({ start: 5, end: 1, steps: [5, 4, 1] });
+  expect(blockZones({ type: "steady", power: 0.93, seconds: 60 }, 205)).toEqual({
+    start: 4,
+    end: 4,
+  });
+});
+
 test("bars thinner than 3 units touch, so many short rounds still fill their time", () => {
   const intervals: Block = {
     type: "intervals",
-    work: { power: 1.2, seconds: 15 },
-    recovery: { power: 0.5, seconds: 15 },
+    steps: [
+      { power: 1.2, seconds: 15 },
+      { power: 0.5, seconds: 15 },
+    ],
     repeats: 50,
   };
   const box = blockBoxes([intervals], BOARD)[0];
@@ -214,8 +246,10 @@ test("a short last recovery ends inside the block's box, where a tap still reach
     { type: "steady", power: 0.65, seconds: 3600 },
     {
       type: "intervals",
-      work: { power: 1.1, seconds: 180 },
-      recovery: { power: 0.5, seconds: 15 },
+      steps: [
+        { power: 1.1, seconds: 180 },
+        { power: 0.5, seconds: 15 },
+      ],
       repeats: 1,
     },
   ];
@@ -227,8 +261,10 @@ test("bars thinner than half a unit are never wider than their time", () => {
   const blocks: Block[] = [
     {
       type: "intervals",
-      work: { power: 1.1, seconds: 195 },
-      recovery: { power: 0.5, seconds: 15 },
+      steps: [
+        { power: 1.1, seconds: 195 },
+        { power: 0.5, seconds: 15 },
+      ],
       repeats: 50,
     },
   ];

@@ -18,8 +18,10 @@ const workout: Workout = {
     { type: "warm-up", from: 0.45, to: 0.75, seconds: 600 },
     {
       type: "intervals",
-      work: { power: 0.9, seconds: 720 },
-      recovery: { power: 0.5, seconds: 240 },
+      steps: [
+        { power: 0.9, seconds: 720 },
+        { power: 0.5, seconds: 240 },
+      ],
       repeats: 2,
     },
   ],
@@ -81,6 +83,16 @@ test("the planned workout's id and own FTP are read back, and only real ones", (
 
 test("the blocks are read back from the info, and only blocks the app can use", () => {
   expect(plannedBlocks(planRideInfo(workout))).toEqual(workout.blocks);
+  // A ride recorded before WF-67 kept its intervals with a work and a recovery.
+  const [work, recovery] = [
+    { power: 0.9, seconds: 720 },
+    { power: 0.5, seconds: 240 },
+  ];
+  expect(
+    plannedBlocks(
+      JSON.stringify({ workout: { blocks: [{ type: "intervals", work, recovery, repeats: 3 }] } }),
+    ),
+  ).toEqual([{ type: "intervals", steps: [work, recovery], repeats: 3 }]);
   expect(plannedBlocks(JSON.stringify({ version: 1, name: "Free ride" }))).toBeNull();
   expect(plannedBlocks(JSON.stringify({ workout: { blocks: [{ type: "steady" }] } }))).toBeNull();
   expect(plannedBlocks("not json")).toBeNull();
@@ -95,8 +107,10 @@ test("a start the phone could not store says so", () => {
 test("a workout whose info would pass the engine's 64 KB keeps only its name and id", () => {
   const block = (power: number) => ({
     type: "intervals" as const,
-    work: { power, seconds: 15 },
-    recovery: { power: 0.4878048780487805, seconds: 15 },
+    steps: [
+      { power, seconds: 15 },
+      { power: 0.4878048780487805, seconds: 15 },
+    ],
     repeats: 1,
   });
   const sized = (count: number) => ({

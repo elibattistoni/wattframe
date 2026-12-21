@@ -18,7 +18,6 @@ import {
   wattsOf,
   zoneOfWatts,
   zoneStartWatts,
-  type IntervalPart,
   type IntervalsBlock,
 } from "../../domain/workout";
 import { ZONES } from "../../domain/zones";
@@ -60,8 +59,8 @@ function readRepeats(text: string, most: number): number | null {
   return digits === undefined ? null : Math.min(most, Math.max(REPEATS_MIN, Number(digits)));
 }
 
-interface PartProps {
-  /** "Work" or "Recovery". */
+interface StepProps {
+  /** "Work", "Recovery", or "Step 3" (`stepTitle`). */
   title: string;
   ftp: number;
   watts: number;
@@ -72,10 +71,10 @@ interface PartProps {
 }
 
 /**
- * The work or the recovery: its zone, its power and how long it lasts. As in the zone
- * block's sheet, the zone follows the power and a tap on a zone jumps into it.
+ * A step of the round: its zone, its power and how long it lasts. As in the zone block's
+ * sheet, the zone follows the power and a tap on a zone jumps into it.
  */
-function PartFields({ title, ftp, watts, seconds, onWatts, onSeconds, disabled }: PartProps) {
+function StepFields({ title, ftp, watts, seconds, onWatts, onSeconds, disabled }: StepProps) {
   const zoneGroup = useId();
   const zone = zoneOfWatts(watts, ftp);
   const highest = maxWatts(ftp);
@@ -159,51 +158,56 @@ function PartFields({ title, ftp, watts, seconds, onWatts, onSeconds, disabled }
   );
 }
 
+/** What a step's card is called. */
+const stepTitle = (index: number) => ["Work", "Recovery"][index] ?? `Step ${index + 1}`;
+
 /**
- * The details of an intervals block: the work, the recovery and how many rounds of the
- * two, with a preview of every round and the total time. The same sheet adds a block and
- * edits one: only the title and the main button differ.
+ * The details of an intervals block: a card for each step of the round and how many rounds,
+ * with a preview of every round and the total time. The same sheet adds a block and edits
+ * one: only the title and the main button differ. It does not add or remove steps yet
+ * (WF-68): a new block has two, and a block with more keeps them all.
  *
- * The whole block lasts at most 3 hours (`maxRepeats`): a longer work or recovery that
- * would not fit lowers the number of rounds at once, and the Repeats row says why.
+ * The whole block lasts at most 3 hours (`maxRepeats`): a longer step that would not fit
+ * lowers the number of rounds at once, and the Repeats row says why.
  */
 export function IntervalsSheet({ mode, place, ftp, block, onSave, onClose }: IntervalsSheetProps) {
-  const workAtStart = wattsOf(block.work.power, ftp);
-  const recoveryAtStart = wattsOf(block.recovery.power, ftp);
-  const [workWatts, setWorkWatts] = useState(workAtStart);
-  const [workSeconds, setWorkSeconds] = useState(block.work.seconds);
-  const [recoveryWatts, setRecoveryWatts] = useState(recoveryAtStart);
-  const [recoverySeconds, setRecoverySeconds] = useState(block.recovery.seconds);
+  // [start] is the step as it came: its share of the FTP is kept while its watts are.
+  const [steps, setSteps] = useState(() =>
+    block.steps.map((start) => ({
+      start,
+      watts: wattsOf(start.power, ftp),
+      seconds: start.seconds,
+    })),
+  );
   const [repeats, setRepeats] = useState(block.repeats);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
 
-  const most = maxRepeats(workSeconds, recoverySeconds);
-  const total = blockSeconds({
-    type: "intervals",
-    work: { power: 0, seconds: workSeconds },
-    recovery: { power: 0, seconds: recoverySeconds },
-    repeats,
-  });
+  // At least one round: a round over 3 hours, which only four steps or more can make, is
+  // refused when the block is saved.
+  const most = Math.max(REPEATS_MIN, maxRepeats(steps));
 
-  function changeWorkSeconds(seconds: number) {
-    setWorkSeconds(seconds);
-    setRepeats((now) => Math.min(now, maxRepeats(seconds, recoverySeconds)));
-  }
-
-  function changeRecoverySeconds(seconds: number) {
-    setRecoverySeconds(seconds);
-    setRepeats((now) => Math.min(now, maxRepeats(workSeconds, seconds)));
+  function change(index: number, changed: { watts: number } | { seconds: number }) {
+    const next = steps.map((step, place) => (place === index ? { ...step, ...changed } : step));
+    setSteps(next);
+    setRepeats((now) => Math.max(REPEATS_MIN, Math.min(now, maxRepeats(next))));
   }
 
   /**
-   * A part as it is kept. Whole watts are a rounded share: a power whose watts did not
+   * The block as it is kept. Whole watts are a rounded share: a power whose watts did not
    * change keeps the share it came with, so an edit of a duration never moves it.
    */
-  const partOf = (watts: number, atStart: number, start: IntervalPart, seconds: number) => ({
-    power: watts === atStart ? start.power : Math.min(POWER_MAX, powerOf(watts, ftp)),
-    seconds,
-  });
+  const changedBlock: IntervalsBlock = {
+    type: "intervals",
+    steps: steps.map(({ start, watts, seconds }) => ({
+      power:
+        watts === wattsOf(start.power, ftp)
+          ? start.power
+          : Math.min(POWER_MAX, powerOf(watts, ftp)),
+      seconds,
+    })),
+    repeats,
+  };
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
@@ -211,12 +215,7 @@ export function IntervalsSheet({ mode, place, ftp, block, onSave, onClose }: Int
     setSaving(true);
     setFailed(false);
     try {
-      await onSave({
-        type: "intervals",
-        work: partOf(workWatts, workAtStart, block.work, workSeconds),
-        recovery: partOf(recoveryWatts, recoveryAtStart, block.recovery, recoverySeconds),
-        repeats,
-      });
+      await onSave(changedBlock);
       onClose();
     } catch {
       setFailed(true);
@@ -227,36 +226,35 @@ export function IntervalsSheet({ mode, place, ftp, block, onSave, onClose }: Int
   return (
     <Sheet
       title={mode === "add" ? "Intervals" : "Edit intervals"}
-      subtitle={`${place} · ${formatDuration(total)} total`}
+      subtitle={`${place} · ${formatDuration(blockSeconds(changedBlock))} total`}
       onClose={onClose}
       // While the block is being written the sheet stays as it is.
       busy={saving}
     >
       <form className={styles.form} onSubmit={(event) => void save(event)}>
-        <PartFields
-          title="Work"
-          ftp={ftp}
-          watts={workWatts}
-          seconds={workSeconds}
-          onWatts={setWorkWatts}
-          onSeconds={changeWorkSeconds}
-          disabled={saving}
-        />
-        <PartFields
-          title="Recovery"
-          ftp={ftp}
-          watts={recoveryWatts}
-          seconds={recoverySeconds}
-          onWatts={setRecoveryWatts}
-          onSeconds={changeRecoverySeconds}
-          disabled={saving}
-        />
+        {steps.map((step, index) => (
+          <StepFields
+            // The steps keep their places while the sheet is open.
+            key={index}
+            title={stepTitle(index)}
+            ftp={ftp}
+            watts={step.watts}
+            seconds={step.seconds}
+            onWatts={(watts) => change(index, { watts })}
+            onSeconds={(seconds) => change(index, { seconds })}
+            disabled={saving}
+          />
+        ))}
 
         <div className={styles.row}>
           <div>
             <span className={styles.name}>Repeats</span>
             <span className={styles.detail} aria-live="polite">
-              {most < REPEATS_MAX ? `at most ${most} in 3 hours` : "work + recovery, × times"}
+              {most < REPEATS_MAX
+                ? `at most ${most} in 3 hours`
+                : steps.length === 2
+                  ? "work + recovery, × times"
+                  : "the round, × times"}
             </span>
           </div>
           <StepperField
@@ -272,14 +270,7 @@ export function IntervalsSheet({ mode, place, ftp, block, onSave, onClose }: Int
           />
         </div>
 
-        <IntervalsPreview
-          workWatts={workWatts}
-          workSeconds={workSeconds}
-          recoveryWatts={recoveryWatts}
-          recoverySeconds={recoverySeconds}
-          repeats={repeats}
-          ftp={ftp}
-        />
+        <IntervalsPreview steps={steps} repeats={repeats} ftp={ftp} />
 
         {failed ? (
           <p role="alert" className={styles.problem}>

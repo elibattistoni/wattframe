@@ -14,8 +14,10 @@ const intervals = (
   repeats: number,
 ): IntervalsBlock => ({
   type: "intervals",
-  work: { power: powerOf(work[0], 205), seconds: work[1] },
-  recovery: { power: powerOf(recovery[0], 205), seconds: recovery[1] },
+  steps: [
+    { power: powerOf(work[0], 205), seconds: work[1] },
+    { power: powerOf(recovery[0], 205), seconds: recovery[1] },
+  ],
   repeats,
 });
 const sweetSpot: Block[] = [
@@ -67,5 +69,19 @@ test("a name is cut at 60 characters as a reader counts them, never inside an em
   // Cut first, then trimmed again: a space that ends up last is not kept.
   expect(cleanWorkoutName("a".repeat(WORKOUT_NAME_MAX - 1) + " b")).toBe(
     "a".repeat(WORKOUT_NAME_MAX - 1),
+  );
+});
+
+test("the work of a round is its hardest step, wherever it is", () => {
+  const steps = [
+    { power: powerOf(135, 205), seconds: 60 },
+    { power: powerOf(190, 205), seconds: 120 },
+    { power: powerOf(105, 205), seconds: 180 },
+  ];
+  expect(suggestName([{ type: "intervals", steps, repeats: 4 }], 205)).toBe("4×2′ Threshold");
+  // Two steps as hard: the first of them.
+  const twice = [...steps, { power: powerOf(190, 205), seconds: 300 }];
+  expect(suggestName([{ type: "intervals", steps: twice, repeats: 4 }], 205)).toBe(
+    "4×2′ Threshold",
   );
 });

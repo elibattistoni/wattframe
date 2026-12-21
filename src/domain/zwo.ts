@@ -25,7 +25,7 @@ import {
  * would change the training.
  *
  * - `SteadyState` is a zone block, `Warmup` a warm-up, `Cooldown` a cool-down, `IntervalsT`
- *   an intervals block. `Ramp` is a warm-up when the power rises, a cool-down when it falls,
+ *   an intervals block with a round of two steps (work, then recovery). `Ramp` is a warm-up when the power rises, a cool-down when it falls,
  *   and a zone block when it stays the same.
  * - Every ramp goes from `PowerLow` to `PowerHigh`, a cool-down too: in .zwo files the two
  *   names say where the ramp starts and ends, not which power is the lower one.
@@ -311,18 +311,20 @@ function readBlock(element: Element, place: number): Block {
     }
     // The Builder writes 60:00 for the longest part, not 1:00:00.
     const parts = "work and recovery last 0:15 to 60:00";
-    const work = {
-      power: power("onpower"),
-      seconds: duration("onduration", INTERVAL_MIN, INTERVAL_MAX, parts),
-    };
-    const recovery = {
-      power: power("offpower"),
-      seconds: duration("offduration", INTERVAL_MIN, INTERVAL_MAX, parts),
-    };
-    if (repeats > maxRepeats(work.seconds, recovery.seconds)) {
+    const steps = [
+      {
+        power: power("onpower"),
+        seconds: duration("onduration", INTERVAL_MIN, INTERVAL_MAX, parts),
+      },
+      {
+        power: power("offpower"),
+        seconds: duration("offduration", INTERVAL_MIN, INTERVAL_MAX, parts),
+      },
+    ];
+    if (repeats > maxRepeats(steps)) {
       reject(`${which} lasts more than 3 hours; a block lasts at most 3:00:00.`);
     }
-    return { type: "intervals", work, recovery, repeats };
+    return { type: "intervals", steps, repeats };
   }
 
   const seconds = duration("duration", DURATION_MIN, DURATION_MAX, "blocks last 0:30 to 3:00:00");

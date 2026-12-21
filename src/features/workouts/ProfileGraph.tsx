@@ -1,7 +1,7 @@
-import { formatDuration, totalSeconds, zonesOfEnds, type Block } from "../../domain/workout";
+import { formatDuration, totalSeconds, type Block } from "../../domain/workout";
 import { zoneRanges } from "../../domain/zones";
 import { BlockShape } from "../builder/BlockShape";
-import { yOfPower, zoneBands } from "../builder/graph";
+import { blockZones, yOfPower, zoneBands } from "../builder/graph";
 import styles from "../builder/WorkoutGraph.module.css";
 import { PROFILE, profileBoxes, profileTicks } from "./profileGeometry";
 
@@ -82,14 +82,13 @@ export function ProfileGraph({ blocks, ftp }: ProfileGraphProps) {
       </g>
       {boxes.map((box, index) => {
         const block = blocks[index] as Block;
-        const { start, end } = zonesOfEnds(block, ftp);
         return (
           <BlockShape
             // Blocks have no identity of their own: the place in the list tells them apart.
             key={index}
             block={block}
             box={box}
-            zones={{ start: start.id, end: end.id }}
+            zones={blockZones(block, ftp)}
             base={PROFILE.base}
           />
         );

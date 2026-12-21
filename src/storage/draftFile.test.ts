@@ -159,13 +159,35 @@ test("a draft with intervals is read back, every round's part and all", async ()
     blocks[0] as Block,
     {
       type: "intervals",
-      work: { power: 189 / 205, seconds: 705 },
-      recovery: { power: 103 / 205, seconds: 45 },
+      steps: [
+        { power: 189 / 205, seconds: 705 },
+        { power: 103 / 205, seconds: 45 },
+      ],
       repeats: 3,
     },
   ];
   await saveDraft(store, { blocks: withIntervals });
   expect(await loadDraft(store)).toEqual({ blocks: withIntervals });
+});
+
+test("a draft whose intervals have a work and a recovery opens with two steps", async () => {
+  const work = { power: 189 / 205, seconds: 705 };
+  const recovery = { power: 103 / 205, seconds: 45 };
+  const store = memoryFileStore({
+    "draft.json": JSON.stringify({
+      version: 1,
+      blocks: [{ type: "intervals", work, recovery, repeats: 3 }],
+      ftp: 220,
+    }),
+  });
+  const draft = await loadDraft(store);
+  expect(draft).toEqual({
+    blocks: [{ type: "intervals", steps: [work, recovery], repeats: 3 }],
+    ftp: 220,
+  });
+  // Saved again it has the new shape, and still opens.
+  await saveDraft(store, draft);
+  expect(await loadDraft(store)).toEqual(draft);
 });
 
 test("a draft with intervals outside the limits is not used", async () => {
@@ -175,8 +197,10 @@ test("a draft with intervals outside the limits is not used", async () => {
       blocks: [
         {
           type: "intervals",
-          work: { power: 0.9, seconds: 14 },
-          recovery: { power: 0.5, seconds: 60 },
+          steps: [
+            { power: 0.9, seconds: 14 },
+            { power: 0.5, seconds: 60 },
+          ],
           repeats: 3,
         },
       ],

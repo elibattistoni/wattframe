@@ -1,5 +1,5 @@
 import { isValidFtp } from "../domain/ftp";
-import { isBlock, keptBlock, type Block } from "../domain/workout";
+import { readBlocks, type Block } from "../domain/workout";
 import { cleanWorkoutName } from "../domain/workoutName";
 import type { FileStore } from "./fileStore";
 
@@ -24,7 +24,10 @@ export interface Workout {
 /** The file that lists the workouts, in the order they were saved. */
 const INDEX = "workouts.json";
 const fileOf = (id: string) => `workout-${id}.json`;
-/** Raise it when the shape of a file changes, and convert older files when reading. */
+/**
+ * Raise it when the shape of a file changes, and convert older files when reading. The
+ * blocks look after their own shape: `readBlock` also reads intervals saved before WF-67.
+ */
 const VERSION = 1;
 
 /** An id is part of a file name: only the form `newWorkoutId` gives is accepted. */
@@ -68,21 +71,22 @@ const isInstant = (value: unknown): value is string =>
 function parseWorkout(text: string, id: string): Workout | null {
   const data = parseJson(text);
   if (data?.version !== VERSION || data.id !== id) return null;
-  const { name, created, blocks, ftp, tags = [] } = data;
+  const { name, created, ftp, tags = [] } = data;
   if (typeof name !== "string" || cleanWorkoutName(name) !== name) return null;
   if (!isInstant(created)) return null;
-  if (!Array.isArray(blocks) || blocks.length === 0 || !blocks.every(isBlock)) return null;
+  // Only what the app knows is kept: a workout read from a file carries nothing else along.
+  const blocks = readBlocks(data.blocks);
+  if (blocks === null || blocks.length === 0) return null;
   // An FTP that is not one cannot be dropped: the workout would quietly get other watts.
   if (ftp !== undefined && !isValidFtp(ftp)) return null;
   if (!Array.isArray(tags) || !tags.every((tag): tag is string => typeof tag === "string")) {
     return null;
   }
-  // Only what the app knows is kept: a workout read from a file carries nothing else along.
   return {
     id,
     name,
     created,
-    blocks: blocks.map(keptBlock),
+    blocks,
     ...(ftp === undefined ? {} : { ftp }),
     tags,
   };

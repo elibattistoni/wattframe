@@ -1,5 +1,5 @@
 import { isValidFtp } from "../domain/ftp";
-import { isBlock, keptBlock, type Block } from "../domain/workout";
+import { readBlocks, type Block } from "../domain/workout";
 import { cleanWorkoutName } from "../domain/workoutName";
 import type { FileStore } from "./fileStore";
 import { isWorkoutId } from "./workoutFiles";
@@ -33,7 +33,10 @@ function isDraftName(name: unknown): name is string {
 export const emptyDraft: Draft = { blocks: [] };
 
 const FILE = "draft.json";
-/** Raise it when the shape of the file changes, and convert older files when reading. */
+/**
+ * Raise it when the shape of the file changes, and convert older files when reading. The
+ * blocks look after their own shape: `readBlock` also reads intervals saved before WF-67.
+ */
 const VERSION = 1;
 
 function parse(text: string): Draft | null {
@@ -44,15 +47,15 @@ function parse(text: string): Draft | null {
     return null;
   }
   if (typeof data !== "object" || data === null) return null;
-  const { version, blocks, editing, ftp, name } = data as Record<string, unknown>;
+  const { version, editing, ftp, name, ...rest } = data as Record<string, unknown>;
   if (version !== VERSION) return null;
-  if (!Array.isArray(blocks) || !blocks.every(isBlock)) return null;
   // Only what the app knows is kept: a block read from a file carries nothing else along.
-  const kept = blocks.map(keptBlock);
+  const blocks = readBlocks(rest.blocks);
+  if (blocks === null) return null;
   // An editing id or an FTP the app cannot use costs only that, not the blocks. Without its
   // FTP the Builder follows the Profile FTP, and its FTP row says which one that is.
   return {
-    blocks: kept,
+    blocks,
     ...(isWorkoutId(editing) ? { editing } : {}),
     ...(isValidFtp(ftp) ? { ftp } : {}),
     ...(isDraftName(name) ? { name } : {}),

@@ -281,8 +281,10 @@ const SWEET_SPOT: Workout = {
     { type: "warm-up", from: 0.45, to: 0.75, seconds: 60 },
     {
       type: "intervals",
-      work: { power: 0.9, seconds: 60 },
-      recovery: { power: 0.5, seconds: 30 },
+      steps: [
+        { power: 0.9, seconds: 60 },
+        { power: 0.5, seconds: 30 },
+      ],
       repeats: 2,
     },
     { type: "steady", power: 0.8, seconds: 60 },

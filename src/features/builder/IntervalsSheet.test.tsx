@@ -7,8 +7,10 @@ import { IntervalsSheet } from "./IntervalsSheet";
 const FTP = 205;
 const sweetSpot: IntervalsBlock = {
   type: "intervals",
-  work: { power: powerOf(189, FTP), seconds: 720 },
-  recovery: { power: powerOf(103, FTP), seconds: 240 },
+  steps: [
+    { power: powerOf(189, FTP), seconds: 720 },
+    { power: powerOf(103, FTP), seconds: 240 },
+  ],
   repeats: 3,
 };
 
@@ -83,7 +85,10 @@ test("Sweet Spot 3×12 is saved as typed, and an unchanged power keeps its share
 });
 
 test("editing keeps the shares of the powers that were not touched", async () => {
-  const kept = { ...sweetSpot, work: { power: 0.9221, seconds: 720 } };
+  const kept = {
+    ...sweetSpot,
+    steps: [{ power: 0.9221, seconds: 720 }, ...sweetSpot.steps.slice(1)],
+  };
   const { onSave, onClose } = open(kept, "edit");
   expect(screen.getByRole("dialog", { name: "Edit intervals" })).toBeTruthy();
   fireEvent.click(button("More repeats"));
@@ -132,7 +137,7 @@ test("rounds stop where the block would last more than 3 hours", () => {
 
 test("1 to 50 rounds when they fit", () => {
   const short = { power: powerOf(230, FTP), seconds: 45 };
-  open({ ...newIntervals(FTP), work: short, recovery: { ...short, seconds: 45 }, repeats: 1 });
+  open({ ...newIntervals(FTP), steps: [short, short], repeats: 1 });
   expect(button("Fewer repeats").disabled).toBe(true);
   expect(within(sheet()).getByText("work + recovery, × times")).toBeTruthy();
   type(field("Number of repeats"), "50x");
@@ -148,6 +153,34 @@ test("1 to 50 rounds when they fit", () => {
 test("3:00 and 3:00 fit 30 rounds in 3 hours, and the Repeats row says so", () => {
   open(newIntervals(FTP));
   expect(within(sheet()).getByText("at most 30 in 3 hours")).toBeTruthy();
+});
+
+test("a round of three steps keeps them all, and each can be changed", async () => {
+  const three: IntervalsBlock = {
+    type: "intervals",
+    steps: [
+      { power: powerOf(225, FTP), seconds: 60 },
+      { power: 0.9221, seconds: 120 },
+      { power: powerOf(105, FTP), seconds: 120 },
+    ],
+    repeats: 4,
+  };
+  const { onSave, onClose } = open(three, "edit");
+  expect(preview().getAttribute("aria-label")).toBe(
+    "Preview: 4 rounds of 1:00 at 225 watts, 2:00 at 189 watts and 2:00 at 105 watts",
+  );
+  expect(bars()).toHaveLength(12);
+  // 5:00 a round fits 36 times; 60:00 in its last step only twice.
+  expect(within(sheet()).getByText("at most 36 in 3 hours")).toBeTruthy();
+  type(field("Step 3 duration"), "60");
+  expect(field("Number of repeats").value).toBe("2 ×");
+  fireEvent.click(button("Save changes"));
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(onSave).toHaveBeenCalledWith({
+    ...three,
+    steps: [...three.steps.slice(0, 2), { power: powerOf(105, FTP), seconds: 3600 }],
+    repeats: 2,
+  });
 });
 
 test("if the block cannot be saved the sheet stays open and says so", async () => {
@@ -174,10 +207,10 @@ test("the preview's bars never overlap and the last one ends inside the drawing"
   // 50 × (3:15 + 0:15): a recovery is under half a unit wide.
   const { container } = render(
     <IntervalsPreview
-      workWatts={225}
-      workSeconds={195}
-      recoveryWatts={103}
-      recoverySeconds={15}
+      steps={[
+        { watts: 225, seconds: 195 },
+        { watts: 103, seconds: 15 },
+      ]}
       repeats={50}
       ftp={205}
     />,
