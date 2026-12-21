@@ -281,8 +281,10 @@ const SWEET_SPOT: Workout = {
     { type: "warm-up", from: 0.45, to: 0.75, seconds: 60 },
     {
       type: "intervals",
-      work: { power: 0.9, seconds: 60 },
-      recovery: { power: 0.5, seconds: 30 },
+      steps: [
+        { power: 0.9, seconds: 60 },
+        { power: 0.5, seconds: 30 },
+      ],
       repeats: 2,
     },
     { type: "steady", power: 0.8, seconds: 60 },
@@ -319,9 +321,9 @@ test("a planned ride shows Blocks: every block it rode against its target", asyn
       .map((row) => row.textContent),
   ).toEqual([
     "Warm-up1:00120 Wtarget 90→15012088",
-    "Z3Work1 of 2 · 1:00181 Wtarget 18015088",
+    "Z3Tempo1 of 2 · 1:00181 Wtarget 18015088",
     "Z1Recovery1 of 2 · 0:3099 Wtarget 10012088",
-    "Z3Work2 of 2 · 1:00179 Wtarget 18015288",
+    "Z3Tempo2 of 2 · 1:00179 Wtarget 18015288",
     "Z1Recovery2 of 2 · 0:30101 Wtarget 10012088",
     "Z3Tempo1:00160 Wtarget 16012088",
   ]);

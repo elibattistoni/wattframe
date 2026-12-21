@@ -14,10 +14,12 @@ import {
   zonesOfEnds,
   type Block,
 } from "../../domain/workout";
-import { zoneRanges, type ZoneId } from "../../domain/zones";
+import { listed } from "../../domain/words";
+import { zoneRanges } from "../../domain/zones";
 import { PlusIcon } from "../../ui/icons";
 import { BlockShape } from "./BlockShape";
 import {
+  blockZones,
   blockBoxes,
   GRAPH,
   slotBox,
@@ -26,6 +28,7 @@ import {
   WINDOW_MINUTES,
   yOfPower,
   zoneBands,
+  type BlockZones,
   type Box,
   type Timeline,
 } from "./graph";
@@ -104,7 +107,7 @@ function reducedMotion(): boolean {
 /**
  * What a block is, in words: "Z2 Endurance, 135 W, 10:00", for a ramp "Warm-up, 92 to
  * 154 W, 10:00", for intervals "Intervals, 3 rounds of 12:00 at 189 W and 4:00 at 103 W,
- * 48:00". Without an FTP the power is a share of it: "45 to 75% FTP".
+ * 48:00", every step of a round named. Without an FTP the power is a share of it: "45 to 75% FTP".
  */
 export function describeBlock(block: Block, ftp: number | null): string {
   const shown = (power: number) =>
@@ -112,12 +115,12 @@ export function describeBlock(block: Block, ftp: number | null): string {
   const unit = ftp === null ? "% FTP" : " W";
   const duration = formatDuration(blockSeconds(block));
   if (isIntervals(block)) {
-    const { work, recovery, repeats } = block;
+    const { steps, repeats } = block;
     const rounds = repeats === 1 ? "1 round" : `${repeats} rounds`;
-    return (
-      `Intervals, ${rounds} of ${formatDuration(work.seconds)} at ${shown(work.power)}${unit}` +
-      ` and ${formatDuration(recovery.seconds)} at ${shown(recovery.power)}${unit}, ${duration}`
+    const round = steps.map(
+      ({ power, seconds }) => `${formatDuration(seconds)} at ${shown(power)}${unit}`,
     );
+    return `Intervals, ${rounds} of ${listed(round)}, ${duration}`;
   }
   if (isRamp(block)) {
     const from = shown(startPower(block));
@@ -192,11 +195,7 @@ export function WorkoutGraph({
   const boxes = useMemo(() => blockBoxes(blocks, line.perSecond), [blocks, line]);
   const slot = useMemo(() => slotBox(blocks, line), [blocks, line]);
   const zones = useMemo(
-    () =>
-      blocks.map((block) => {
-        const { start, end } = zonesOfEnds(block, ftp ?? NO_FTP);
-        return { start: start.id, end: end.id };
-      }),
+    () => blocks.map((block) => blockZones(block, ftp ?? NO_FTP)),
     [blocks, ftp],
   );
   const { unit } = line;
@@ -505,8 +504,6 @@ export function WorkoutGraph({
     </>
   );
 }
-
-type BlockZones = { start: ZoneId; end: ZoneId };
 
 interface OverviewStripProps {
   blocks: readonly Block[];

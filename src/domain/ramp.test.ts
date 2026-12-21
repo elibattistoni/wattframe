@@ -3,7 +3,7 @@ import { categoryOfWorkout, mainSet } from "./category";
 import { timeInZones } from "./timeInZones";
 import {
   expand,
-  isBlock,
+  readBlock,
   keptBlock,
   powerOf,
   RAMP_DEFAULT,
@@ -15,6 +15,9 @@ import {
   type Block,
   type RampBlock,
 } from "./workout";
+
+/** Whether a value read from a file is a block the app can use. */
+const isBlock = (value: unknown) => readBlock(value) !== null;
 import { suggestName } from "./workoutName";
 
 const FTP = 205;

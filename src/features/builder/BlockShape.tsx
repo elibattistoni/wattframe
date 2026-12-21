@@ -1,14 +1,13 @@
 import { memo, useId } from "react";
 import { isIntervals, isRamp, type Block, type RampType } from "../../domain/workout";
-import type { ZoneId } from "../../domain/zones";
-import { GRAPH, type BlockBox } from "./graph";
+import { GRAPH, type BlockBox, type BlockZones } from "./graph";
 import styles from "./WorkoutGraph.module.css";
 
 interface BlockShapeProps {
   block: Block;
   box: BlockBox;
-  /** The zones of the block's two ends: its colours. */
-  zones: { start: ZoneId; end: ZoneId };
+  /** Its colours: `blockZones`. */
+  zones: BlockZones;
   /** The y of 0 W. */
   base: number;
   /**
@@ -38,8 +37,8 @@ function groupLabel(repeats: number, width: number): string | null {
 /**
  * A block as the graphs draw it. A steady block is a bar in its zone's colour. A ramp is a
  * slope from its start power to its end power, its colour going from the zone it starts in
- * to the zone it ends in, as on the design board. Intervals are a bar for every work and
- * every recovery, each in its zone's colour.
+ * to the zone it ends in, as on the design board. Intervals are a bar for every step of
+ * every round, each in its zone's colour.
  */
 export const BlockShape = memo(function BlockShape({
   block,
@@ -70,7 +69,7 @@ export const BlockShape = memo(function BlockShape({
           <rect
             key={index}
             className={styles.block}
-            data-zone={part.part === "work" ? zones.start : zones.end}
+            data-zone={zones.steps[part.step]}
             x={part.x}
             y={part.y}
             width={part.width}
@@ -116,7 +115,7 @@ export function RampShape({
 }: {
   type: RampType;
   box: Pick<BlockBox, "x" | "width" | "yStart" | "yEnd">;
-  zones: BlockShapeProps["zones"];
+  zones: Pick<BlockZones, "start" | "end">;
   base: number;
 }) {
   // An id that is safe in `url(#…)`: React's ids hold characters a URL reference does not.

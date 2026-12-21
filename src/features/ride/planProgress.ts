@@ -1,3 +1,4 @@
+import { stepPlaces, type StepPlace } from "../../domain/rounds";
 import { isRamp, rampName, zoneOfWatts, type Block } from "../../domain/workout";
 import type { ZoneId } from "../../domain/zones";
 import type { EngineState, RecordedStep } from "../../platform/engine";
@@ -5,8 +6,8 @@ import type { EngineState, RecordedStep } from "../../platform/engine";
 /**
  * The block list of the Ride view in plan mode (board 3 of "Ride v1"): one row for each
  * step the engine rides, as the board shows them. A steady block or a ramp is one step;
- * intervals are a work and a recovery for each round, all with the block's index as their
- * label, so the rounds are counted from the steps themselves.
+ * intervals are the steps of every round, all with the block's index as their label
+ * (`stepPlaces` counts the rounds).
  */
 export interface PlanRow {
   /** The step's index: the engine's `stepIndex` while it is ridden. */
@@ -18,7 +19,7 @@ export interface PlanRow {
   seconds: number;
   /** "Warm-up", "Cool-down", "189 W", or "92→154 W" for a ramp of unknown kind. */
   name: string;
-  /** For the work of a round of intervals: which round, of how many. */
+  /** For the first step of a round of intervals: which round, of how many. */
   round: { number: number; of: number } | null;
   /** The zones of its two ends: the same zone twice for a steady step. */
   zones: { start: ZoneId; end: ZoneId };
@@ -29,18 +30,9 @@ export interface PlanRow {
 }
 
 /**
- * The block a step comes from: the engine keeps the interface's label as given, the block's
- * index in whole digits. Any other label is a block of its own, with a key no block index
- * can have (below 0), so it never joins another step into a round.
- */
-function blockOf(step: RecordedStep): number {
-  return /^\d{1,9}$/.test(step.label) ? Number(step.label) : -1 - step.index;
-}
-
-/**
  * The rows of a planned ride, from the steps its recording holds (all of them, written when
- * it started) and the blocks kept with it, when there are any: they name a ramp. The zones
- * follow the FTP the ride was ridden at.
+ * it started) and the blocks kept with it, when there are any: they name a ramp and say how
+ * many steps a round has. The zones follow the FTP the ride was ridden at.
  */
 export function planRows(
   steps: readonly RecordedStep[],
@@ -48,19 +40,10 @@ export function planRows(
   ftp: number,
 ): PlanRow[] {
   const ordered = [...steps].sort((a, b) => a.index - b.index);
-  const perBlock = new Map<number, number>();
-  for (const step of ordered) {
-    const block = blockOf(step);
-    perBlock.set(block, (perBlock.get(block) ?? 0) + 1);
-  }
-  const seen = new Map<number, number>();
-  return ordered.map((step) => {
-    const block = blockOf(step);
-    const place = seen.get(block) ?? 0;
-    seen.set(block, place + 1);
-    const count = perBlock.get(block) ?? 1;
-    // Intervals give two steps a round; any other block gives one.
-    const intervals = count > 1;
+  const places = stepPlaces(ordered, blocks);
+  return ordered.map((step, place) => {
+    const { block, round, first } = places[place] as StepPlace;
+    const intervals = round !== null;
     const kind = blocks?.[block];
     const ramp = step.startW !== step.endW;
     const namedRamp = kind !== undefined && isRamp(kind) && !intervals;
@@ -75,8 +58,7 @@ export function planRows(
         : ramp
           ? `${step.startW}→${step.endW} W`
           : `${step.startW} W`,
-      round:
-        intervals && place % 2 === 0 ? { number: place / 2 + 1, of: Math.ceil(count / 2) } : null,
+      round: first ? round : null,
       zones: {
         start: zoneOfWatts(step.startW, ftp).id,
         end: zoneOfWatts(step.endW, ftp).id,
@@ -97,8 +79,8 @@ export function planPlace(rows: readonly PlanRow[], stepIndex: number): string |
   if (!current) return null;
   const blocks = new Set(rows.map((row) => row.block)).size;
   const place = [...new Set(rows.map((row) => row.block))].indexOf(current.block) + 1;
-  // The recovery of a round belongs to the round of the work before it.
-  const work =
+  // Only the first step of a round says which: the others belong to the round it started.
+  const round =
     current.round ??
     rows
       .filter((row) => row.index < current.index)
@@ -106,7 +88,7 @@ export function planPlace(rows: readonly PlanRow[], stepIndex: number): string |
       .find((row) => row.block === current.block && row.round !== null)?.round ??
     null;
   const line = `Block ${place} of ${blocks}`;
-  return work ? `${line} · round ${work.number} of ${work.of}` : line;
+  return round ? `${line} · round ${round.number} of ${round.of}` : line;
 }
 
 /** How far the current step has come, from 0 to 1. */
@@ -128,7 +110,7 @@ export function workoutLeftMs(state: Pick<EngineState, "totalMs" | "workoutMs">)
   return state.totalMs === null ? null : Math.max(0, state.totalMs - state.workoutMs);
 }
 
-/** A row's second line: "189 W · 2/3" for the work of a round, else its name. */
+/** A row's second line: "189 W · 2/3" for the first step of a round, else its name. */
 export function rowDetail(row: PlanRow): string {
   return row.round ? `${row.name} · ${row.round.number}/${row.round.of}` : row.name;
 }

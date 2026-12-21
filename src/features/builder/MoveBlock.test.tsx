@@ -163,8 +163,10 @@ test("the sheet shows a ramp from its start to its end, and each step of interva
     { type: "warm-up", from: 0.45, to: 0.75, seconds: 600 },
     {
       type: "intervals",
-      work: { power: 230 / 205, seconds: 180 },
-      recovery: { power: 105 / 205, seconds: 120 },
+      steps: [
+        { power: 230 / 205, seconds: 180 },
+        { power: 105 / 205, seconds: 120 },
+      ],
       repeats: 4,
     },
   ]);
@@ -179,4 +181,35 @@ test("the sheet shows a ramp from its start to its end, and each step of interva
   expect(text()).toContain(
     "Z5 VO2max 230 W 3:00Z1 Recovery 105 W 2:0020:00 in total · starts at 10:00",
   );
+});
+
+test("a round of up to three steps is shown whole; of a longer one, the first three", () => {
+  const steps = [225, 190, 105, 250, 135, 100].map((watts) => ({
+    power: watts / 205,
+    seconds: 60,
+  }));
+  openBuilder([
+    { type: "intervals", steps: steps.slice(0, 3), repeats: 4 },
+    { type: "intervals", steps, repeats: 1 },
+  ]);
+  const text = () => screen.getByRole("dialog").textContent;
+  const rows = "Z5 VO2max 225 W 1:00Z4 Threshold 190 W 1:00Z1 Recovery 105 W 1:00";
+  openBlock(1);
+  expect(text()).toContain("Block 1 of 2Intervals · 4 rounds");
+  expect(text()).not.toContain("shown");
+  expect(text()).toContain(`${rows}12:00 in total · starts at 0:00`);
+  fireEvent.click(inSheet("Close"));
+
+  openBlock(2);
+  expect(text()).toContain("Block 2 of 2Intervals · 1 round · 6 steps, first 3 shown");
+  expect(text()).toContain(`${rows}6:00 in total · starts at 12:00`);
+  // The strip draws every step in its own zone's colour, also those without a row.
+  const strip = screen.getByRole("img", { name: "Where block 2 sits in the workout" });
+  const zones = [...strip.querySelectorAll("rect[data-zone]")].map((bar) =>
+    bar.getAttribute("data-zone"),
+  );
+  expect(zones).toEqual([
+    ...Array.from({ length: 4 }, () => ["5", "4", "1"]).flat(),
+    ...["5", "4", "1", "6", "2", "1"],
+  ]);
 });

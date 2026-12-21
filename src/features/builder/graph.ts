@@ -6,6 +6,8 @@ import {
   totalSeconds,
   type Block,
   type IntervalsBlock,
+  zoneOfStep,
+  zonesOfEnds,
 } from "../../domain/workout";
 import { ZONES, type ZoneId } from "../../domain/zones";
 
@@ -30,15 +32,31 @@ export interface Box {
   height: number;
 }
 
-/** One work or one recovery of an intervals block, as it is drawn. */
+/** One step of one round of an intervals block, as it is drawn. */
 export interface PartBox extends Box {
-  part: "work" | "recovery";
+  /** Its place in the round, counted from 0. */
+  step: number;
+}
+
+/** The zones that give a block its colours. */
+export interface BlockZones {
+  /** The zones of its two ends. */
+  start: ZoneId;
+  end: ZoneId;
+  /** The zone of each step of a round of intervals; empty for any other block. */
+  steps: ZoneId[];
+}
+
+export function blockZones(block: Block, ftp: number): BlockZones {
+  const { start, end } = zonesOfEnds(block, ftp);
+  const steps = isIntervals(block) ? block.steps.map((step) => zoneOfStep(step, ftp).id) : [];
+  return { start: start.id, end: end.id, steps };
 }
 
 /**
  * Where a block is drawn. `y` is the top of its higher end; `yStart` and `yEnd` are the
  * tops of its left and right edges, the same for a steady block, apart for a ramp. An
- * intervals block also has a bar for every work and every recovery, in the order ridden.
+ * intervals block also has a bar for every step of every round, in the order ridden.
  */
 export interface BlockBox extends Box {
   yStart: number;
@@ -133,7 +151,7 @@ export function boxOfBlock(
 }
 
 /**
- * Every work and every recovery of an intervals block between two x. Each bar is as wide
+ * Every step of every round of an intervals block between two x. Each bar is as wide
  * as its time, less one unit so that two bars do not run together; when the bars are
  * thinner than 3 units there is no room for that, and they touch, spread over one unit
  * less than the block's time: the last bar then ends where the block's box does, as with
@@ -148,17 +166,16 @@ function partBoxes(
 ): PartBox[] {
   const span = end - x;
   const narrowest =
-    (Math.min(block.work.seconds, block.recovery.seconds) * span) / blockSeconds(block);
+    (Math.min(...block.steps.map((step) => step.seconds)) * span) / blockSeconds(block);
   const gap = narrowest >= 3 ? 1 : 0;
   const scale = (gap === 1 ? span : Math.max(span - 1, span / 2)) / blockSeconds(block);
   const parts: PartBox[] = [];
   let at = x;
   for (let round = 0; round < block.repeats; round++) {
-    for (const part of ["work", "recovery"] as const) {
-      const { power, seconds } = block[part];
+    for (const [step, { power, seconds }] of block.steps.entries()) {
       const wide = seconds * scale;
       const y = Math.min(yOfPower(power), base - min);
-      parts.push({ part, x: at, y, width: wide - gap, height: base - y });
+      parts.push({ step, x: at, y, width: wide - gap, height: base - y });
       at += wide;
     }
   }

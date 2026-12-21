@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { isBlock, totalSeconds } from "./workout";
+import { readBlock, totalSeconds } from "./workout";
 import { parseZwo, zwoSizeProblem, ZWO_BYTES_MAX, type ZwoResult } from "./zwo";
 
 const folder = join(process.cwd(), "fixtures", "zwo");
@@ -27,8 +27,10 @@ test("the canvas's Sweet Spot 3×12 imports as its four kinds of blocks", () => 
     { type: "warm-up", from: 0.45, to: 0.75, seconds: 600 },
     {
       type: "intervals",
-      work: { power: 0.92, seconds: 720 },
-      recovery: { power: 0.5, seconds: 240 },
+      steps: [
+        { power: 0.92, seconds: 720 },
+        { power: 0.5, seconds: 240 },
+      ],
       repeats: 3,
     },
     { type: "cool-down", from: 0.65, to: 0.4, seconds: 480 },
@@ -49,15 +51,17 @@ test("every block the import reads, with durations kept to the second", () => {
     { type: "steady", power: 0.7, seconds: 60 },
     {
       type: "intervals",
-      work: { power: 1.5, seconds: 17 },
-      recovery: { power: 0, seconds: 43 },
+      steps: [
+        { power: 1.5, seconds: 17 },
+        { power: 0, seconds: 43 },
+      ],
       repeats: 4,
     },
     // A cool-down goes from PowerLow to PowerHigh, even upwards.
     { type: "cool-down", from: 0.4, to: 0.65, seconds: 10800 },
   ]);
   // What the import brings in, the files of the app accept.
-  expect(workout.blocks.every(isBlock)).toBe(true);
+  expect(workout.blocks.every(readBlock)).toBe(true);
 });
 
 test("a file without a name is named after the file", () => {

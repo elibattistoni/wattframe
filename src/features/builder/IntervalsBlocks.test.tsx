@@ -17,8 +17,10 @@ const warmUp: RampBlock = { type: "warm-up", ...RAMP_DEFAULT["warm-up"], seconds
 const coolDown: RampBlock = { type: "cool-down", ...RAMP_DEFAULT["cool-down"], seconds: 480 };
 const threeByTwelve: IntervalsBlock = {
   type: "intervals",
-  work: { power: 189 / FTP, seconds: 720 },
-  recovery: { power: 103 / FTP, seconds: 240 },
+  steps: [
+    { power: 189 / FTP, seconds: 720 },
+    { power: 103 / FTP, seconds: 240 },
+  ],
   repeats: 3,
 };
 
@@ -112,7 +114,10 @@ test("the canvas's Sweet Spot 3×12 is built in the Builder and named after its 
 });
 
 test("intervals are edited in their sheet; untouched powers keep their stored share", async () => {
-  const kept: IntervalsBlock = { ...threeByTwelve, work: { power: 0.9221, seconds: 720 } };
+  const kept: IntervalsBlock = {
+    ...threeByTwelve,
+    steps: [{ power: 0.9221, seconds: 720 }, ...threeByTwelve.steps.slice(1)],
+  };
   const store = openBuilder([warmUp, kept, coolDown]);
 
   fireEvent.click(button(/^Block 2 of 3/));
@@ -131,8 +136,7 @@ test("intervals are edited in their sheet; untouched powers keep their stored sh
 test("a short intervals block is labelled with its rounds alone, and a tiny one not at all", () => {
   const short = (seconds: number, repeats: number): IntervalsBlock => ({
     ...threeByTwelve,
-    work: { ...threeByTwelve.work, seconds },
-    recovery: { ...threeByTwelve.recovery, seconds },
+    steps: threeByTwelve.steps.map((step) => ({ ...step, seconds })),
     repeats,
   });
   // 10 minutes are 112 px here, under the 124 px of the full label.
@@ -195,8 +199,10 @@ test("the intervals label sits on the part of the block that is on screen", () =
     { type: "steady", power: 0.6, seconds: 1200 },
     {
       ...threeByTwelve,
-      work: { power: 1.1, seconds: 300 },
-      recovery: { power: 0.5, seconds: 300 },
+      steps: [
+        { power: 1.1, seconds: 300 },
+        { power: 0.5, seconds: 300 },
+      ],
       repeats: 4,
     },
   ]);

@@ -1,17 +1,21 @@
 {
-  "description": "The canvas's “Sweet Spot 3×12” at an FTP of 205 W (warm-up 10:00 at 92→154 W, 3 rounds of 12:00 at 189 W and 4:00 at 103 W, cool-down 8:00 at 133→82 W), with a second intervals block of 2 rounds of 0:45 at 120 % and 1:15 at 50 % before the cool-down, to show 15 s steps. An intervals block gives two steady steps per round, the work then the recovery, all with the index of the block; the last round ends with its recovery too. At 250 W, 189/205 and 103/205 of the FTP are 230.49 and 125.61 W: 230 and 126 W.",
+  "description": "The canvas's “Sweet Spot 3×12” at an FTP of 205 W (warm-up 10:00 at 92→154 W, 3 rounds of 12:00 at 189 W and 4:00 at 103 W, cool-down 8:00 at 133→82 W), with a second intervals block of 2 rounds of 0:45 at 120 % and 1:15 at 50 % before the cool-down, to show 15 s steps. An intervals block gives a steady step for each step of every round, in order, all with the index of the block; the last round is whole too. At 250 W, 189/205 and 103/205 of the FTP are 230.49 and 125.61 W: 230 and 126 W.",
   "blocks": [
     { "type": "warm-up", "from": 0.45, "to": 0.75, "seconds": 600 },
     {
       "type": "intervals",
-      "work": { "power": 0.9219512195121952, "seconds": 720 },
-      "recovery": { "power": 0.5024390243902439, "seconds": 240 },
+      "steps": [
+        { "power": 0.9219512195121952, "seconds": 720 },
+        { "power": 0.5024390243902439, "seconds": 240 }
+      ],
       "repeats": 3
     },
     {
       "type": "intervals",
-      "work": { "power": 1.2, "seconds": 45 },
-      "recovery": { "power": 0.5, "seconds": 75 },
+      "steps": [
+        { "power": 1.2, "seconds": 45 },
+        { "power": 0.5, "seconds": 75 }
+      ],
       "repeats": 2
     },
     { "type": "cool-down", "from": 0.65, "to": 0.4, "seconds": 480 }

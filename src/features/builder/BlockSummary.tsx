@@ -9,26 +9,30 @@ import {
   wattsOf,
   zoneOfWatts,
   type Block,
-  type IntervalPart,
-  type IntervalsBlock,
+  type RoundStep,
 } from "../../domain/workout";
 import { ZoneFill, ZoneTag } from "../../ui/ZoneBadge";
 import { BlockPlace } from "./BlockPlace";
 import styles from "./BlockSummary.module.css";
 
-/** The steps of one round, in the order they are ridden. */
-function roundSteps(block: IntervalsBlock): IntervalPart[] {
-  return [block.work, block.recovery];
-}
+/** How many steps of a round have a row: with more, the heading says that some are not shown. */
+const STEPS_SHOWN = 3;
 
-/** The line under the sheet's title: "Zone block", "Warm-up", "Intervals · 4 rounds". */
+/**
+ * The line under the sheet's title: "Zone block", "Warm-up", "Intervals · 4 rounds", or
+ * "Intervals · 4 rounds · 6 steps, first 3 shown".
+ */
 export function blockHeading(block: Block): string {
   if (!isIntervals(block)) return blockKind(block);
-  return `${blockKind(block)} · ${block.repeats === 1 ? "1 round" : `${block.repeats} rounds`}`;
+  const { repeats, steps } = block;
+  const rounds = `${blockKind(block)} · ${repeats === 1 ? "1 round" : `${repeats} rounds`}`;
+  return steps.length > STEPS_SHOWN
+    ? `${rounds} · ${steps.length} steps, first ${STEPS_SHOWN} shown`
+    : rounds;
 }
 
 /** A stretch at one power: "Z3 Tempo", "170 W", "8:00". */
-function StepRow({ power, seconds, ftp }: IntervalPart & { ftp: number }) {
+function StepRow({ power, seconds, ftp }: RoundStep & { ftp: number }) {
   const watts = wattsOf(power, ftp);
   return (
     <p className={styles.row}>
@@ -47,7 +51,7 @@ interface BlockSummaryProps {
 
 /**
  * What a block is, in its sheet: its zone, power and time (for a ramp both ends, for
- * intervals a row for each step of a round), a line that says when it starts, and where it
+ * intervals a row for each of the first three steps of a round), a line that says when it starts, and where it
  * sits in the workout.
  */
 export function BlockSummary({ blocks, index, ftp }: BlockSummaryProps) {
@@ -60,7 +64,9 @@ export function BlockSummary({ blocks, index, ftp }: BlockSummaryProps) {
   let line: string;
   if (isIntervals(block)) {
     // The steps of a round have no identity of their own: the place tells them apart.
-    rows = roundSteps(block).map((step, at) => <StepRow key={at} {...step} ftp={ftp} />);
+    rows = block.steps
+      .slice(0, STEPS_SHOWN)
+      .map((step, at) => <StepRow key={at} {...step} ftp={ftp} />);
     line = `${formatDuration(blockSeconds(block))} in total`;
   } else if (isRamp(block)) {
     const from = wattsOf(block.from, ftp);

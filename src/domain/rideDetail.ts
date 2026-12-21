@@ -2,7 +2,8 @@ import type { RecordedRide, RecordedRows, RecordedStep } from "../platform/engin
 import { categoryOf, type Category } from "./category";
 import { rideSecondsInZones, threeSecondPower } from "./rideSummary";
 import { wholePercents } from "./timeInZones";
-import { zoneOfWatts } from "./workout";
+import { stepPlaces, type StepPlace } from "./rounds";
+import { zoneOfWatts, type Block } from "./workout";
 import { ZONES, zoneOfLabel, type Zone } from "./zones";
 
 /**
@@ -282,21 +283,12 @@ export function rideSegments(ride: Pick<RecordedRide, "rows" | "steps">, ftp: nu
 
 /**
  * One row of "Blocks", the table of a planned ride (board 9 of "Workouts v1"): a step of the
- * workout as the engine rode it. A steady block or a ramp is one row; intervals are a work
- * and a recovery for each round ("Work 1 of 3", "Recovery 1 of 3").
+ * workout as the engine rode it. A steady block or a ramp is one row; intervals are a row for
+ * every step of every round, named by its zone like a steady block ("Threshold 1 of 3").
  */
 export interface BlockRow extends Segment {
   /** For intervals: the round the row is part of, of how many. */
   round: { number: number; of: number } | null;
-}
-
-/**
- * The block a planned step comes from: the interface labels a step with its block's index in
- * whole digits (as `planRows` reads it). Any other label is a block of its own, with a key
- * no block index can have.
- */
-function blockOfStep(step: RecordedStep): number {
-  return /^\d{1,9}$/.test(step.label) ? Number(step.label) : -1 - step.index;
 }
 
 /**
@@ -306,21 +298,17 @@ function blockOfStep(step: RecordedStep): number {
  * rows would give a block of 10:00 as 9:59. The averages are of the rows the engine wrote
  * for the step. The target is the step's, as planned (a ramp's start and end). Steps the
  * ride never reached (it was ended before them) are left out: their numbers would all be
- * missing. [blocks] are the workout kept with the ride, when it was: they name a ramp;
- * without them a ramp is "Ramp".
+ * missing. [blocks] are the workout kept with the ride, when it was: they name a ramp
+ * and say how many steps a round has; without them a ramp is "Ramp".
  */
 export function rideBlocks(
   ride: Pick<RecordedRide, "rows" | "steps" | "end">,
-  blocks: readonly { type: string }[] | null,
+  blocks: readonly Block[] | null,
   ftp: number,
 ): BlockRow[] {
   const { rows } = ride;
   const ordered = [...ride.steps].sort((a, b) => a.index - b.index);
-  const perBlock = new Map<number, number>();
-  for (const step of ordered) {
-    const block = blockOfStep(step);
-    perBlock.set(block, (perBlock.get(block) ?? 0) + 1);
-  }
+  const places = stepPlaces(ordered, blocks);
 
   // What was ridden in each step: time on the workout clock, and the values recorded.
   const ridden = new Map<number, { ms: number; power: number[]; hr: number[]; cad: number[] }>();
@@ -343,34 +331,19 @@ export function rideBlocks(
   // Where the ride stopped on the workout clock: its recorded end, or its last row when
   // the end is missing or damaged.
   const endMs = recordedEndMs(ride) ?? previousMs;
-  const seen = new Map<number, number>();
   const out: BlockRow[] = [];
-  for (const step of ordered) {
-    const block = blockOfStep(step);
-    const place = seen.get(block) ?? 0;
-    seen.set(block, place + 1);
+  for (const [place, step] of ordered.entries()) {
+    const { block, round } = places[place] as StepPlace;
     const done = ridden.get(step.index) ?? { ms: 0, power: [], hr: [], cad: [] };
     // A plan's steps all have their length; the clock's end is where the ride stopped.
     const ms =
       step.durationMs > 0 ? Math.min(step.durationMs, Math.max(0, endMs - step.startMs)) : done.ms;
     if (ms <= 0) continue;
-    const intervals = (perBlock.get(block) ?? 1) > 1;
     const kept = blocks?.[block]?.type;
     const keptRamp = kept === "warm-up" || kept === "cool-down";
-    const ramp = !intervals && (keptRamp || step.startW !== step.endW);
+    const ramp = round === null && (keptRamp || step.startW !== step.endW);
     const zone = zoneOfWatts(ramp ? step.endW : step.startW, ftp);
-    const round = intervals
-      ? { number: Math.floor(place / 2) + 1, of: Math.ceil((perBlock.get(block) ?? 2) / 2) }
-      : null;
-    const name = intervals
-      ? place % 2 === 0
-        ? "Work"
-        : "Recovery"
-      : ramp
-        ? keptRamp
-          ? rampName(kept)
-          : "Ramp"
-        : zone.name;
+    const name = ramp ? rampName(kept ?? "") : zone.name;
     const round1 = (item: number | null) => (item === null ? null : Math.round(item));
     out.push({
       kind: ramp ? "ramp" : "steady",

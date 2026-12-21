@@ -1,0 +1,53 @@
+{
+  "description": "A round of three steps: 4 rounds of 1:00 at 110 %, 2:00 at 93 % and 2:00 at 50 %, then 5:00 at 65 %. Every round is its three steps in order, all with the index of the block.",
+  "blocks": [
+    {
+      "type": "intervals",
+      "steps": [
+        { "power": 1.1, "seconds": 60 },
+        { "power": 0.93, "seconds": 120 },
+        { "power": 0.5, "seconds": 120 }
+      ],
+      "repeats": 4
+    },
+    { "type": "steady", "power": 0.65, "seconds": 300 }
+  ],
+  "expanded": [
+    {
+      "ftp": 200,
+      "steps": [
+        { "start": 0, "duration": 60, "watts": 220, "block": 0 },
+        { "start": 60, "duration": 120, "watts": 186, "block": 0 },
+        { "start": 180, "duration": 120, "watts": 100, "block": 0 },
+        { "start": 300, "duration": 60, "watts": 220, "block": 0 },
+        { "start": 360, "duration": 120, "watts": 186, "block": 0 },
+        { "start": 480, "duration": 120, "watts": 100, "block": 0 },
+        { "start": 600, "duration": 60, "watts": 220, "block": 0 },
+        { "start": 660, "duration": 120, "watts": 186, "block": 0 },
+        { "start": 780, "duration": 120, "watts": 100, "block": 0 },
+        { "start": 900, "duration": 60, "watts": 220, "block": 0 },
+        { "start": 960, "duration": 120, "watts": 186, "block": 0 },
+        { "start": 1080, "duration": 120, "watts": 100, "block": 0 },
+        { "start": 1200, "duration": 300, "watts": 130, "block": 1 }
+      ]
+    },
+    {
+      "ftp": 250,
+      "steps": [
+        { "start": 0, "duration": 60, "watts": 275, "block": 0 },
+        { "start": 60, "duration": 120, "watts": 233, "block": 0 },
+        { "start": 180, "duration": 120, "watts": 125, "block": 0 },
+        { "start": 300, "duration": 60, "watts": 275, "block": 0 },
+        { "start": 360, "duration": 120, "watts": 233, "block": 0 },
+        { "start": 480, "duration": 120, "watts": 125, "block": 0 },
+        { "start": 600, "duration": 60, "watts": 275, "block": 0 },
+        { "start": 660, "duration": 120, "watts": 233, "block": 0 },
+        { "start": 780, "duration": 120, "watts": 125, "block": 0 },
+        { "start": 900, "duration": 60, "watts": 275, "block": 0 },
+        { "start": 960, "duration": 120, "watts": 233, "block": 0 },
+        { "start": 1080, "duration": 120, "watts": 125, "block": 0 },
+        { "start": 1200, "duration": 300, "watts": 163, "block": 1 }
+      ]
+    }
+  ]
+}

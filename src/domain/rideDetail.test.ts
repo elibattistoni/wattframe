@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { recordedRide } from "../test/recordedRide";
 import { CHART_POINTS, infoWithName, rideBlocks, rideDetail, rideSegments } from "./rideDetail";
+import type { Block } from "./workout";
 
 // FTP 200: Z1 to 110 W, Z2 to 150 W, Z3 to 180 W, Z4 to 210 W.
 const FTP = 200;
@@ -262,7 +263,18 @@ test("a planned ride's blocks: one row a step, intervals counted in rounds", () 
     ],
     { ftp: FTP, mode: "plan" },
   );
-  const kept = [{ type: "warm-up" }, { type: "intervals" }, { type: "steady" }];
+  const kept: Block[] = [
+    { type: "warm-up", from: 0.45, to: 0.75, seconds: 60 },
+    {
+      type: "intervals",
+      steps: [
+        { power: 1, seconds: 60 },
+        { power: 0.5, seconds: 30 },
+      ],
+      repeats: 2,
+    },
+    { type: "steady", power: 0.8, seconds: 60 },
+  ];
   const rows = rideBlocks(ride, kept, FTP);
   expect(
     rows.map(({ kind, name, round, seconds, target, averagePower }) => [
@@ -275,15 +287,51 @@ test("a planned ride's blocks: one row a step, intervals counted in rounds", () 
     ]),
   ).toEqual([
     ["ramp", "Warm-up", null, 60, "90-150", 120],
-    ["steady", "Work", "1 of 2", 60, "200-200", 198],
+    ["steady", "Threshold", "1 of 2", 60, "200-200", 198],
     ["steady", "Recovery", "1 of 2", 30, "100-100", 101],
     // The paused seconds are not ridden: they count in no row.
-    ["steady", "Work", "2 of 2", 60, "200-200", 202],
+    ["steady", "Threshold", "2 of 2", 60, "200-200", 202],
     ["steady", "Recovery", "2 of 2", 30, "100-100", 99],
     ["steady", "Tempo", null, 60, "160-160", 160],
   ]);
   expect(rows[1]?.averageHeartRate).toBe(150);
   expect(rows[5]?.averageCadence).toBeNull();
+});
+
+test("a round of three steps: a row for each, named by its zone, counted in rounds", () => {
+  const round = [
+    { seconds: 10, watts: 220, target: { watts: 220, label: "0" } },
+    { seconds: 20, watts: 190, target: { watts: 190, label: "0" } },
+    { seconds: 20, watts: 100, target: { watts: 100, label: "0" } },
+  ];
+  const ride = recordedRide([...round, ...round], { ftp: 200, mode: "plan" });
+  const kept: Block[] = [
+    {
+      type: "intervals",
+      steps: [
+        { power: 1.1, seconds: 10 },
+        { power: 0.95, seconds: 20 },
+        { power: 0.5, seconds: 20 },
+      ],
+      repeats: 2,
+    },
+  ];
+  const named = (blocks: Block[] | null) =>
+    rideBlocks(ride, blocks, 200).map(({ name, round: place }) => [
+      name,
+      `${place?.number} of ${place?.of}`,
+    ]);
+  const expected = [
+    ["VO2max", "1 of 2"],
+    ["Threshold", "1 of 2"],
+    ["Recovery", "1 of 2"],
+    ["VO2max", "2 of 2"],
+    ["Threshold", "2 of 2"],
+    ["Recovery", "2 of 2"],
+  ];
+  expect(named(kept)).toEqual(expected);
+  // The workout was not kept with the ride: the steps that repeat say it.
+  expect(named(null)).toEqual(expected);
 });
 
 test("a planned ride ended early shows the blocks it reached; a ramp without its block is a Ramp", () => {

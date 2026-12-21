@@ -1,7 +1,7 @@
-import { blockSeconds, totalSeconds, zonesOfEnds, type Block } from "../../domain/workout";
+import { blockSeconds, totalSeconds, type Block } from "../../domain/workout";
 import { BlockShape } from "./BlockShape";
 import styles from "./BlockPlace.module.css";
-import { boxOfBlock, GRAPH, type BlockBox } from "./graph";
+import { blockZones, boxOfBlock, GRAPH, type BlockBox } from "./graph";
 
 /** The drawing's width in units: about the px it gets on a 360 px phone. */
 const WIDTH = 328;
@@ -61,14 +61,13 @@ export function BlockPlace({ blocks, index, ftp }: BlockPlaceProps) {
         className={styles.drawing}
       >
         {places.map(({ block, from, to }, at) => {
-          const zones = zonesOfEnds(block, ftp);
           return (
             // Blocks have no identity of their own: the place in the list tells them apart.
             <g key={at} className={at === index ? undefined : styles.other}>
               <BlockShape
                 block={block}
                 box={raised(boxOfBlock(block, from * WIDTH, to * WIDTH, GRAPH.base, 1))}
-                zones={{ start: zones.start.id, end: zones.end.id }}
+                zones={blockZones(block, ftp)}
                 base={GRAPH.base}
               />
             </g>

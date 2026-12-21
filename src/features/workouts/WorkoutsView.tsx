@@ -13,7 +13,14 @@ import { formatDay, formatMinutes, formatRideDay } from "../../domain/dates";
 import { workoutFtp } from "../../domain/ftp";
 import { viewOf, type ListView, type SortOrder } from "../../domain/listOrder";
 import { byLatestActivity, doneDay } from "../../domain/plannedDone";
-import { isIntervals, isRamp, totalSeconds, zonesOfEnds, type Block } from "../../domain/workout";
+import {
+  isIntervals,
+  isRamp,
+  totalSeconds,
+  zoneOfStep,
+  zonesOfEnds,
+  type Block,
+} from "../../domain/workout";
 import { ZONES } from "../../domain/zones";
 import { PrimaryButton, SecondaryButton } from "../../ui/Button";
 import { EmptyState } from "../../ui/EmptyState";
@@ -396,11 +403,8 @@ function plannedShape(blocks: readonly Block[], ftp: number): ThumbPart[] {
   return blocks.flatMap<ThumbPart>((block) => {
     const { start, end } = zonesOfEnds(block, ftp);
     if (isIntervals(block)) {
-      const pair = [
-        { ...block.work, zone: start.id },
-        { ...block.recovery, zone: end.id },
-      ];
-      return Array.from({ length: block.repeats }, () => pair).flat();
+      const round = block.steps.map((step) => ({ ...step, zone: zoneOfStep(step, ftp).id }));
+      return Array.from({ length: block.repeats }, () => round).flat();
     }
     if (!isRamp(block)) return { zone: start.id, seconds: block.seconds, power: block.power };
     const { type, from, to, seconds } = block;

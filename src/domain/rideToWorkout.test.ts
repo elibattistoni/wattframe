@@ -6,7 +6,7 @@ import {
   BLOCKS_MAX,
   DURATION_MAX,
   WORKOUT_SECONDS_MAX,
-  isBlock,
+  readBlock,
   totalSeconds,
   wattsOf,
   type Block,
@@ -186,9 +186,9 @@ test("a block over 3 hours is cut into blocks the Builder takes", () => {
   expect(blocks.map((block) => (block.type === "steady" ? block.seconds : 0))).toEqual([
     7650, 7650,
   ]);
-  expect(blocks.every((block) => isBlock(block) && totalSeconds([block]) <= DURATION_MAX)).toBe(
-    true,
-  );
+  expect(
+    blocks.every((block) => readBlock(block) !== null && totalSeconds([block]) <= DURATION_MAX),
+  ).toBe(true);
 });
 
 test("past 100 blocks the shortest join their neighbours", () => {
@@ -197,7 +197,7 @@ test("past 100 blocks the shortest join their neighbours", () => {
   const blocks = rideToBlocks(many, FTP) ?? [];
   expect(blocks).toHaveLength(BLOCKS_MAX);
   expect(totalSeconds(blocks)).toBe(30 * 60 + 100 * 120);
-  expect(blocks.every(isBlock)).toBe(true);
+  expect(blocks.every(readBlock)).toBe(true);
 });
 
 test("every block made is one the Builder takes", () => {
@@ -216,7 +216,7 @@ test("every block made is one the Builder takes", () => {
   );
   const blocks = rideToBlocks(rideTargets(ride), FTP) ?? [];
   expect(blocks.length).toBeGreaterThan(0);
-  expect(blocks.every(isBlock)).toBe(true);
+  expect(blocks.every(readBlock)).toBe(true);
   expect(totalSeconds(blocks)).toBe(1110);
 });
 
