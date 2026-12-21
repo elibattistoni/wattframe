@@ -4,13 +4,14 @@
   flex-direction: column;
 }
 
-/* The first part of a free ride fills the available height. History scrolls below it
-   in the app's main view, without changing how much space the controls get. */
-.view[data-free] {
+/* The first part of a ride fills the available height. What it did so far ("This ride so
+   far", "Completed blocks") scrolls below it in the app's main view, without changing how
+   much space the controls get. */
+.view[data-riding] {
   min-height: 0;
   display: block;
 }
 
-.view[data-free] > :first-child {
+.view[data-riding] > :first-child {
   min-height: 100%;
 }

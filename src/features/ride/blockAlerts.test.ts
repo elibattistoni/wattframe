@@ -5,10 +5,13 @@ import type { PlanRow } from "./planProgress";
 const row = (index: number, zone: PlanRow["zones"]["start"], end = zone): PlanRow => ({
   index,
   block: index,
+  startSeconds: index * 60,
   seconds: 60,
   name: "",
   round: null,
   zones: { start: zone, end },
+  watts: { start: 100, end: 100 },
+  ramp: zone !== end,
 });
 const ROWS = [row(0, 1), row(1, 4), row(2, 2, 5)];
 

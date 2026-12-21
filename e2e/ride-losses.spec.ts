@@ -189,6 +189,20 @@ test("plan, 360 × 728: a ride on hold fits without scrolling, also with a refus
   expect(await hidden()).toBe(0);
 });
 
+test("plan, 320 × 568: a hold shows its reason even from below Pause", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await ride(page, "plan");
+  // Two of the four values are below Pause on this phone: scroll down to them.
+  const main = page.getByRole("main");
+  await main.evaluate((element) => (element.scrollTop = element.scrollHeight));
+  expect(await main.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+
+  await play(page, { lose: "trainer" });
+  await expect(page.getByRole("alert")).toContainText("Trainer connection lost");
+  expect(await main.evaluate((element) => element.scrollTop)).toBe(0);
+  await expect(page.getByRole("alert")).toBeInViewport({ ratio: 1 });
+});
+
 test("Bluetooth goes off during a ride: the notice says so, and the ride ends and saves", async ({
   page,
 }) => {

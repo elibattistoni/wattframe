@@ -68,6 +68,31 @@ export class PowerTrace {
   }
 
   /**
+   * The average power of the seconds held from [from] up to [to] (not included), rounded to
+   * whole watts; null when none of them has a power.
+   */
+  average(from: number, to: number): number | null {
+    // The first second at or after [from]: the seconds are in order.
+    let low = 0;
+    let high = this.seconds.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if ((this.seconds[middle] ?? Infinity) < from) low = middle + 1;
+      else high = middle;
+    }
+    let sum = 0;
+    let count = 0;
+    for (let index = low; index < this.seconds.length; index++) {
+      if ((this.seconds[index] ?? Infinity) >= to) break;
+      const watts = this.watts[index];
+      if (watts === null || watts === undefined) continue;
+      sum += watts;
+      count++;
+    }
+    return count > 0 ? Math.round(sum / count) : null;
+  }
+
+  /**
    * Takes the ridden seconds of a recording, merged with what it held, second by second:
    * the recorded power where there is one, otherwise the power the view measured live. A
    * value seen is never lost to a recording that misses it.

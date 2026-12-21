@@ -9,7 +9,7 @@ import styles from "./RideProgressGraph.module.css";
 /**
  * The geometry of the board's graph (board 3 of "Ride v1"): a drawing 358 wide and 100
  * tall, the plot from x 4 to 354, 0 W at y 84 and the FTP at y 24.8 (dashed). The "now"
- * marker's dot is at y 12, its time above it.
+ * marker starts at y 14, with no dot, and its time stands above it (WF-66: "Ride v2").
  */
 export const PROGRESS = {
   width: 358,
@@ -17,6 +17,8 @@ export const PROGRESS = {
   left: 4,
   right: 354,
   top: 12,
+  /** Where the "now" line starts: lower than the plot's top, so its time has room above. */
+  nowTop: 14,
   base: 84,
   ftp: 24.8,
 } as const;
@@ -77,7 +79,7 @@ interface RideProgressGraphProps {
 /**
  * The workout graph of the Ride view in plan mode: the planned steps in their zones' colours
  * (a ramp is a slope whose colour goes from its start zone to its end zone), the part
- * ridden faded with the line of the power ridden over it, and a white "now" marker with the
+ * ridden faded with the line of the power ridden over it, and a white "now" line with the
  * time ridden above it. It is drawn from the steps the engine recorded, so it shows the
  * workout as it is being ridden, whatever happened to the planned workout since.
  */
@@ -162,8 +164,7 @@ export function RideProgressGraph({
       </g>
       <g clipPath={`url(#${id}-ahead)`}>{shapes}</g>
       {line ? <path className={styles.power} d={line} /> : null}
-      <line className={styles.now} x1={nowX} x2={nowX} y1={PROGRESS.top} y2={PROGRESS.base} />
-      <circle className={styles.nowDot} cx={nowX} cy={PROGRESS.top} r={3} />
+      <line className={styles.now} x1={nowX} x2={nowX} y1={PROGRESS.nowTop} y2={PROGRESS.base} />
       <text className={styles.nowTime} {...nowTimePlace(nowX)} y={PROGRESS.top - 4}>
         {formatDuration(Math.floor(nowSeconds))}
       </text>

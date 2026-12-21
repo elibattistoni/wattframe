@@ -46,28 +46,61 @@ export function useRideSoFar(state: EngineState, ftp: number): Segment[] {
   return segments;
 }
 
-/** "This ride so far" (board 2b of "Ride v1"), below "Ride in", reached by scrolling. */
-export function RideSoFar({ state, ftp }: { state: EngineState; ftp: number }) {
-  const title = useId();
-  const segments = useRideSoFar(state, ftp);
-  if (segments.length === 0) return null;
+/** One row of a "so far" list: its mark, its name, its length and what was ridden. */
+export interface SoFarRow {
+  key: string | number;
+  mark: React.ReactNode;
+  name: string;
+  seconds: number;
+  power: string;
+}
+
+/**
+ * A list of what the ride has done, newest first, below the controls (board 2b of "Ride
+ * v1"): "This ride so far" in a free ride, "Completed blocks" in a planned one.
+ */
+export function SoFarList({ title, rows }: { title: string; rows: readonly SoFarRow[] }) {
+  const id = useId();
+  if (rows.length === 0) return null;
   return (
-    <section aria-labelledby={title} className={styles.soFar}>
-      <h3 id={title} className={styles.title}>
-        This ride so far
+    <section aria-labelledby={id} className={styles.soFar}>
+      <h3 id={id} className={styles.title}>
+        {title}
       </h3>
       <ul className={styles.list}>
-        {segments.map((segment, index) => (
-          // Newest first: the list only grows at its top, so the index from the end is stable.
-          <li key={segments.length - index} className={styles.row}>
-            <SegmentMark segment={segment} />
-            <span className={styles.name}>{segment.name}</span>
-            <span className={styles.time}>{formatDuration(segment.seconds)}</span>
-            <span className={styles.power}>{powerText(segment)}</span>
+        {rows.map((row) => (
+          <li key={row.key} className={styles.row}>
+            {row.mark}
+            <span className={styles.name}>{row.name}</span>
+            <span className={styles.time}>{formatDuration(row.seconds)}</span>
+            <span className={styles.power}>{row.power}</span>
           </li>
         ))}
       </ul>
     </section>
+  );
+}
+
+/** "This ride so far" (board 2b of "Ride v1"), below "Ride in", reached by scrolling. */
+export function RideSoFar({ state, ftp }: { state: EngineState; ftp: number }) {
+  const segments = useRideSoFar(state, ftp);
+  return (
+    <SoFarList
+      title="This ride so far"
+      rows={segments.map((segment, index) => ({
+        // Newest first: the list only grows at its top, so the index from the end is stable.
+        key: segments.length - index,
+        mark:
+          segment.kind === "ramp" ? (
+            <SoFarRamp rising={segment.rising} />
+          ) : (
+            <ZoneBadge zone={segment.zone} />
+          ),
+        name: segment.name,
+        seconds: segment.seconds,
+        power: powerText(segment),
+      }))}
+    />
   );
 }
 
@@ -77,13 +110,11 @@ function powerText(segment: Segment): string {
   return segment.averagePower === null ? "avg —" : `avg ${segment.averagePower} W`;
 }
 
-function SegmentMark({ segment }: { segment: Segment }) {
-  if (segment.kind === "ramp") {
-    return (
-      <span className={styles.ramp}>
-        <RampIcon type={segment.rising ? "warm-up" : "cool-down"} size={28} />
-      </span>
-    );
-  }
-  return <ZoneBadge zone={segment.zone} />;
+/** A ramp's mark in a "so far" list: its picture, as wide as a zone badge. */
+export function SoFarRamp({ rising }: { rising: boolean }) {
+  return (
+    <span className={styles.ramp}>
+      <RampIcon type={rising ? "warm-up" : "cool-down"} size={28} />
+    </span>
+  );
 }

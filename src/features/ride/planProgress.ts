@@ -13,6 +13,8 @@ export interface PlanRow {
   index: number;
   /** The block it comes from, counted from 0. */
   block: number;
+  /** Where it starts on the workout clock, in seconds. */
+  startSeconds: number;
   seconds: number;
   /** "Warm-up", "Cool-down", "189 W", or "92→154 W" for a ramp of unknown kind. */
   name: string;
@@ -20,6 +22,10 @@ export interface PlanRow {
   round: { number: number; of: number } | null;
   /** The zones of its two ends: the same zone twice for a steady step. */
   zones: { start: ZoneId; end: ZoneId };
+  /** The target's watts at its two ends: the same twice for a steady step. */
+  watts: { start: number; end: number };
+  /** A warm-up, a cool-down or another ramp: not a round of intervals. */
+  ramp: boolean;
 }
 
 /**
@@ -57,23 +63,26 @@ export function planRows(
     const intervals = count > 1;
     const kind = blocks?.[block];
     const ramp = step.startW !== step.endW;
+    const namedRamp = kind !== undefined && isRamp(kind) && !intervals;
     return {
       index: step.index,
       block,
+      startSeconds: step.startMs / 1000,
       seconds: Math.round(step.durationMs / 1000),
       // A saved warm-up or cool-down keeps its name, even when both ends round to the same watts.
-      name:
-        kind && isRamp(kind) && !intervals
-          ? rampName(kind.type)
-          : ramp
-            ? `${step.startW}→${step.endW} W`
-            : `${step.startW} W`,
+      name: namedRamp
+        ? rampName(kind.type)
+        : ramp
+          ? `${step.startW}→${step.endW} W`
+          : `${step.startW} W`,
       round:
         intervals && place % 2 === 0 ? { number: place / 2 + 1, of: Math.ceil(count / 2) } : null,
       zones: {
         start: zoneOfWatts(step.startW, ftp).id,
         end: zoneOfWatts(step.endW, ftp).id,
       },
+      watts: { start: step.startW, end: step.endW },
+      ramp: !intervals && (namedRamp || ramp),
     };
   });
 }
@@ -117,4 +126,16 @@ export function secondsLeft(ms: number | null): number | null {
 /** The workout still to ride: its length less the time ridden. */
 export function workoutLeftMs(state: Pick<EngineState, "totalMs" | "workoutMs">): number | null {
   return state.totalMs === null ? null : Math.max(0, state.totalMs - state.workoutMs);
+}
+
+/** A row's second line: "189 W · 2/3" for the work of a round, else its name. */
+export function rowDetail(row: PlanRow): string {
+  return row.round ? `${row.name} · ${row.round.number}/${row.round.of}` : row.name;
+}
+
+/** "Z4", or "Z1→Z2" for a ramp across zones: the zone of a row's target. */
+export function zoneLabel(row: PlanRow): string {
+  return row.zones.start === row.zones.end
+    ? `Z${row.zones.start}`
+    : `Z${row.zones.start}→Z${row.zones.end}`;
 }

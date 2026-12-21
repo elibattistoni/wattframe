@@ -140,34 +140,34 @@
   -webkit-mask-image: linear-gradient(
     to right,
     var(--mask-opaque) calc(100% - 24px),
-    var(--mask-faded) 100%
+    var(--mask-graph-faded) 100%
   );
   mask-image: linear-gradient(
     to right,
     var(--mask-opaque) calc(100% - 24px),
-    var(--mask-faded) 100%
+    var(--mask-graph-faded) 100%
   );
 }
 
 .fadeStart {
-  -webkit-mask-image: linear-gradient(to right, var(--mask-faded) 0, var(--mask-opaque) 24px);
-  mask-image: linear-gradient(to right, var(--mask-faded) 0, var(--mask-opaque) 24px);
+  -webkit-mask-image: linear-gradient(to right, var(--mask-graph-faded) 0, var(--mask-opaque) 24px);
+  mask-image: linear-gradient(to right, var(--mask-graph-faded) 0, var(--mask-opaque) 24px);
 }
 
 .fadeBoth {
   -webkit-mask-image: linear-gradient(
     to right,
-    var(--mask-faded) 0,
+    var(--mask-graph-faded) 0,
     var(--mask-opaque) 24px,
     var(--mask-opaque) calc(100% - 24px),
-    var(--mask-faded) 100%
+    var(--mask-graph-faded) 100%
   );
   mask-image: linear-gradient(
     to right,
-    var(--mask-faded) 0,
+    var(--mask-graph-faded) 0,
     var(--mask-opaque) 24px,
     var(--mask-opaque) calc(100% - 24px),
-    var(--mask-faded) 100%
+    var(--mask-graph-faded) 100%
   );
 }
 

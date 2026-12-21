@@ -2298,25 +2298,72 @@ while one exists.
       that moment: the interval that ends past a zone limit belongs to the old zone. They are kept in the view, not recorded: a
       view that first sees a ride mid-way starts from there, and the recording is the
       figure to trust.
-  - **Plan mode** (`PlannedRide.tsx`, board 3 of "Ride v1", board 5 of "Android v1"): the
-    workout's name and "Block 2 of 3 · round 2 of 3"; on the left the block list, on the
-    right the power with "Target 189 W" and a short zone badge (`ZoneFill`, so it fits on
-    one line), "Block ends in" (the step's `stepRemainingMs`; on hold "Left in block"),
-    the values chosen in "Shown while riding" (Workout left is `totalMs − workoutMs`, In
-    block the step's `stepElapsedMs`; Energy comes from `RidingView`'s totals); the graph
-    below. Under 360 px those values take one column, one a row: two columns are 69 px each
-    at 320 px, and a time over an hour ("1:09:58") needs 88 (WF-31).
-  - **The block list** (`planProgress.ts`) has **one row for each step**, as the board
-    shows them: an intervals block is a row for every work and every recovery, the work
-    marked "189 W · 2/3". The rounds are counted from the steps that share a block index
-    (the step's label, as the interface gave it: whole digits; any other label is a block
-    of its own); a block with one step is a steady block or a ramp, named "Warm-up" or
-    "Cool-down" from the blocks kept in `info`, even when both ends round to the same watts
-    ("92→154 W" without them). The line under the title counts the Builder's blocks (one intervals
-    block is one block), not the rows: the board's "Block 4 of 8" was drawn before intervals
-    were one block. Done rows are dimmed with a check, the current one is marked "NOW" with
-    its zone and a progress bar, and the list scrolls itself to keep it in sight with the row
-    before it.
+  - **Plan mode** (`PlannedRide.tsx`, direction B · Strip of "Ride v2", decided in WF-65 on
+    21 Dec 2026, built in WF-66; it replaced board 3 of "Ride v1" and its left block column,
+    which pushed the graph and Pause off a 13-block workout's screen). On the first screen,
+    top to bottom: the workout's name and "Block 2 of 3 · round 2 of 3"; the power row (the
+    power on the left; "Target 189 W" and the zone tag, `ZoneTag`, on the right; under 360 px
+    the target's watts take their own line); the **NOW band**; the values chosen in "Shown
+    while riding" (Workout left is `totalMs − workoutMs`, In block the step's
+    `stepElapsedMs`; Energy comes from `RidingView`'s totals), two columns at every width;
+    the **Next row**; the graph; Pause, pushed to the bottom (the room left sits above it).
+    Below Pause, reached by scrolling the page: the values that did not fit, the graph on a
+    low phone, then **Completed blocks**. `RidingView` hands its buttons and sheets to
+    `PlannedRide`, which renders the ride's section and what follows it; `RideView` gives
+    the first part of a ride in either mode the full height (`data-riding`), and in either
+    mode scrolls back to the top when the ride goes on hold, so its reason is in view.
+  - **The NOW band** (`aria-current="step"`): the current step's length and zone ("12:00 ·
+    Z4", a ramp "10:00 · Z1→Z2"; only a block of hours beside a countdown of hours at
+    320 px wraps), its detail ("189 W · 2/3", "Warm-up"), "Block ends in"
+    (the step's `stepRemainingMs`; on hold "Left in block") and a progress bar in the step's
+    end zone. At a block change its content rises 8 px and fades in from 35 % (400 ms), not
+    when the view opens; with "Remove animations" it swaps at once.
+  - **The Next row** (`NextBlocks.tsx`): every step after the current one, rests included, in
+    a row that scrolls sideways only (native scroll, `overscroll-behavior: contain`, focusable
+    so the arrow keys scroll it too). Blocks are 92 px wide (108 under 360 px), so one is
+    always cut at the edge when the row can scroll; a cut-off edge fades its last 24 px to 45 %
+    (`--mask-faded`), and a 3 px scroll line under the row shows the share in view and where
+    it is scrolled to (hidden when every block fits; its room stays). Nothing on the last
+    step: the section is not rendered and its height goes above Pause, nor on hold (WF-66
+    decision: the hold's notice, Resume and End and save need its room at 360 × 728, as they
+    did the graph's). If the row had the focus when it goes, the focus moves to Pause (or
+    Resume): the browser drops it without a word. The scroller's focus ring is drawn by a
+    frame around it, since the faded edges' mask would cut a ring of its own.
+    - **Back by itself** (`useReturnAfterScroll.ts`; the 5 s rule decided for the free
+      ride's zone row in WF-32): 5 s after the last scroll, touch or click the row goes back
+      to its start in 400 ms, ease-out cubic, never while a finger is down. Touches are
+      followed with touch events: the browser cancels a pointer as soon as it takes over the
+      scroll, with the finger still on the row. Only the touches that began on the row
+      count, by identifier, and their ends are heard on the window, so a finger lifted away
+      from the row or a second finger elsewhere does the right thing. The blocks have
+      `pointer-events: none`: a touch whose target (a block) was removed at a block change
+      would never deliver its end. The row's own movement is told apart from the rider's by where it
+      put the row, so it does not restart the 5 s. With "Remove animations" it jumps.
+    - **At a block change** the row is back at once (the 5 s of an earlier scroll are
+      dropped) and its blocks slide one place to the left (their width and the 8 px gap,
+      400 ms, `cubic-bezier(.2,.8,.2,1)`, Web Animations API); none with "Remove animations".
+    - **Android's back gesture** (gesture navigation): a swipe that starts near the
+      screen's right edge is Android's, not the row's. On the emulator (360 px wide, default
+      gesture settings, 21 Dec 2026) a swipe from 330 px or further right gave "Use Pause to
+      stop the ride" and did not scroll the row; one from 300 px scrolled it. The width of
+      that edge follows the phone's back-gesture sensitivity setting. The ride goes on, so
+      nothing switches the gesture off over the row (that would need native code).
+  - **The rows** (`planProgress.ts`) are **one for each step**: an intervals block is a row
+    for every work and every recovery, the work marked "189 W · 2/3". The rounds are counted
+    from the steps that share a block index (the step's label, as the interface gave it:
+    whole digits; any other label is a block of its own), two steps a round; a block with
+    one step is a steady block or a ramp, named "Warm-up" or "Cool-down" from the blocks kept
+    in `info`, even when both ends round to the same watts ("92→154 W" without them). The
+    line under the title counts the Builder's blocks (one intervals block is one block), not
+    the rows. Each row also keeps its start on the workout clock, its watts and whether it
+    is a ramp, for the completed blocks.
+  - **Completed blocks** (`SoFarList` in `RideSoFar.tsx`, shared with the free ride's "This
+    ride so far"): the steps before the current one, newest first. The name is what was
+    planned ("189 W · 1/3", "Warm-up"), then the step's length, then "avg 168 W": the average
+    of the power the view already keeps for the graph (`PowerTrace.average` over the step's
+    seconds), so no extra read of the recording; "avg —" when none was measured. A ramp
+    shows its ramp icon and its watts ("92→154 W"), as the free ride does; a steady step its
+    outlined zone badge.
   - **Where the steps come from** (`usePlannedRide.ts`): the engine writes all of a plan's
     steps when it starts, so `readRideSoFar()` gives them, with the FTP the ride is ridden at
     and its `info`. It is read once when the view opens, and that read is kept even if the
@@ -2334,7 +2381,8 @@ while one exists.
   - **The graph** (`RideProgressGraph.tsx`): the board's 358 × 100 drawing, FTP dashed at
     y 24.8; the steps in their zones' colours (a ramp is a slope from its start zone's
     colour to its end zone's), the part ridden faded (35 %) with the power ridden over it,
-    the rest bright, and a white "now" marker (`--color-now`) with the time ridden above it.
+    the rest bright, and a white "now" line (`--color-now`) from y 14, with no dot, and the
+    time ridden above it.
     The time axis is the engine's `totalMs` (the recorded steps only if it has none), so a
     step the phone could not write does not squeeze the plot. A step's shape never reaches past its own time (a 15 s step in a 2 h workout is a thin
     bar; the gap between shapes shrinks with them). The power line keeps each plot unit's
@@ -2343,8 +2391,31 @@ while one exists.
     power. It is one SVG path, broken where seconds without power are wider than a plot unit
     and than 2 s (never drawn as 0); a stretch of one second is a short dash. The step shapes
     are drawn once for the ride, the line only when the power ridden changes (its revision).
-  - **On a phone shorter than 700 px** the large numbers shrink to 44 px; at 320 × 568 the
-    view scrolls to Pause. At the design's 360 × 728 everything fits.
+  - **Smaller phones.** With 700 px of height or less the power shrinks to 44 px and the
+    countdown to 40 px, the gaps to 10 px, and the graph goes below Pause. The height is the
+    room the app has, Android's bars left out (`useScreenRoom` measures a hidden probe sized
+    `100dvh − --inset-top − --inset-bottom`, `100vh` where the WebView does not know `dvh`,
+    and sets `data-low` on the section): the app
+    draws edge to edge, so a `max-height` media query would count the bars as room. At 320 × 568 (low and
+    narrow) only the first two values stay above Pause; the others follow it. The browser
+    tests measure the room left above Pause on a 13-block workout: 16 px at 360 × 728 and
+    at 320 × 568 (21 Dec 2026; the design estimated about 7 and 9), and with Android's bars
+    (24 + 48 px) at 360 × 800 and 360 × 740.
+  - **Android's text size.** It grows every font in the WebView (a 16 px font is computed
+    20.8 px at 130 %), but not lengths in px, nor in em. So the 700 px limit holds at 100 %
+    and grows with a larger text (never shrinks with a smaller one: the graph and the buttons
+    keep their px sizes): the probe's font is 100 px, and its computed size gives the scale
+    (`textScale`), set as `--text-scale` on the section. The Next blocks take their width from
+    it (92 px × scale, 108 px × scale under 360 px) and their height from their two lines
+    (40 px at least). Where a four-digit power and the target cannot share a line, the power
+    row wraps and the target goes under the power. The scale is measured when the view opens
+    and on a resize: Android recreates the activity when its text size changes. On the
+    emulator at 360 × 800 with 24 + 24 px bars (752 px of room, 21 Dec 2026): at 100 % the
+    full layout, 48 px spare above Pause; at 115 % and 130 % the low one (before this, at
+    130 % Pause ended 16 px under the screen and the blocks cut their second line). A
+    13-block ride at 100 % and at 115 % kept the band, the Next row, the power and Pause in
+    view at every block, without scrolling. "Target 1250 W" keeps the number and its W
+    together: at 130 % "Target" takes its own line.
   - **Block change alerts** (`blockAlerts.ts`, `useBlockCountdown.ts`, `BlockChangeEdge.tsx`,
     `src/platform/alertSound.ts`; board 19 of "Android v1", R0.2 slice 13): 5 s before each
     step change the alert sound plays once and the edge of the app's area pulses once a
@@ -2560,7 +2631,7 @@ while one exists.
   "Paused and on hold are different"): the notice "Ride paused at 30:18 · WattFrame was
   interrupted · Resume when you are ready", live values, "189 W after Resume" (the board
   says "Target 189 W", from before the engine released the trainer on hold: WF-34), Resume
-  and End and save. The block list and the graph of the board are plan mode
+  and End and save. The NOW band, the Next row and the graph are plan mode
   (`PlannedRide`, above).
 - **The shell during a ride** (`App.tsx`): while a ride exists the bottom bar is hidden and
   the Ride destination is shown, also for a ride found when the app starts; when it ends,
