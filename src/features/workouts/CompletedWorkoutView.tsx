@@ -14,6 +14,7 @@ import {
 } from "../../domain/rideDetail";
 import { rideName } from "../../domain/rideSummary";
 import { formatDuration } from "../../domain/workout";
+import { listed } from "../../domain/words";
 import { ZONES } from "../../domain/zones";
 import type { RecordedRide } from "../../platform/engine";
 import type { Draft } from "../../storage/draftFile";
@@ -486,12 +487,10 @@ export function blocksHint(heartRate: boolean, cadence: boolean): string {
     heartRate ? "heart rate in bpm" : null,
     cadence ? "cadence in rpm" : null,
   ].filter((part): part is string => part !== null);
-  const last = parts.pop() ?? "";
-  const listed = parts.length === 0 ? last : `${parts.join(", ")} and ${last}`;
-  return `${listed}, for each block of the workout.`;
+  return `${listed(parts)}, for each block of the workout.`;
 }
 
-/** "1 of 3 · 12:00" for a part of intervals, "10:00" otherwise. */
+/** "1 of 3 · 12:00" for a step of intervals, "10:00" otherwise. */
 function rowFacts(row: Segment | BlockRow): string {
   const time = formatDuration(row.seconds);
   return "round" in row && row.round ? `${row.round.number} of ${row.round.of} · ${time}` : time;

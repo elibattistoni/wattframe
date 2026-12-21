@@ -38,7 +38,7 @@ function recorded(blocks: readonly Block[], ftp: number): RecordedStep[] {
   }));
 }
 
-test("every step is a row; the work of a round says which round", () => {
+test("every step is a row; the first step of a round says which round", () => {
   const rows = planRows(recorded(BLOCKS, FTP), BLOCKS, FTP);
   expect(rows.map((row) => [row.seconds, row.name, row.round])).toEqual([
     [600, "Warm-up", null],
@@ -66,10 +66,59 @@ test("the place counts the Builder's blocks, and the round inside intervals", ()
   const rows = planRows(recorded(BLOCKS, FTP), BLOCKS, FTP);
   expect(planPlace(rows, 0)).toBe("Block 1 of 3");
   expect(planPlace(rows, 3)).toBe("Block 2 of 3 · round 2 of 3");
-  // A recovery belongs to its round.
+  // Its second step belongs to the same round.
   expect(planPlace(rows, 4)).toBe("Block 2 of 3 · round 2 of 3");
   expect(planPlace(rows, 7)).toBe("Block 3 of 3");
   expect(planPlace(rows, 8)).toBeNull();
+});
+
+// 4 × (1:00 at 231 W, 2:00 at 200 W, 2:00 at 105 W), then a cool-down.
+const THREE_STEPS: Block[] = [
+  {
+    type: "intervals",
+    steps: [
+      { power: 1.1, seconds: 60 },
+      { power: 0.95, seconds: 120 },
+      { power: 0.5, seconds: 120 },
+    ],
+    repeats: 4,
+  },
+  { type: "cool-down", from: 0.65, to: 0.4, seconds: 480 },
+];
+
+test("a round of three steps: three rows, and the place counts rounds, not steps", () => {
+  // Without the kept workout, the steps that repeat say how long a round is.
+  for (const blocks of [THREE_STEPS, null]) {
+    const rows = planRows(recorded(THREE_STEPS, FTP), blocks, FTP);
+    expect(rows).toHaveLength(13);
+    expect(rows.slice(3, 7).map((row) => [row.seconds, row.name, row.round])).toEqual([
+      [60, "231 W", { number: 2, of: 4 }],
+      [120, "200 W", null],
+      [120, "105 W", null],
+      [60, "231 W", { number: 3, of: 4 }],
+    ]);
+    expect([0, 2, 3, 4, 5, 6, 11].map((index) => planPlace(rows, index))).toEqual([
+      "Block 1 of 2 · round 1 of 4",
+      "Block 1 of 2 · round 1 of 4",
+      "Block 1 of 2 · round 2 of 4",
+      "Block 1 of 2 · round 2 of 4",
+      "Block 1 of 2 · round 2 of 4",
+      "Block 1 of 2 · round 3 of 4",
+      "Block 1 of 2 · round 4 of 4",
+    ]);
+    expect(planPlace(rows, 12)).toBe("Block 2 of 2");
+  }
+});
+
+test("a round that repeats inside itself is counted as it was built", () => {
+  // 2 × (1:00, 1:00, 1:00, 1:00) at 200 and 105 W in turn: only the workout knows it is 2 × 4.
+  const step = (power: number) => ({ power, seconds: 60 });
+  const blocks: Block[] = [
+    { type: "intervals", steps: [step(0.95), step(0.5), step(0.95), step(0.5)], repeats: 2 },
+  ];
+  const steps = recorded(blocks, FTP);
+  expect(planPlace(planRows(steps, blocks, FTP), 4)).toBe("Block 1 of 1 · round 2 of 2");
+  expect(planPlace(planRows(steps, null, FTP), 4)).toBe("Block 1 of 1 · round 3 of 4");
 });
 
 test("two steady blocks in a row are two blocks, not a round", () => {
