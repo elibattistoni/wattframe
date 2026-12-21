@@ -1,11 +1,9 @@
 name: Deploy site
 
-# Publishes the product page in site/ to GitHub Pages (wattframe.app). Runs on pushes to main
-# that change the site, or by hand from the Actions tab. Pull requests are checked by site.yml.
+# Publishes the product page in site/ to GitHub Pages (wattframe.app). Runs only when started by
+# hand (Actions tab or `gh workflow run`), so that a merge never publishes anything. Pull requests
+# are checked by site.yml.
 on:
-  push:
-    branches: [main]
-    paths: ["site/**", "scripts/raw-colours.mjs", ".github/workflows/deploy-site.yml"]
   workflow_dispatch:
 
 permissions:

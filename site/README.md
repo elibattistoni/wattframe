@@ -128,8 +128,17 @@ screenshots of the real app at the same size.
 ## Going online
 
 `.github/workflows/deploy-site.yml` publishes the page to GitHub Pages at https://wattframe.app
-on every push to `main` that changes `site/` (or the shared colour checker), and on demand from
-the Actions tab. Pull requests never publish; `.github/workflows/site.yml` checks them.
+only when someone starts it. Merging to `main` publishes nothing, so a merged change to `site/`
+is not online until the workflow has run. Pull requests never publish;
+`.github/workflows/site.yml` checks them.
+
+To deploy what is on `main`, use **Run workflow** on the "Deploy site" workflow in the Actions
+tab, or run:
+
+```sh
+gh workflow run deploy-site.yml
+gh run list --workflow deploy-site.yml --limit 1   # the run and its result
+```
 
 - **GitHub setup** (repository settings, done by the owner): Pages source "GitHub Actions";
   custom domain `wattframe.app`, verified for the account, HTTPS enforced; the `github-pages`
