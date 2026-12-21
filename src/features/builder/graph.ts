@@ -43,16 +43,14 @@ export interface BlockZones {
   /** The zones of its two ends. */
   start: ZoneId;
   end: ZoneId;
-  /** For intervals: the zone of each step of a round. */
-  steps?: ZoneId[];
+  /** The zone of each step of a round of intervals; empty for any other block. */
+  steps: ZoneId[];
 }
 
 export function blockZones(block: Block, ftp: number): BlockZones {
   const { start, end } = zonesOfEnds(block, ftp);
-  const ends = { start: start.id, end: end.id };
-  return isIntervals(block)
-    ? { ...ends, steps: block.steps.map((step) => zoneOfStep(step, ftp).id) }
-    : ends;
+  const steps = isIntervals(block) ? block.steps.map((step) => zoneOfStep(step, ftp).id) : [];
+  return { start: start.id, end: end.id, steps };
 }
 
 /**

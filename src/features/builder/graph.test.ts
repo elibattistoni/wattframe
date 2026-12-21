@@ -199,6 +199,7 @@ test("a round of three steps has three bars, each in its own zone", () => {
   expect(blockZones({ type: "steady", power: 0.93, seconds: 60 }, 205)).toEqual({
     start: 4,
     end: 4,
+    steps: [],
   });
 });
 

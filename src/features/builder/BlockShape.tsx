@@ -69,7 +69,7 @@ export const BlockShape = memo(function BlockShape({
           <rect
             key={index}
             className={styles.block}
-            data-zone={zones.steps?.[part.step]}
+            data-zone={zones.steps[part.step]}
             x={part.x}
             y={part.y}
             width={part.width}
