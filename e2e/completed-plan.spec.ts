@@ -88,9 +88,9 @@ test("Ride again rides the same structure in plan mode", async ({ page }) => {
   await expect(chosen(page)).toContainText("30 min · FTP 205 W");
   await startWorkout(page).tap();
   await expect(page.getByText("Block 1 of 3")).toBeVisible();
-  await expect(
-    page.getByRole("list", { name: "Workout blocks" }).getByRole("listitem"),
-  ).toHaveCount(3);
+  await expect(page.getByRole("list", { name: "Next blocks" }).getByRole("listitem")).toHaveCount(
+    2,
+  );
 });
 
 test("after its planned workout is deleted, a ride offers Save as planned workout", async ({

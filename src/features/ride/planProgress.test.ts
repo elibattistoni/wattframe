@@ -1,7 +1,15 @@
 import { expect, test } from "vitest";
 import { expand, type Block } from "../../domain/workout";
 import type { RecordedStep } from "../../platform/engine";
-import { planPlace, planRows, secondsLeft, stepProgress, workoutLeftMs } from "./planProgress";
+import {
+  planPlace,
+  planRows,
+  rowDetail,
+  secondsLeft,
+  stepProgress,
+  workoutLeftMs,
+  zoneLabel,
+} from "./planProgress";
 
 // The board's workout at 210 W: a warm-up, 3 × (12:00 at 189 W, 4:00 at 103 W), a cool-down.
 const FTP = 210;
@@ -97,4 +105,20 @@ test("a saved warm-up keeps its name when both ends round to the same watts", ()
   const blocks: Block[] = [{ type: "warm-up", from: 0.449, to: 0.45, seconds: 600 }];
   const rows = planRows(recorded(blocks, 205), blocks, 205);
   expect(rows[0]?.name).toBe("Warm-up");
+});
+
+test("each row knows where it starts, its watts, whether it is a ramp, and its labels", () => {
+  const rows = planRows(recorded(BLOCKS, FTP), BLOCKS, FTP);
+  expect(
+    rows.map((row) => [row.startSeconds, row.watts, row.ramp, rowDetail(row), zoneLabel(row)]),
+  ).toEqual([
+    [0, { start: 95, end: 158 }, true, "Warm-up", "Z1→Z2"],
+    [600, { start: 189, end: 189 }, false, "189 W · 1/3", "Z3"],
+    [1320, { start: 103, end: 103 }, false, "103 W", "Z1"],
+    [1560, { start: 189, end: 189 }, false, "189 W · 2/3", "Z3"],
+    [2280, { start: 103, end: 103 }, false, "103 W", "Z1"],
+    [2520, { start: 189, end: 189 }, false, "189 W · 3/3", "Z3"],
+    [3240, { start: 103, end: 103 }, false, "103 W", "Z1"],
+    [3480, { start: 137, end: 84 }, true, "Cool-down", "Z2→Z1"],
+  ]);
 });
