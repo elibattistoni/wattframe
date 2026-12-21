@@ -1904,10 +1904,12 @@ lives above the views so it is still there after a change of tab.
   the module (`kept`) while the app is open, for one workout: the draft's `generation`
   (`DraftContext.tsx`) goes up when another workout is put in (an import, Edit or
   Duplicate, a Builder emptied by a save), and that one opens at the start; adds, edits
-  and an Undo keep the place, even when written after the Builder was left. After an add the Builder passes
-  `added` to the graph, which scrolls to the end (an add at the end, so the + shows) or
-  to the new block; an import or an edit does not move it. A block button that gets the
-  focus scrolls into view. Reduce motion makes these scrolls jump.
+  and an Undo keep the place, even when written after the Builder was left. The Builder
+  asks the graph to bring a block on screen (`show`): after an add (at the end, the +
+  too), a move from the block sheet and an Undo that puts a block back; the last
+  request wins. Focus alone scrolls the graph only when it shows (`:focus-visible`: a
+  keyboard or TalkBack), so the focus a sheet hands back never undoes a requested scroll.
+  An import or an edit does not move it. Reduce motion makes these scrolls jump.
 - **Focus.** When a change removes the control the focus would return to (the first slot,
   a deleted block, "Clear", "Undo"), the view moves the focus to what took its place.
   After an edit the dialog returns focus to the control that opened it. If the Blocks
