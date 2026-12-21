@@ -17,21 +17,26 @@ import {
 import { listed } from "../../domain/words";
 import { zoneRanges } from "../../domain/zones";
 import { PlusIcon } from "../../ui/icons";
+import { dragLayout, type DragLayout } from "./blockDrag";
 import { BlockShape } from "./BlockShape";
 import {
   blockZones,
   blockBoxes,
   GRAPH,
+  INTERVALS_TOP,
+  over,
   slotBox,
   timeline,
   timeTicks,
   WINDOW_MINUTES,
   yOfPower,
   zoneBands,
+  type BlockBox,
   type BlockZones,
-  type Box,
   type Timeline,
 } from "./graph";
+import { DragChip, LiftedBlock, ScrollingEdge } from "./LiftedBlock";
+import { useBlockDrag } from "./useBlockDrag";
 import styles from "./WorkoutGraph.module.css";
 
 /** The FTP the zones are worked out with when the rider has none: only the shares matter. */
@@ -45,11 +50,15 @@ interface WorkoutGraphProps {
   onAdd: () => void;
   onList: () => void;
   onBlock: (index: number) => void;
+  /** A block was dragged to another place. Settles once that is written, or was not. */
+  onMove: (from: number, to: number) => Promise<void>;
   /**
    * True while the workout is being written and nothing may start from it. The buttons
    * keep their look and the focus: the moment is short, and happens at every change.
    */
   held?: boolean;
+  /** True while a sheet is open over the graph: no block may be dragged under it. */
+  covered?: boolean;
   /**
    * A block the Builder wants on screen: one just added (`end` when it was added at the
    * end, so the + after it shows too), moved or put back. A new object for each request;
@@ -58,16 +67,6 @@ interface WorkoutGraphProps {
   show?: { index: number; end?: boolean } | null;
   /** Which workout this is, from the draft: the scroll position is kept for it alone. */
   generation?: number;
-}
-
-/** A place on the scrolling drawing as a share of its size, for a button laid over it. */
-function over(box: Box, width: number): React.CSSProperties {
-  return {
-    left: `${(box.x / width) * 100}%`,
-    top: `${(box.y / GRAPH.height) * 100}%`,
-    width: `${(box.width / width) * 100}%`,
-    height: `${(box.height / GRAPH.height) * 100}%`,
-  };
 }
 
 /**
@@ -144,7 +143,9 @@ export function WorkoutGraph({
   onAdd,
   onList,
   onBlock,
+  onMove,
   held,
+  covered,
   show,
   generation = 0,
 }: WorkoutGraphProps) {
@@ -205,6 +206,41 @@ export function WorkoutGraph({
   const at = Math.min(scroll, maxScroll);
   const labelSize = Math.max(LABEL_SIZE, LABEL_MIN_PX / unit);
   const needsList = boxes.some((box) => box.width * unit < TAP_WIDTH);
+
+  const pxPerSecond = line.perSecond * unit;
+  const layoutOf = (index: number, shift: number) =>
+    dragLayout(blocks.map(blockSeconds), index, shift / pxPerSecond);
+  const lift = useBlockDrag({
+    scroller,
+    blocks,
+    held: held === true || covered === true,
+    onDrop: async (index, shift) => {
+      const { place } = layoutOf(index, shift);
+      if (place !== index) await onMove(index, place);
+    },
+  });
+  const layout = lift && layoutOf(lift.index, lift.shift);
+  // The block under the finger. Once let go it is drawn like the others, in its new place.
+  const lifted = lift && layout && !lift.dropped ? liftedBlock(lift.index, layout) : null;
+
+  function liftedBlock(index: number, { place, starts, lifted: now }: DragLayout) {
+    const landsAt = starts[index] as number;
+    const numbered = `${place + 1} of ${blocks.length}`;
+    const block = blocks[index] as Block;
+    const box = boxes[index] as BlockBox;
+    return {
+      index,
+      block,
+      box,
+      top: isIntervals(block) ? INTERVALS_TOP : box.y,
+      x: now * line.perSecond,
+      landing: landsAt * line.perSecond,
+      text:
+        lift?.moved || place !== index
+          ? `Place ${numbered} · starts at ${formatDuration(landsAt)}`
+          : `Block ${numbered} · drag to move`,
+    };
+  }
 
   // Back where the rider left it, once the graph has its real width: the content's width
   // in px depends on it.
@@ -277,7 +313,11 @@ export function WorkoutGraph({
           : undefined;
   const windowRight = GRAPH.left + line.window;
   // The part of the window an intervals label may use: not under the FTP chip.
-  const visible = [at / unit, (at + windowPx - CHIP_CLEARANCE) / unit] as const;
+  // While a block is lifted there are no labels: they would slide with the blocks.
+  const from = lift ? 0 : at / unit;
+  const to = lift ? 0 : (at + windowPx - CHIP_CLEARANCE) / unit;
+  // The same object while nothing in it changes, so a drag does not draw every shape again.
+  const grouped = useMemo(() => ({ visible: [from, to] as const, unit }), [from, to, unit]);
   const bands = zoneBands();
   // "FTP" is about 1.9 times its size wide, with 4 px of pill at each side.
   const chipRight = GRAPH.width - 12 / unit;
@@ -352,7 +392,11 @@ export function WorkoutGraph({
           setScrolled({ left: kept.left, generation });
         }}
       >
-        <div className={styles.content} style={{ width: `${line.content * unit}px` }}>
+        <div
+          className={styles.content}
+          data-lifting={lift ? "" : undefined}
+          style={{ width: `${line.content * unit}px` }}
+        >
           <svg
             viewBox={`0 0 ${line.content} ${GRAPH.height}`}
             width="100%"
@@ -382,18 +426,31 @@ export function WorkoutGraph({
                 </text>
               ))}
             </g>
-            {boxes.map((box, index) => (
-              <BlockShape
-                // Blocks have no identity of their own: the place in the list tells them apart.
-                key={index}
-                block={blocks[index] as Block}
-                box={box}
-                zones={zones[index] as BlockZones}
-                base={GRAPH.base}
-                // Only an intervals label follows the scroll: the other shapes stay as drawn.
-                grouped={isIntervals(blocks[index] as Block) ? { visible, unit } : undefined}
-              />
-            ))}
+            {boxes.map((box, index) =>
+              index === lifted?.index ? null : (
+                <g
+                  // Blocks have no identity of their own: the place in the list tells them apart.
+                  key={index}
+                  className={layout ? styles.sliding : undefined}
+                  style={
+                    layout
+                      ? {
+                          transform: `translateX(${(layout.starts[index] as number) * line.perSecond - box.x}px)`,
+                        }
+                      : undefined
+                  }
+                >
+                  <BlockShape
+                    block={blocks[index] as Block}
+                    box={box}
+                    zones={zones[index] as BlockZones}
+                    base={GRAPH.base}
+                    // Only an intervals label follows the scroll: the other shapes stay as drawn.
+                    grouped={isIntervals(blocks[index] as Block) ? grouped : undefined}
+                  />
+                </g>
+              ),
+            )}
           </svg>
 
           {boxes.map((box, index) => (
@@ -402,6 +459,7 @@ export function WorkoutGraph({
               type="button"
               className={styles.blockButton}
               data-focus={`block-${index}`}
+              data-block={index}
               // As tall as the plot, so a low block is as easy to tap as a high one.
               style={over({ ...box, y: GRAPH.top, height: GRAPH.base - GRAPH.top }, line.content)}
               aria-label={`Block ${index + 1} of ${blocks.length}: ${describeBlock(blocks[index] as Block, ftp)}`}
@@ -440,6 +498,18 @@ export function WorkoutGraph({
               <PlusIcon size={18} />
             </button>
           )}
+
+          {lifted ? (
+            <LiftedBlock
+              block={lifted.block}
+              box={lifted.box}
+              top={lifted.top}
+              x={lifted.x}
+              landing={lifted.landing}
+              zones={zones[lifted.index] as BlockZones}
+              content={line.content}
+            />
+          ) : null}
         </div>
       </div>
 
@@ -467,6 +537,19 @@ export function WorkoutGraph({
           FTP
         </text>
       </svg>
+
+      {lift && lift.edge !== 0 ? (
+        <ScrollingEdge edge={lift.edge} at={GRAPH.left * unit + (lift.edge === 1 ? windowPx : 0)} />
+      ) : null}
+      {lifted ? (
+        <DragChip
+          text={lifted.text}
+          top={lifted.top * unit}
+          middle={(GRAPH.left + lifted.x + lifted.box.width / 2) * unit - at}
+          left={GRAPH.left * unit}
+          right={GRAPH.left * unit + windowPx}
+        />
+      ) : null}
     </section>
   );
   return (
@@ -479,6 +562,7 @@ export function WorkoutGraph({
           at={at}
           maxScroll={maxScroll}
           zones={zones}
+          lifted={lifted ? { x: lifted.x, width: lifted.box.width } : null}
           onScrollTo={(left) => {
             if (scroller.current) scroller.current.scrollLeft = left;
           }}
@@ -512,6 +596,8 @@ interface OverviewStripProps {
   at: number;
   maxScroll: number;
   zones: readonly BlockZones[];
+  /** The block that is dragged: where it is now, in units. */
+  lifted: { x: number; width: number } | null;
   onScrollTo: (left: number) => void;
 }
 
@@ -519,7 +605,15 @@ interface OverviewStripProps {
  * The whole workout, small, under the graph, with a frame around the part on screen.
  * Dragging the frame scrolls the graph: it is a slider, so the arrow keys move it too.
  */
-function OverviewStrip({ blocks, line, at, maxScroll, zones, onScrollTo }: OverviewStripProps) {
+function OverviewStrip({
+  blocks,
+  line,
+  at,
+  maxScroll,
+  zones,
+  lifted,
+  onScrollTo,
+}: OverviewStripProps) {
   const windowPx = line.window * line.unit;
   const frame = Math.max(FRAME_MIN_PX, (windowPx * line.window) / line.content);
   // Where the frame is: the slider's thumb, as wide as the frame, so a drag that starts on
@@ -558,6 +652,16 @@ function OverviewStrip({ blocks, line, at, maxScroll, zones, onScrollTo }: Overv
         className={styles.frame}
         style={{ left: `${left}px`, width: `${frame}px` }}
       />
+      {lifted ? (
+        <span
+          aria-hidden="true"
+          className={styles.stripLifted}
+          style={{
+            left: `calc(${(lifted.x / line.content) * 100}% - 2px)`,
+            width: `calc(${(lifted.width / line.content) * 100}% + 4px)`,
+          }}
+        />
+      ) : null}
     </div>
   );
 }

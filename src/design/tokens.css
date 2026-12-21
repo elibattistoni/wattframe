@@ -23,6 +23,11 @@
   --color-selected-card: #1c2027; /* Chosen option, new row */
   --color-chosen: #ffffff; /* Border of the chosen tile (Ride ready view) */
   --color-located: #8ab4ff; /* Outline of one block in a strip of the whole workout */
+  --color-located-fill: rgba(138, 180, 255, 0.16); /* Inside it, while the block is dragged */
+  --color-lifted: #ffffff; /* Ring around a block lifted to be moved */
+  --shadow-lifted: 0 8px 10px rgba(0, 0, 0, 0.6); /* Under it */
+  --color-edge-light: rgba(232, 234, 237, 0.2); /* The graph's edge that scrolls during a drag */
+  --color-edge-light-end: rgba(232, 234, 237, 0); /* Where that light ends */
   --color-now: #ffffff; /* The "now" marker on the ride graph (Ride view, plan mode) */
   --color-border-bright: #3a414d; /* Handles, ticks, switch off */
   --color-scrim: rgba(5, 6, 8, 0.62); /* Dims the view behind a sheet */

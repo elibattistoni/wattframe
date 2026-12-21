@@ -6,6 +6,7 @@ import { WorkoutGraph } from "./WorkoutGraph";
 const steady = (power: number, seconds: number): Block => ({ type: "steady", power, seconds });
 const long = [steady(0.6, 600), steady(0.5, 3060)];
 const noop = () => undefined;
+const stay = () => Promise.resolve();
 
 function graph(blocks: readonly Block[], generation: number) {
   return render(
@@ -16,6 +17,7 @@ function graph(blocks: readonly Block[], generation: number) {
       onAdd={noop}
       onList={noop}
       onBlock={noop}
+      onMove={stay}
     />,
   );
 }
@@ -62,6 +64,7 @@ test("another workout opens at the start, also one put in while the graph is sho
       onAdd={noop}
       onList={noop}
       onBlock={noop}
+      onMove={stay}
     />,
   );
   expect(scroller().scrollLeft).toBe(0);
@@ -110,6 +113,7 @@ test("a place not put back yet is dropped when another workout comes in first", 
       onAdd={noop}
       onList={noop}
       onBlock={noop}
+      onMove={stay}
     />,
   );
   act(() =>
