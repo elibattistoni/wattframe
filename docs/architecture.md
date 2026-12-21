@@ -2279,11 +2279,11 @@ while one exists.
   - **The block list** (`planProgress.ts`) has **one row for each step**, as the board
     shows them: an intervals block is a row for every step of every round, the first step
     of a round marked "189 W · 2/3". The rounds are counted (`stepPlaces` in
-    `src/domain/rounds.ts`, also for the Blocks of a completed ride) from the steps that share
-    a block index (the step's label, as the interface gave it: whole digits; any other label is
-    a block of its own) and the number of steps in a round, which the workout kept in `info`
-    says. Without it (a workout over 64 KB is not kept) the shortest round that repeats is
-    taken. A block with one step is a steady block or a ramp, named "Warm-up" or
+    `src/domain/rounds.ts`, also for the Blocks of a completed ride) from the step's index and
+    the workout kept in `info`, so a damaged recording that lost steps still says the right
+    round. Without that workout (one over 64 KB is not kept) the steps that share a block index
+    (the step's label, as the interface gave it: whole digits; any other label is a block of
+    its own) are split into the shortest round that repeats, at most 50 times. A block with one step is a steady block or a ramp, named "Warm-up" or
     "Cool-down" from the blocks kept in `info`, even when both ends round to the same watts
     ("92→154 W" without them). The line under the title counts the Builder's blocks (one intervals
     block is one block), not the rows: the board's "Block 4 of 8" was drawn before intervals
