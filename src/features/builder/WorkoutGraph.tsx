@@ -47,8 +47,12 @@ interface WorkoutGraphProps {
    * keep their look and the focus: the moment is short, and happens at every change.
    */
   held?: boolean;
-  /** The block added last: the graph scrolls to it, and to the end after an add at the end. */
-  added?: { index: number } | null;
+  /**
+   * A block the Builder wants on screen: one just added (`end` when it was added at the
+   * end, so the + after it shows too), moved or put back. A new object for each request;
+   * the last one wins. Focus alone scrolls the graph only when it comes from a keyboard.
+   */
+  show?: { index: number; end?: boolean } | null;
   /** Which workout this is, from the draft: the scroll position is kept for it alone. */
   generation?: number;
 }
@@ -83,6 +87,15 @@ const STRIP_PLOT_PX = 20;
 const STRIP_MIN_PX = 2;
 /** The frame on the strip, the part on screen, is never narrower than this. */
 const FRAME_MIN_PX = 14;
+
+/** Whether the focus shows, as it does when it came from a keyboard or a screen reader. */
+function focusVisible(element: Element): boolean {
+  try {
+    return element.matches(":focus-visible");
+  } catch {
+    return true;
+  }
+}
 
 function reducedMotion(): boolean {
   return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
@@ -129,7 +142,7 @@ export function WorkoutGraph({
   onList,
   onBlock,
   held,
-  added,
+  show,
   generation = 0,
 }: WorkoutGraphProps) {
   const total = totalSeconds(blocks);
@@ -143,6 +156,8 @@ export function WorkoutGraph({
   // From the first moment, what is kept is this workout's place; another workout put in
   // while the graph is shown (an import) starts at the start.
   const shown = useRef<number | null>(null);
+  /** Whether the place to open at was put back, or no longer may be (another workout). */
+  const restored = useRef(false);
   useLayoutEffect(() => {
     const first = shown.current === null;
     shown.current = generation;
@@ -154,6 +169,8 @@ export function WorkoutGraph({
     if (kept.generation === generation) return;
     kept.generation = generation;
     kept.left = 0;
+    // A place the graph has not put back yet was the other workout's.
+    restored.current = true;
     if (scroller.current) scroller.current.scrollLeft = 0;
     // Only another workout resets the place.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -192,7 +209,6 @@ export function WorkoutGraph({
 
   // Back where the rider left it, once the graph has its real width: the content's width
   // in px depends on it.
-  const restored = useRef(false);
   useLayoutEffect(() => {
     const element = scroller.current;
     const measured = graph.current?.getBoundingClientRect().width ?? 0;
@@ -236,14 +252,14 @@ export function WorkoutGraph({
     scrollTo(wide >= windowPx ? left : left - (windowPx - wide) / 2);
   }
 
-  // After an add, the new block on screen: at the end, the + after it too.
+  // The block the Builder asked for, on screen: after an add at the end, the + too.
   useLayoutEffect(() => {
-    if (added == null) return;
-    if (added.index === blocks.length - 1) scrollTo(maxScroll);
-    else reveal(added.index);
-    // Only a new add moves the graph.
+    if (show == null) return;
+    if (show.end) scrollTo(maxScroll);
+    else reveal(show.index);
+    // Only a new request moves the graph.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [added]);
+  }, [show]);
 
   const ranges = ftp === null ? null : zoneRanges(ftp);
   const label =
@@ -391,7 +407,11 @@ export function WorkoutGraph({
               style={over({ ...box, y: GRAPH.top, height: GRAPH.base - GRAPH.top }, line.content)}
               aria-label={`Block ${index + 1} of ${blocks.length}: ${describeBlock(blocks[index] as Block, ftp)}`}
               aria-disabled={held || undefined}
-              onFocus={() => reveal(index)}
+              // Keyboard and TalkBack focus only: focus the Builder hands back after a sheet
+              // must not undo a scroll it asked for (`show`).
+              onFocus={(event) => {
+                if (focusVisible(event.currentTarget)) reveal(index);
+              }}
               onClick={() => onBlock(index)}
             />
           ))}

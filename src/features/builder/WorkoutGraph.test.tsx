@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
 import type { Block } from "../../domain/workout";
 import { WorkoutGraph } from "./WorkoutGraph";
 
@@ -70,5 +70,50 @@ test("another workout opens at the start, also one put in while the graph is sho
 
   // And that workout, opened again, is where it was left: at the start.
   graph([steady(0.6, 600), steady(0.5, 6000)], 203);
+  expect(scroller().scrollLeft).toBe(0);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+test("a place not put back yet is dropped when another workout comes in first", () => {
+  const before = graph(long, 301);
+  scrollTo(200);
+  before.unmount();
+
+  // The graph's width comes late, as on a phone: the place waits for it.
+  let measured: ResizeObserverCallback = () => undefined;
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(callback: ResizeObserverCallback) {
+        measured = callback;
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({
+    width: 348,
+  } as DOMRect);
+  const view = graph(long, 301);
+  expect(scroller().scrollLeft).toBe(0);
+
+  // An import before the width arrives: another workout.
+  view.rerender(
+    <WorkoutGraph
+      blocks={[steady(0.6, 600), steady(0.5, 6000)]}
+      ftp={205}
+      generation={302}
+      onAdd={noop}
+      onList={noop}
+      onBlock={noop}
+    />,
+  );
+  act(() =>
+    measured([{ contentRect: { width: 348 } } as ResizeObserverEntry], {} as ResizeObserver),
+  );
   expect(scroller().scrollLeft).toBe(0);
 });

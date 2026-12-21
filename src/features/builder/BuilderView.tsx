@@ -124,8 +124,8 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
   /** "Cancel edit" without a sheet could not empty the Builder. */
   const [cancelFailed, setCancelFailed] = useState(false);
   const viewRef = useRef<HTMLDivElement>(null);
-  /** The block added last, for the graph to scroll to: a new object at every add. */
-  const [added, setAdded] = useState<{ index: number } | null>(null);
+  /** The block the graph is to bring on screen: a new object for each add, move or Undo. */
+  const [bring, setBring] = useState<{ index: number; end?: boolean } | null>(null);
   /** What gets the focus once the sheets are closed, when what had it is gone. */
   const focusNext = useRef<FocusTarget | null>(null);
   /** True from the moment the FTP sheet saved until it closed. */
@@ -179,11 +179,12 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
    * Moves a block to another place, both counted from 0, and offers "Block moved · Undo".
    * Rejects if it could not be written: the old order then stays.
    */
-  function moveTo(from: number, to: number) {
-    return change(moveBlock(blocks, from, to), {
+  async function moveTo(from: number, to: number) {
+    await change(moveBlock(blocks, from, to), {
       undoable: { kind: "moved", before: blocks, index: from },
       focus: `block-${to}`,
     });
+    setBring({ index: to });
   }
 
   /** Writes the workout. Only a deletion or a move can be undone afterwards. */
@@ -199,7 +200,7 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
       // The first slot is replaced by the small one after the block.
       focus: blocks.length === 0 ? "slot" : undefined,
     });
-    setAdded({ index: at });
+    setBring({ index: at, end: at === blocks.length });
   }
 
   // The Blocks button can disappear if the edited block now fits the graph.
@@ -228,7 +229,10 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
   async function restore() {
     if (undo === null) return;
     const { index } = undo.change;
-    if (await putBack()) focusNext.current = `block-${index}`;
+    if (await putBack()) {
+      focusNext.current = `block-${index}`;
+      setBring({ index });
+    }
   }
 
   /** Gives up the edit: the Builder empties and the workout's view opens again. */
@@ -455,7 +459,7 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
         blocks={blocks}
         ftp={ftp}
         held={saving}
-        added={added}
+        show={bring}
         generation={generation}
         onList={() => show({ sheet: "blocks" })}
         onAdd={() => show(adding(blocks.length))}
