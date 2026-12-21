@@ -118,6 +118,7 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
     beginSave,
     savedName,
     replaceDraft,
+    generation,
   } = useDraft();
   const [open, setOpen] = useState<Open | null>(null);
   /** "Cancel edit" without a sheet could not empty the Builder. */
@@ -455,6 +456,7 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
         ftp={ftp}
         held={saving}
         added={added}
+        generation={generation}
         onList={() => show({ sheet: "blocks" })}
         onAdd={() => show(adding(blocks.length))}
         onBlock={(index) =>

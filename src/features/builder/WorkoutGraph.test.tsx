@@ -1,0 +1,74 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { expect, test } from "vitest";
+import type { Block } from "../../domain/workout";
+import { WorkoutGraph } from "./WorkoutGraph";
+
+const steady = (power: number, seconds: number): Block => ({ type: "steady", power, seconds });
+const long = [steady(0.6, 600), steady(0.5, 3060)];
+const noop = () => undefined;
+
+function graph(blocks: readonly Block[], generation: number) {
+  return render(
+    <WorkoutGraph
+      blocks={blocks}
+      ftp={205}
+      generation={generation}
+      onAdd={noop}
+      onList={noop}
+      onBlock={noop}
+    />,
+  );
+}
+
+const scroller = () => screen.getByRole("group", { name: /^Workout graph:/ });
+const overview = () =>
+  screen
+    .getByRole("slider", { name: "Part of the workout on screen" })
+    .getAttribute("aria-valuetext");
+
+function scrollTo(left: number) {
+  scroller().scrollLeft = left;
+  fireEvent.scroll(scroller());
+}
+
+test("the graph reopens where it was for the same workout, even after its blocks changed", () => {
+  const first = graph(long, 101);
+  scrollTo(200);
+  first.unmount();
+
+  // An Undo or an edit written while the Builder was left: same workout, other blocks.
+  graph([...long, steady(0.7, 300)], 101);
+  expect(scroller().scrollLeft).toBe(200);
+  expect(overview()).toMatch(/^17:48 to/);
+});
+
+test("another workout opens at the start, also one put in while the graph is shown", () => {
+  const first = graph(long, 201);
+  scrollTo(200);
+  first.unmount();
+
+  // Edit, Duplicate or a Builder emptied by a save: a new generation.
+  const next = graph(long, 202);
+  expect(scroller().scrollLeft).toBe(0);
+  expect(overview()).toMatch(/^0:00 to 30:00/);
+
+  // An import while the Builder is open.
+  scrollTo(150);
+  next.rerender(
+    <WorkoutGraph
+      blocks={[steady(0.6, 600), steady(0.5, 6000)]}
+      ftp={205}
+      generation={203}
+      onAdd={noop}
+      onList={noop}
+      onBlock={noop}
+    />,
+  );
+  expect(scroller().scrollLeft).toBe(0);
+  expect(overview()).toMatch(/^0:00 to 30:00/);
+  next.unmount();
+
+  // And that workout, opened again, is where it was left: at the start.
+  graph([steady(0.6, 600), steady(0.5, 6000)], 203);
+  expect(scroller().scrollLeft).toBe(0);
+});

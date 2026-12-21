@@ -847,26 +847,3 @@ test("a 61-minute workout is drawn at the scale of a 59-minute one", () => {
   expect(share(long)).toBeCloseTo(share(short), 3);
   expect(px(long.content)).toBeGreaterThan(px(short.content));
 });
-
-test("the graph reopens where it was for the same blocks, and at the start for others", () => {
-  const long = [steady(135, 600), steady(105, 3060)];
-  const scroller = () => screen.getByRole("group", { name: /^Workout graph:/ });
-  const first = openBuilder(long);
-  scroller().scrollLeft = 200;
-  fireEvent.scroll(scroller());
-  first.unmount();
-
-  // The blocks it was scrolled over: where it was.
-  const again = openBuilder(long);
-  expect(scroller().scrollLeft).toBe(200);
-  again.unmount();
-
-  // Other blocks (an import, Edit or Duplicate of another workout): the start.
-  openBuilder([steady(135, 600), steady(105, 6000)]);
-  expect(scroller().scrollLeft).toBe(0);
-  expect(
-    screen
-      .getByRole("slider", { name: "Part of the workout on screen" })
-      .getAttribute("aria-valuetext"),
-  ).toMatch(/^0:00 to 30:00/);
-});

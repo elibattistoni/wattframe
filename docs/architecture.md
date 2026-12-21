@@ -1901,8 +1901,10 @@ lives above the views so it is still there after a change of tab.
   the graph, and a screen reader hears "17:00 to 47:00 of 1:01:00". Tests that count
   drawn shapes skip it through `[data-overview]`.
 - **Scroll position.** The graph opens at the start; where it was scrolled to is kept in
-  the module (`kept`) while the app is open, with the blocks it belongs to: other blocks
-  (an import, Edit or Duplicate, a Builder emptied by a save) open at the start. After an add the Builder passes
+  the module (`kept`) while the app is open, for one workout: the draft's `generation`
+  (`DraftContext.tsx`) goes up when another workout is put in (an import, Edit or
+  Duplicate, a Builder emptied by a save), and that one opens at the start; adds, edits
+  and an Undo keep the place, even when written after the Builder was left. After an add the Builder passes
   `added` to the graph, which scrolls to the end (an add at the end, so the + shows) or
   to the new block; an import or an edit does not move it. A block button that gets the
   focus scrolls into view. Reduce motion makes these scrolls jump.

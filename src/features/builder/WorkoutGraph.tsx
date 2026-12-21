@@ -49,6 +49,8 @@ interface WorkoutGraphProps {
   held?: boolean;
   /** The block added last: the graph scrolls to it, and to the end after an add at the end. */
   added?: { index: number } | null;
+  /** Which workout this is, from the draft: the scroll position is kept for it alone. */
+  generation?: number;
 }
 
 /** A place on the scrolling drawing as a share of its size, for a button laid over it. */
@@ -62,13 +64,12 @@ function over(box: Box, width: number): React.CSSProperties {
 }
 
 /**
- * Where the graph was scrolled to, kept while the app is open and the Builder left, with
- * the blocks it was scrolled over: other blocks (an import, Edit or Duplicate, an emptied
- * Builder) open at the start.
+ * Where the graph was scrolled to, kept while the app is open and the Builder left, for
+ * the workout in the Builder (its draft's `generation`): another workout (an import, Edit
+ * or Duplicate, a Builder emptied after a save) opens at the start.
  */
-const kept = { left: 0, blocks: "" };
-const keyOf = (blocks: readonly Block[]) => JSON.stringify(blocks);
-const keptFor = (blocks: readonly Block[]) => (kept.blocks === keyOf(blocks) ? kept.left : 0);
+const kept = { left: 0, generation: 0 };
+const keptFor = (generation: number) => (kept.generation === generation ? kept.left : 0);
 
 /** A block narrower than this many px is hard to tap: the Blocks button lists them all. */
 const TAP_WIDTH = 44;
@@ -129,18 +130,34 @@ export function WorkoutGraph({
   onBlock,
   held,
   added,
+  generation = 0,
 }: WorkoutGraphProps) {
   const total = totalSeconds(blocks);
   const graph = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState<number>(GRAPH.width);
-  // Where to open, worked out before this graph's effects record its own blocks.
-  const [opensAt] = useState(() => keptFor(blocks));
-  const [scroll, setScroll] = useState(opensAt);
-  // An edit or an add keeps the place: the kept scroll follows the blocks while shown.
+  const [opensAt] = useState(() => keptFor(generation));
+  // The scroll position with the workout it is for: another workout reads as the start.
+  const [scrolled, setScrolled] = useState({ left: opensAt, generation });
+  const scroll = scrolled.generation === generation ? scrolled.left : 0;
+  // From the first moment, what is kept is this workout's place; another workout put in
+  // while the graph is shown (an import) starts at the start.
+  const shown = useRef<number | null>(null);
   useLayoutEffect(() => {
-    kept.blocks = keyOf(blocks);
-  }, [blocks]);
+    const first = shown.current === null;
+    shown.current = generation;
+    if (first) {
+      kept.generation = generation;
+      kept.left = opensAt;
+      return;
+    }
+    if (kept.generation === generation) return;
+    kept.generation = generation;
+    kept.left = 0;
+    if (scroller.current) scroller.current.scrollLeft = 0;
+    // Only another workout resets the place.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [generation]);
   useLayoutEffect(() => {
     const element = graph.current;
     if (!element || typeof ResizeObserver === "undefined") return;
@@ -187,7 +204,7 @@ export function WorkoutGraph({
     // A graph that cannot scroll as far stops short, without a scroll event: keep what the
     // scroller really shows.
     kept.left = element.scrollLeft;
-    setScroll(kept.left);
+    setScrolled({ left: kept.left, generation });
     // Once, when the width is known.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [width]);
@@ -317,7 +334,7 @@ export function WorkoutGraph({
         }}
         onScroll={(event) => {
           kept.left = event.currentTarget.scrollLeft;
-          setScroll(kept.left);
+          setScrolled({ left: kept.left, generation });
         }}
       >
         <div className={styles.content} style={{ width: `${line.content * unit}px` }}>

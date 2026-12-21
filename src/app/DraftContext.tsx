@@ -40,6 +40,12 @@ interface DraftContextValue {
    */
   replaceDraft: (draft: Draft) => Promise<void>;
   /**
+   * Which workout is in the Builder: a new number each time `replaceDraft` or
+   * `emptyAfterSave` is written, never for a change of the blocks (an add, an edit, an
+   * Undo). The Builder's graph keeps its scroll position for one of them only.
+   */
+  generation: number;
+  /**
    * True while a save is running or waiting. What is shown is then about to change, so
    * nothing that builds on it may start.
    */
@@ -87,6 +93,9 @@ interface Attempt extends SaveAttempt {
 
 const DraftContext = createContext<DraftContextValue | null>(null);
 
+/** Generations are never reused, not even by another provider (in tests, a new app). */
+let generations = 0;
+
 interface DraftProviderProps {
   store: FileStore;
   /** The draft read from the phone before the app is shown. */
@@ -109,13 +118,14 @@ export function DraftProvider({ store, initial, children }: DraftProviderProps) 
   const [undo, setUndo] = useState<Undo | null>(null);
   const [notEmptied, setNotEmptied] = useState(false);
   const [attempt, setAttempt] = useState<Attempt | null>(null);
+  const [generation, setGeneration] = useState(() => ++generations);
   /** The draft as the last write left it, for the write after it. */
   const written = useRef(initial);
 
   /** Writes the draft `make` builds from the one before it, after the writes asked for before. */
   function write(
     make: (before: Draft) => Draft,
-    change: { undoable?: Undoable; replace?: boolean } = {},
+    change: { undoable?: Undoable; replace?: boolean; fresh?: boolean } = {},
   ) {
     setPending((count) => count + 1);
     const run = lastSave.current.then(async () => {
@@ -127,6 +137,7 @@ export function DraftProvider({ store, initial, children }: DraftProviderProps) 
         written.current = next;
         setDraft(next);
         setUndo(change.undoable ? { change: change.undoable, state: "ready" } : null);
+        if (change.fresh) setGeneration(++generations);
         // Other blocks or another FTP, or blocks put in from elsewhere (Edit, Duplicate,
         // Cancel edit), even the same ones: a save of the ones before is over. The same
         // blocks built again later, or a duplicate of a saved workout, are a new workout,
@@ -147,7 +158,7 @@ export function DraftProvider({ store, initial, children }: DraftProviderProps) 
   const saveBlocks = (blocks: Block[], change: { undoable?: Undoable } = {}) =>
     write((before) => ({ ...before, blocks }), change);
 
-  const replaceDraft = (next: Draft) => write(() => next, { replace: true });
+  const replaceDraft = (next: Draft) => write(() => next, { replace: true, fresh: true });
 
   const saveFtp = (ftp: number | null) => write((before) => withFtp(before, ftp ?? undefined));
 
@@ -171,7 +182,7 @@ export function DraftProvider({ store, initial, children }: DraftProviderProps) 
     setUndo(null);
     try {
       // Empty, and no longer an edit: the edit is saved too.
-      await write(() => emptyDraft);
+      await write(() => emptyDraft, { fresh: true });
       return true;
     } catch {
       setNotEmptied(true);
@@ -195,6 +206,7 @@ export function DraftProvider({ store, initial, children }: DraftProviderProps) 
         saveBlocks,
         saveFtp,
         replaceDraft,
+        generation,
         saving: pending > 0,
         undo,
         putBack,
