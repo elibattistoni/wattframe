@@ -1916,6 +1916,32 @@ lives above the views so it is still there after a change of tab.
   request wins. Focus alone scrolls the graph only when it shows (`:focus-visible`: a
   keyboard or TalkBack), so the focus a sheet hands back never undoes a requested scroll.
   An import or an edit does not move it. Reduce motion makes these scrolls jump.
+- **Drag a block to move it** (WF-63, boards 2.1 to 2.4 of Builder v3). `useBlockDrag.ts`
+  is the gesture, `blockDrag.ts` the geometry (tested alone), `LiftedBlock.tsx` what shows
+  only during a drag.
+  - _Hold or scroll._ A block held for 400 ms within 8 px is lifted; a finger that moves
+    before that scrolls the graph, and a tap opens the sheet. The hook listens to touches,
+    not pointers: a browser ends a pointer (`pointercancel`) as soon as it may scroll, and
+    `touch-action` cannot change once the finger is down, while a `touchmove` listener that
+    is not passive can still stop the scroll after the hold. A mouse can drag too. A
+    workout's only block, or any block while the workout is written, is not lifted.
+  - _Where it lands._ `dragLayout` works in seconds: the block lands in the place whose
+    centre is nearest its own, the others slide there (150 ms), and it stops at the ends of
+    the workout. Within 36 px of an edge the graph scrolls on, 1 to 6 px a frame at 60
+    frames a second (scaled by time, so a 120 Hz screen is not twice as fast). A block
+    lifted near an edge scrolls nothing until the finger moved 8 px.
+  - _The drop_ goes through `moveTo`, as Move earlier / Move later: written first, then
+    "Block moved · Undo" (a screen reader also hears "to place 4 of 7"). Until it is
+    written the blocks are drawn in the new order; the lift belongs to one `blocks` array,
+    so the render that brings the new one ends it and nothing jumps. A failed write shows
+    the old order and "The block could not be moved · Try again".
+  - _Back to its place, nothing written:_ a drop where it was, system Back, a second
+    finger, a cancelled touch, or a workout that changed under the finger.
+  - The drag has no keyboard or screen reader version: Move earlier and Move later in the
+    block's sheet are the way without it (WCAG 2.2, 2.5.7). No vibration on the lift: the
+    app has no way to do it, and it is not worth a dependency.
+  - `e2e/drag-block.spec.ts` sends real touches (CDP `Input.dispatchTouchEvent`):
+    Playwright's own touchscreen can only tap.
 - **Focus.** When a change removes the control the focus would return to (the first slot,
   a deleted block, "Clear", "Undo"), the view moves the focus to what took its place.
   After an edit the dialog returns focus to the control that opened it. If the Blocks
