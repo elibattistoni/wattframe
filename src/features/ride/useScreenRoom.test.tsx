@@ -36,6 +36,12 @@ describe("useScreenRoom", () => {
     expect(result.current).toEqual({ low: true, textScale: 1.3 });
   });
 
+  it("keeps the limit at a text size under 100 %: 650 px at 85 % text is low", () => {
+    screen(650, 0.85);
+    const { result } = renderHook(() => useScreenRoom(700));
+    expect(result.current).toEqual({ low: true, textScale: 0.85 });
+  });
+
   it("is not low where nothing is laid out", () => {
     screen(0);
     const { result } = renderHook(() => useScreenRoom(700));

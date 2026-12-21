@@ -20,7 +20,7 @@ export function useMediaQuery(query: string): boolean {
 
 /** The room the app has, as {@link useScreenRoom} measures it. */
 export interface ScreenRoom {
-  /** The room is the limit or less, the limit grown with the text size. */
+  /** The room is the limit or less, the limit grown with a text size above 100 %. */
   low: boolean;
   /**
    * Android's text size as a share of 100 % (1.3 at 130 %). It grows every font in the
@@ -62,7 +62,8 @@ export function useScreenRoom(limit: number): ScreenRoom {
       const height = probe.getBoundingClientRect().height;
       const font = parseFloat(getComputedStyle(probe).fontSize);
       const textScale = font > 0 ? Math.round((font / PROBE_FONT_PX) * 100) / 100 : 1;
-      const low = height > 0 && height <= limit * textScale;
+      // Smaller text does not lower the limit: the graph and the buttons keep their px sizes.
+      const low = height > 0 && height <= limit * Math.max(1, textScale);
       setRoom((was) => (was.low === low && was.textScale === textScale ? was : { low, textScale }));
     };
     measure();
