@@ -60,29 +60,56 @@ export function zoneBands(): { zone: ZoneId; y: number; height: number }[] {
   });
 }
 
-/** Short drafts grow in five-minute steps. From an hour on, keep the half-hour steps. */
-export function axisMinutes(seconds: number): number {
-  if (seconds === 0) return 60;
-  const step = seconds <= 30 * 60 ? 5 : seconds <= 60 * 60 ? 10 : 30;
-  return Math.ceil(seconds / (step * 60)) * step;
+/** The window always shows this much of the workout: the scale never changes. */
+export const WINDOW_MINUTES = 30;
+/** Time marks fall every five minutes. */
+export const TICK_MINUTES = 5;
+/** The window ends 16 px from the screen's right edge: the graph itself is 6 px in. */
+const WINDOW_END_PX = 10;
+/** After the + slot the content runs on a little, so the slot is not cut by the fade. */
+const CONTENT_END = 8;
+/** The slot sits this far after the last block. */
+const SLOT_GAP = 2;
+
+/**
+ * The time axis on a graph `graphWidth` px wide. The watt labels keep their column (34
+ * units); the window runs from there to 16 px from the screen's edge, and 30 minutes always
+ * fill it: 10.2 px a minute on a 360 px phone, 9 on a 320 px one. A longer workout runs on
+ * past the window and scrolls. All lengths but `unit` are in the drawing's units, the
+ * window's x 0 at its left edge.
+ */
+export interface Timeline {
+  /** Px per unit: the graph's width over the drawing's 381 units. */
+  unit: number;
+  /** The part of the time axis on screen at once. */
+  window: number;
+  /** Units per second of the workout. */
+  perSecond: number;
+  /** The whole time axis: the blocks, the + slot after them, never less than the window. */
+  content: number;
 }
 
-export function xOfSeconds(seconds: number, axis: number): number {
-  return GRAPH.left + (seconds / (axis * 60)) * (GRAPH.right - GRAPH.left);
+export function timeline(blocks: readonly Block[], graphWidth: number): Timeline {
+  const unit = graphWidth / GRAPH.width;
+  const window = GRAPH.width - GRAPH.left - WINDOW_END_PX / unit;
+  const perSecond = window / (WINDOW_MINUTES * 60);
+  const end = totalSeconds(blocks) * perSecond + SLOT_GAP + SLOT_WIDTH + CONTENT_END;
+  return { unit, window, perSecond, content: blocks.length === 0 ? window : Math.max(window, end) };
 }
 
-/** Include both ends with at most seven whole-minute labels. */
-export function axisTicks(axis: number): { x: number; minutes: number }[] {
-  const count = axis % 6 === 0 ? 6 : 5;
-  return Array.from({ length: count + 1 }, (_, index) => {
-    const minutes = (axis / count) * index;
-    return { x: xOfSeconds(minutes * 60, axis), minutes };
-  });
+/** A mark every five minutes, from 0 as far as the content goes. */
+export function timeTicks(line: Timeline): { x: number; minutes: number }[] {
+  const ticks = [];
+  for (let minutes = 0; minutes * 60 * line.perSecond <= line.content; minutes += TICK_MINUTES) {
+    ticks.push({ x: minutes * 60 * line.perSecond, minutes });
+  }
+  return ticks;
 }
 
 /**
- * A block between two x, its power on the scale of the graph, never lower than `min`
- * units, so a block at 0 W can still be seen.
+ * A block between two x, its power on the scale of the graph, never thinner than `min`
+ * units and never lower than `minHeight` (by default `min`), so a block at 0 W can still
+ * be seen.
  */
 export function boxOfBlock(
   block: Block,
@@ -90,13 +117,14 @@ export function boxOfBlock(
   end: number,
   base: number,
   min: number,
+  minHeight = min,
 ): BlockBox {
   // One unit less than its time, so two blocks of one zone do not run together.
   const width = Math.max(min, end - x - 1);
-  const yStart = Math.min(yOfPower(startPower(block)), base - min);
-  const yEnd = Math.min(yOfPower(endPower(block)), base - min);
+  const yStart = Math.min(yOfPower(startPower(block)), base - minHeight);
+  const yEnd = Math.min(yOfPower(endPower(block)), base - minHeight);
   if (isIntervals(block)) {
-    const parts = partBoxes(block, x, end, base, min);
+    const parts = partBoxes(block, x, end, base, minHeight);
     const y = Math.min(...parts.map((part) => part.y));
     return { x, y, width, height: base - y, yStart, yEnd, parts };
   }
@@ -137,24 +165,31 @@ function partBoxes(
   return parts;
 }
 
-/** Where each block is drawn: as wide as its time, as tall as its power. */
-export function blockBoxes(blocks: readonly Block[], axis: number): BlockBox[] {
+/**
+ * Where each block is drawn: as wide as its time, as tall as its power, from x 0. The
+ * overview strip squeezes the drawing's height, so it asks for taller low blocks.
+ */
+export function blockBoxes(
+  blocks: readonly Block[],
+  perSecond: number,
+  minHeight = BLOCK_MIN,
+): BlockBox[] {
   let start = 0;
   return blocks.map((block) => {
-    const x = xOfSeconds(start, axis);
+    const x = start * perSecond;
     start += blockSeconds(block);
-    return boxOfBlock(block, x, xOfSeconds(start, axis), GRAPH.base, BLOCK_MIN);
+    return boxOfBlock(block, x, start * perSecond, GRAPH.base, BLOCK_MIN, minHeight);
   });
 }
 
-/** The dashed slot that adds a block: over the plot when empty, else right after the last block. */
-export function slotBox(blocks: readonly Block[], axis: number): Box {
+/** The dashed slot that adds a block: across the window when empty, else right after the last block. */
+export function slotBox(blocks: readonly Block[], line: Timeline): Box {
   const last = blocks[blocks.length - 1];
   if (!last) {
     const y = yOfPower(1);
-    return { x: GRAPH.left, y, width: GRAPH.right - GRAPH.left, height: GRAPH.base - y };
+    return { x: 0, y, width: line.window, height: GRAPH.base - y };
   }
-  const x = xOfSeconds(totalSeconds(blocks), axis) + 2;
+  const x = totalSeconds(blocks) * line.perSecond + SLOT_GAP;
   const y = Math.min(yOfPower(endPower(last)), GRAPH.base - SLOT_MIN_HEIGHT);
   return { x, y, width: SLOT_WIDTH, height: GRAPH.base - y };
 }

@@ -1,22 +1,26 @@
-/* Nearly as wide as the screen: 6 px at each side, as on the design. */
+/* Nearly as wide as the screen: 6 px at each side, as on the design. 16 px above it pay
+   for the overview strip under it. */
 .graph {
   position: relative;
-  margin: var(--space-7) 6px 0;
+  margin: var(--space-4) 6px 0;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/*
+ * On a 360 × 728 view the overview strip, the totals and the "Block moved · Undo" message
+ * just fit above Save with 12 px here. Shorter screens scroll under the sticky Save area.
+ */
+@media (max-height: 760px) {
+  .graph {
+    margin-top: var(--space-3);
+  }
 }
 
 @media (max-height: 620px) {
   .graph {
     margin-top: var(--space-2);
   }
-}
-
-/* Keep the board's text size with the wider viewBox needed for the add slot. */
-.graph .axisLabel {
-  font-size: 12.3px;
-}
-
-.graph .ftpLabel {
-  font-size: 12.3px;
 }
 
 .drawing {
@@ -92,10 +96,63 @@
   opacity: 0.45;
 }
 
+/* "FTP" at the right of the window, on a pill so the blocks scrolling under it keep it legible. */
+.overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.ftpPill {
+  fill: var(--color-chip-backdrop);
+}
+
 .ftpLabel {
-  font-size: 11.5px;
   fill: var(--color-text-secondary);
-  opacity: 0.8;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The window on the time axis: the blocks, the slot and the time marks scroll sideways in it. */
+.window {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.window::-webkit-scrollbar {
+  display: none;
+}
+
+/* A side with more of the workout fades over its last 24 px. */
+.fadeEnd {
+  mask-image: linear-gradient(
+    to right,
+    var(--mask-opaque) calc(100% - 24px),
+    var(--mask-faded) 100%
+  );
+}
+
+.fadeStart {
+  mask-image: linear-gradient(to right, var(--mask-faded) 0, var(--mask-opaque) 24px);
+}
+
+.fadeBoth {
+  mask-image: linear-gradient(
+    to right,
+    var(--mask-faded) 0,
+    var(--mask-opaque) 24px,
+    var(--mask-opaque) calc(100% - 24px),
+    var(--mask-faded) 100%
+  );
+}
+
+.content {
+  position: relative;
+  height: 100%;
 }
 
 .axisLabel {
@@ -155,6 +212,59 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* The whole workout, small, under the graph, when it is longer than the window. */
+.strip {
+  position: relative;
+  height: 22px;
+  margin-top: 14px;
+  border-radius: 4px;
+  background: var(--color-strip);
+}
+
+@media (max-width: 340px) {
+  .strip {
+    margin-top: var(--space-2);
+  }
+}
+
+.stripDrawing {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  display: block;
+  opacity: 0.85;
+}
+
+/* The slider that scrolls the graph: invisible, over the strip, tall enough to drag. */
+.stripRange {
+  position: absolute;
+  left: 0;
+  top: -11px;
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  opacity: 0;
+  cursor: grab;
+  touch-action: none;
+}
+
+/* The part of the workout on screen. */
+.frame {
+  position: absolute;
+  top: -3px;
+  height: 28px;
+  box-sizing: border-box;
+  border: 1.5px solid var(--color-text-secondary);
+  border-radius: 6px;
+  background: var(--color-strip-frame);
+  pointer-events: none;
+}
+
+.stripRange:focus-visible + .frame {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
 .totals {
   margin: var(--space-4) var(--gutter) 0;
   display: flex;
@@ -171,8 +281,17 @@
   color: var(--color-text);
 }
 
+.strip + .totals {
+  margin-top: var(--space-3);
+}
+
+.strip + .totals[data-listed] {
+  margin-top: 6px;
+}
+
 @media (max-height: 620px) {
-  .totals {
+  .totals,
+  .strip + .totals {
     margin-top: 0;
   }
 }

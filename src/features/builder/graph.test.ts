@@ -1,17 +1,17 @@
 import { expect, test } from "vitest";
 import type { Block } from "../../domain/workout";
-import {
-  axisMinutes,
-  axisTicks,
-  blockBoxes,
-  GRAPH,
-  slotBox,
-  xOfSeconds,
-  yOfPower,
-  zoneBands,
-} from "./graph";
+import { blockBoxes, GRAPH, slotBox, timeline, timeTicks, yOfPower, zoneBands } from "./graph";
 
 const steady = (power: number, seconds: number): Block => ({ type: "steady", power, seconds });
+
+/** The graph on a 360 px phone and on a 320 px one: 6 px in at each side. */
+const PHONE = 348;
+const SMALL_PHONE = 308;
+/** Units per second of the old 60-minute axis (288 units): the board's own numbers. */
+const BOARD = 288 / 3600;
+/** A time axis drawn at the board's scale, for the slot. */
+const boardLine = { unit: 1, window: 144, perSecond: BOARD, content: 400 };
+const minutes = (count: number) => steady(0.6, count * 60);
 
 test("the heights are those of the design board", () => {
   expect(yOfPower(0)).toBe(176);
@@ -33,88 +33,118 @@ test("the zone bands fill the plot from 0 W to its top, without gaps", () => {
   });
 });
 
-test("the time axis fits short drafts, then grows by half hours beyond 60 minutes", () => {
-  expect(axisMinutes(0)).toBe(60);
-  expect(axisMinutes(30)).toBe(5);
-  expect(axisMinutes(300)).toBe(5);
-  expect(axisMinutes(301)).toBe(10);
-  expect(axisMinutes(601)).toBe(15);
-  expect(axisMinutes(1801)).toBe(40);
-  expect(axisMinutes(86400)).toBe(1440);
-  for (const axis of [5, 10, 15, 20, 25, 30, 40, 50, 60, 90, 120, 1440]) {
-    const ticks = axisTicks(axis);
-    expect(ticks.length).toBeLessThanOrEqual(7);
-    expect(ticks.every(({ minutes }) => Number.isInteger(minutes))).toBe(true);
-    expect(ticks.at(-1)).toEqual({ x: GRAPH.right, minutes: axis });
+test("30 minutes always fill the window: 10.2 px a minute at 360 px, 9 at 320 px", () => {
+  const phone = timeline([], PHONE);
+  expect(phone.window * phone.unit).toBeCloseTo(307, 0);
+  expect(phone.perSecond * 60 * phone.unit).toBeCloseTo(10.2, 1);
+  expect(phone.perSecond * 300 * phone.unit).toBeCloseTo(51, 0);
+  const small = timeline([], SMALL_PHONE);
+  expect(Math.abs(small.window * small.unit - 271)).toBeLessThan(1);
+  expect(small.perSecond * 60 * small.unit).toBeCloseTo(9, 1);
+  // The window starts after the watt labels' column and ends 16 px from the screen's edge.
+  expect((GRAPH.left + phone.window) * phone.unit).toBeCloseTo(PHONE - 10, 5);
+});
+
+test("a 61-minute workout keeps the scale of a 59-minute one, and of an empty one", () => {
+  const scale = timeline([], PHONE).perSecond;
+  for (const length of [5, 30, 59, 60, 61, 90, 180]) {
+    expect(timeline([minutes(length)], PHONE).perSecond).toBe(scale);
   }
-  expect(axisMinutes(3600)).toBe(60);
-  expect(axisMinutes(3630)).toBe(90);
-  expect(axisMinutes(5400)).toBe(90);
-  expect(axisMinutes(3 * 3600)).toBe(180);
-  expect(axisTicks(60).map(({ x, minutes }) => [x, minutes])).toEqual([
-    [34, 0],
-    [82, 10],
-    [130, 20],
-    [178, 30],
-    [226, 40],
-    [274, 50],
-    [322, 60],
-  ]);
-  expect(axisTicks(90).map(({ minutes }) => minutes)).toEqual([0, 15, 30, 45, 60, 75, 90]);
-  expect(xOfSeconds(2700, 90)).toBe(178);
+});
+
+test("the content is the window, or the blocks and the + slot when they are wider", () => {
+  const empty = timeline([], PHONE);
+  expect(empty.content).toBe(empty.window);
+  // 10 minutes and the slot fit in the window: nothing scrolls.
+  expect(timeline([minutes(10)], PHONE).content).toBe(empty.window);
+  // 30 minutes fill it: the slot after them runs past it.
+  const full = timeline([minutes(30)], PHONE);
+  expect(full.content).toBeCloseTo(full.window + 2 + 55 + 8, 5);
+  const long = timeline([minutes(61)], PHONE);
+  expect(long.content).toBeCloseTo(61 * 60 * long.perSecond + 65, 5);
+});
+
+test("time marks every 5 minutes, as far as the content goes: at 0, 30, 61 and 95 minutes", () => {
+  const marks = (blocks: Block[]) => timeTicks(timeline(blocks, PHONE)).map((t) => t.minutes);
+  expect(marks([])).toEqual([0, 5, 10, 15, 20, 25, 30]);
+  expect(marks([minutes(30)])).toEqual([0, 5, 10, 15, 20, 25, 30, 35]);
+  // 61 minutes and the slot reach past 65 minutes.
+  expect(marks([minutes(61)]).at(-1)).toBe(65);
+  expect(marks([minutes(95)]).at(-1)).toBe(100);
+  // Each mark is where its minute is, from the window's left edge.
+  const line = timeline([minutes(61)], PHONE);
+  for (const tick of timeTicks(line)) {
+    expect(tick.x).toBeCloseTo(tick.minutes * 60 * line.perSecond, 5);
+    expect(tick.x).toBeLessThanOrEqual(line.content);
+  }
 });
 
 test("a block is as wide as its time and as tall as its power, as on the board", () => {
   // The board's second block: 10 minutes after a 10 minute block.
-  const boxes = blockBoxes([steady(0.5, 600), steady(0.683, 600)], 60);
-  expect(boxes[1]?.x).toBe(82);
+  const boxes = blockBoxes([steady(0.5, 600), steady(0.683, 600)], BOARD);
+  expect(boxes[1]?.x).toBe(48);
   expect(boxes[1]?.width).toBe(47);
   expect(boxes[1]?.y).toBeCloseTo(88.9, 0);
   expect((boxes[1]?.y ?? 0) + (boxes[1]?.height ?? 0)).toBe(176);
 });
 
 test("a block of 30 seconds or of 0 W can still be seen", () => {
-  const [short, flat] = blockBoxes([steady(1, 30), steady(0, 600)], 180);
+  const [short, flat] = blockBoxes([steady(1, 30), steady(0, 600)], BOARD / 3);
   expect(short?.width).toBe(2);
   expect(flat?.height).toBe(2);
 });
 
-test("the empty slot covers the plot up to the FTP line", () => {
-  expect(slotBox([], 60)).toEqual({ x: 34, y: yOfPower(1), width: 288, height: 176 - yOfPower(1) });
+test("the empty slot covers the window up to the FTP line", () => {
+  expect(slotBox([], boardLine)).toEqual({
+    x: 0,
+    y: yOfPower(1),
+    width: 144,
+    height: 176 - yOfPower(1),
+  });
+});
+
+test("a low block is at least 2 units tall, or as tall as the strip asks", () => {
+  const [graph] = blockBoxes([steady(0, 600)], BOARD);
+  const [strip] = blockBoxes([steady(0, 600)], BOARD, 16.8);
+  expect(graph?.height).toBe(2);
+  expect(strip?.height).toBeCloseTo(16.8, 5);
+  // The width does not change.
+  expect(strip?.width).toBe(graph?.width);
 });
 
 test("the slot after the last block is as tall as that block, and never too low to tap", () => {
-  const high = slotBox([steady(0.75, 600)], 60);
-  expect(high.x).toBe(84);
+  const high = slotBox([steady(0.75, 600)], boardLine);
+  expect(high.x).toBe(50);
   expect(high.width).toBe(55);
   expect(high.y).toBeCloseTo(80.3, 1);
   expect(high.y + high.height).toBe(176);
 
-  const low = slotBox([steady(0.1, 600)], 60);
+  const low = slotBox([steady(0.1, 600)], boardLine);
   expect(low.height).toBe(55);
 });
 
-test("the slot stays inside the drawing when the workout fills the axis", () => {
-  const slot = slotBox([steady(0.5, 3600)], 60);
-  expect(slot.x).toBe(324);
-  expect(slot.x + slot.width).toBe(GRAPH.width - 2);
+test("the slot after a long workout ends 8 units before the end of the content", () => {
+  const line = timeline([steady(0.5, 3660)], PHONE);
+  const slot = slotBox([steady(0.5, 3660)], line);
+  expect(slot.x + slot.width + 8).toBeCloseTo(line.content, 5);
 });
 
 test("a warm-up is a slope from its start power to its end power, as on the board", () => {
   const warmUp: Block = { type: "warm-up", from: 0.45, to: 0.75, seconds: 600 };
-  const [box] = blockBoxes([warmUp], 60);
-  // The board: "34,176 34,118.8 81,80.2 81,176" for 92 → 154 W at 205 W over 10 minutes.
-  expect(box?.x).toBe(34);
+  const [box] = blockBoxes([warmUp], BOARD);
+  // The board: "34,176 34,118.8 81,80.2 81,176" for 92 → 154 W at 205 W over 10 minutes,
+  // here from the window's left edge.
+  expect(box?.x).toBe(0);
   expect(box?.width).toBeCloseTo(47, 5);
   expect(box?.yStart).toBeCloseTo(118.8, 0);
   expect(box?.yEnd).toBeCloseTo(80.2, 0);
   // Its top is its higher end, and the slot after it is as tall as where it ends.
   expect(box?.y).toBe(box?.yEnd);
-  expect(slotBox([warmUp], 60).y).toBe(box?.yEnd);
+  expect(slotBox([warmUp], boardLine).y).toBe(box?.yEnd);
 });
 
 test("a cool-down slopes down, and its low end never drops out of sight", () => {
-  const [box] = blockBoxes([{ type: "cool-down", from: 0.65, to: 0, seconds: 600 }], 60);
+  const [box] = blockBoxes([{ type: "cool-down", from: 0.65, to: 0, seconds: 600 }], BOARD);
   expect(box?.yStart).toBeCloseTo(176 - 0.65 * 127.6, 5);
   expect(box?.yEnd).toBe(174);
   expect(box?.y).toBe(box?.yStart);
@@ -128,18 +158,18 @@ test("intervals are a bar per work and recovery, as wide as their time, a unit a
     repeats: 5,
   };
   // 3 minutes of a 60-minute axis are 14.4 units: a bar of 13.4 and a unit of room.
-  const parts = blockBoxes([intervals], 60)[0]?.parts ?? [];
+  const parts = blockBoxes([intervals], BOARD)[0]?.parts ?? [];
   expect(parts.map(({ part }) => part)).toEqual(
     Array.from({ length: 5 }, () => ["work", "recovery"]).flat(),
   );
-  expect(parts[0]?.x).toBe(GRAPH.left);
+  expect(parts[0]?.x).toBe(0);
   expect(parts[0]?.width).toBeCloseTo(13.4, 5);
-  expect(parts[1]?.x).toBeCloseTo(GRAPH.left + 14.4, 5);
+  expect(parts[1]?.x).toBeCloseTo(14.4, 5);
   expect(parts[0]?.y).toBeCloseTo(yOfPower(1.1), 5);
   expect(parts[1]?.y).toBeCloseTo(yOfPower(0.5), 5);
   // The block reaches as high as its work, and the slot after it sits at its recovery.
-  expect(blockBoxes([intervals], 60)[0]?.y).toBeCloseTo(yOfPower(1.1), 5);
-  expect(slotBox([intervals], 60).y).toBe(Math.min(yOfPower(0.5), GRAPH.base - 55));
+  expect(blockBoxes([intervals], BOARD)[0]?.y).toBeCloseTo(yOfPower(1.1), 5);
+  expect(slotBox([intervals], boardLine).y).toBe(Math.min(yOfPower(0.5), GRAPH.base - 55));
 });
 
 test("bars thinner than 3 units touch, so many short rounds still fill their time", () => {
@@ -149,12 +179,12 @@ test("bars thinner than 3 units touch, so many short rounds still fill their tim
     recovery: { power: 0.5, seconds: 15 },
     repeats: 50,
   };
-  const box = blockBoxes([intervals], 60)[0];
+  const box = blockBoxes([intervals], BOARD)[0];
   const parts = box?.parts ?? [];
   expect(parts).toHaveLength(100);
   // 25 minutes are 120 units: the bars share 119, the unit before the next block stays free.
   expect(parts[0]?.width).toBeCloseTo(1.19, 5);
-  expect(parts[99]?.x).toBeCloseTo(GRAPH.left + 99 * 1.19, 5);
+  expect(parts[99]?.x).toBeCloseTo(99 * 1.19, 5);
   expect((parts[99]?.x ?? 0) + (parts[99]?.width ?? 0)).toBeCloseTo(
     (box?.x ?? 0) + (box?.width ?? 0),
     5,
@@ -162,8 +192,8 @@ test("bars thinner than 3 units touch, so many short rounds still fill their tim
 });
 
 /** Each bar starts where the one before it ends, or later, and the last ends in the box. */
-function expectInside(blocks: Block[], axis: number, index: number) {
-  const box = blockBoxes(blocks, axis)[index];
+function expectInside(blocks: Block[], perSecond: number, index: number) {
+  const box = blockBoxes(blocks, perSecond)[index];
   const parts = box?.parts ?? [];
   expect(parts.length).toBeGreaterThan(0);
   for (const [i, part] of parts.entries()) {
@@ -178,7 +208,8 @@ function expectInside(blocks: Block[], axis: number, index: number) {
 }
 
 test("a short last recovery ends inside the block's box, where a tap still reaches it", () => {
-  // One round of 3:00 and 0:15 after an hour: on a 90-minute axis the bars touch.
+  // One round of 3:00 and 0:15 after an hour: at a third less than the board's scale the
+  // bars touch.
   const blocks: Block[] = [
     { type: "steady", power: 0.65, seconds: 3600 },
     {
@@ -188,11 +219,11 @@ test("a short last recovery ends inside the block's box, where a tap still reach
       repeats: 1,
     },
   ];
-  expectInside(blocks, 90, 1);
+  expectInside(blocks, (BOARD * 60) / 90, 1);
 });
 
 test("bars thinner than half a unit are never wider than their time", () => {
-  // 50 × (3:15 + 0:15) lasts 2:55:00: a recovery is about 0.4 units.
+  // 50 × (3:15 + 0:15) at a third of the board's scale: a recovery is about 0.4 units.
   const blocks: Block[] = [
     {
       type: "intervals",
@@ -201,5 +232,5 @@ test("bars thinner than half a unit are never wider than their time", () => {
       repeats: 50,
     },
   ];
-  expectInside(blocks, 180, 0);
+  expectInside(blocks, BOARD / 3, 0);
 });

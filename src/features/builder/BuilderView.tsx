@@ -123,6 +123,8 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
   /** "Cancel edit" without a sheet could not empty the Builder. */
   const [cancelFailed, setCancelFailed] = useState(false);
   const viewRef = useRef<HTMLDivElement>(null);
+  /** The block added last, for the graph to scroll to: a new object at every add. */
+  const [added, setAdded] = useState<{ index: number } | null>(null);
   /** What gets the focus once the sheets are closed, when what had it is gone. */
   const focusNext = useRef<FocusTarget | null>(null);
   /** True from the moment the FTP sheet saved until it closed. */
@@ -188,6 +190,15 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
     await saveBlocks(next, { undoable: after.undoable });
     // A block moved from its sheet keeps the focus it is owed, whatever the sheets do next.
     focusNext.current = after.focus ?? focusNext.current;
+  }
+
+  /** Adds a block, then has the graph bring it on screen. */
+  async function add(at: number, block: Block) {
+    await change([...blocks.slice(0, at), block, ...blocks.slice(at)], {
+      // The first slot is replaced by the small one after the block.
+      focus: blocks.length === 0 ? "slot" : undefined,
+    });
+    setAdded({ index: at });
   }
 
   // The Blocks button can disappear if the edited block now fits the graph.
@@ -443,6 +454,7 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
         blocks={blocks}
         ftp={ftp}
         held={saving}
+        added={added}
         onList={() => show({ sheet: "blocks" })}
         onAdd={() => show(adding(blocks.length))}
         onBlock={(index) =>
@@ -573,12 +585,7 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
           ftp={ftp}
           watts={zoneStartWatts(open.zone, ftp)}
           seconds={DURATION_DEFAULT}
-          onSave={(block) =>
-            change([...blocks.slice(0, open.at), block, ...blocks.slice(open.at)], {
-              // The first slot is replaced by the small one after the block.
-              focus: blocks.length === 0 ? "slot" : undefined,
-            })
-          }
+          onSave={(block) => add(open.at, block)}
           onClose={() => setOpen(null)}
         />
       ) : null}
@@ -592,12 +599,7 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
           from={RAMP_DEFAULT[open.type].from}
           to={RAMP_DEFAULT[open.type].to}
           seconds={DURATION_DEFAULT}
-          onSave={(block) =>
-            change([...blocks.slice(0, open.at), block, ...blocks.slice(open.at)], {
-              // The first slot is replaced by the small one after the block.
-              focus: blocks.length === 0 ? "slot" : undefined,
-            })
-          }
+          onSave={(block) => add(open.at, block)}
           onClose={() => setOpen(null)}
         />
       ) : null}
@@ -608,12 +610,7 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
           place={placeOfNew(open.at)}
           ftp={ftp}
           block={newIntervals(ftp)}
-          onSave={(block) =>
-            change([...blocks.slice(0, open.at), block, ...blocks.slice(open.at)], {
-              // The first slot is replaced by the small one after the block.
-              focus: blocks.length === 0 ? "slot" : undefined,
-            })
-          }
+          onSave={(block) => add(open.at, block)}
           onClose={() => setOpen(null)}
         />
       ) : null}

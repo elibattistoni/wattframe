@@ -13,21 +13,23 @@ interface BlockShapeProps {
   base: number;
   /**
    * The Builder groups the rounds of an intervals block: a faint box behind them, with
-   * "Intervals · N rounds" at its top. The planned workout's profile draws the bars alone.
+   * "Intervals · N rounds" at the top of the part of it that is on screen (`visible`, in
+   * units, `unit` px each). The planned workout's profile draws the bars alone.
    */
-  grouped?: boolean;
+  grouped?: { visible: readonly [number, number]; unit: number };
 }
 
 /** The box behind grouped rounds reaches past them by this much at each side. */
 const GROUP_MARGIN = 2;
 /**
- * "Intervals · 50 rounds" at the label's 13.2 px fits in 140 units; "50×" in 28. Change them
- * with the label's size (WorkoutGraph.module.css, .intervalsLabel).
+ * The px the visible part of an intervals block needs for "Intervals · 4 rounds" and for
+ * "4×", as on the design. Change them with the label's size (WorkoutGraph.module.css,
+ * .intervalsLabel).
  */
-const LABEL_WIDE = 140;
-const LABEL_SHORT = 28;
+const LABEL_WIDE = 124;
+const LABEL_SHORT = 30;
 
-/** "Intervals · 3 rounds" where it fits, "3×" in a narrow box, nothing in a thinner one. */
+/** "Intervals · 3 rounds" where it fits, "3×" in a narrow part, nothing in a thinner one. */
 function groupLabel(repeats: number, width: number): string | null {
   if (width >= LABEL_WIDE) return `Intervals · ${repeats === 1 ? "1 round" : `${repeats} rounds`}`;
   return width >= LABEL_SHORT ? `${repeats}×` : null;
@@ -39,10 +41,13 @@ function groupLabel(repeats: number, width: number): string | null {
  * to the zone it ends in, as on the design board. Intervals are a bar for every work and
  * every recovery, each in its zone's colour.
  */
-export function BlockShape({ block, box, zones, base, grouped = false }: BlockShapeProps) {
+export function BlockShape({ block, box, zones, base, grouped }: BlockShapeProps) {
   if (isIntervals(block)) {
     const outer = { x: box.x - GROUP_MARGIN, width: box.width + 2 * GROUP_MARGIN };
-    const label = grouped ? groupLabel(block.repeats, outer.width) : null;
+    const from = Math.max(outer.x, grouped?.visible[0] ?? 0);
+    const to = Math.min(outer.x + outer.width, grouped?.visible[1] ?? 0);
+    const shown = Math.max(0, to - from);
+    const label = grouped ? groupLabel(block.repeats, shown * grouped.unit) : null;
     return (
       <g data-intervals={block.repeats}>
         {grouped ? (
@@ -70,7 +75,7 @@ export function BlockShape({ block, box, zones, base, grouped = false }: BlockSh
         {label === null ? null : (
           <text
             className={styles.intervalsLabel}
-            x={outer.x + outer.width / 2}
+            x={from + shown / 2}
             y={GRAPH.top + 19}
             textAnchor="middle"
           >
