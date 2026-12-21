@@ -114,7 +114,7 @@ test("intervals are edited in their sheet; untouched powers keep their stored sh
   const store = openBuilder([warmUp, kept, coolDown]);
 
   fireEvent.click(button(/^Block 2 of 3/));
-  expect(within(screen.getByRole("dialog")).getByText("Intervals · 48:00")).toBeTruthy();
+  expect(within(screen.getByRole("dialog")).getByText("Intervals · 3 rounds")).toBeTruthy();
   fireEvent.click(inSheet(/^Edit/));
   const sheet = screen.getByRole("dialog", { name: "Edit intervals" });
   expect(within(sheet).getByText("Block 2 of 3 · intervals · 48:00 total")).toBeTruthy();

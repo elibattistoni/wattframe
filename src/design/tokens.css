@@ -22,6 +22,7 @@
   --color-bar: #12151a; /* Bottom bar, pinned footers */
   --color-selected-card: #1c2027; /* Chosen option, new row */
   --color-chosen: #ffffff; /* Border of the chosen tile (Ride ready view) */
+  --color-located: #8ab4ff; /* Outline of one block in a strip of the whole workout */
   --color-now: #ffffff; /* The "now" marker on the ride graph (Ride view, plan mode) */
   --color-border-bright: #3a414d; /* Handles, ticks, switch off */
   --color-scrim: rgba(5, 6, 8, 0.62); /* Dims the view behind a sheet */

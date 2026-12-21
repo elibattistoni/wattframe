@@ -114,7 +114,7 @@ test("an edit of a ramp's duration keeps its powers as they were stored", async 
 
   fireEvent.click(button(/^Block 3 of 3/));
   const actions = screen.getByRole("dialog");
-  expect(within(actions).getByText("Cool-down · 8:00")).toBeTruthy();
+  expect(within(actions).getByText("Cool-down")).toBeTruthy();
   fireEvent.click(inSheet(/^Edit/));
   const sheet = screen.getByRole("dialog", { name: "Edit cool-down" });
   expect(within(sheet).getByText("Block 3 of 3 · cool-down")).toBeTruthy();

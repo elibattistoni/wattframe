@@ -290,13 +290,19 @@ test("a tap on a block offers to edit it, and the edit is saved", async () => {
 
   fireEvent.click(button(/^Block 2 of 2/));
   const actions = screen.getByRole("dialog", { name: "Block 2 of 2" });
-  expect(within(actions).getByText("Zone block · 5:00")).toBeTruthy();
+  expect(within(actions).getByText("Zone block")).toBeTruthy();
+  expect(within(actions).getByText(/^Z3 Tempo/).parentElement?.textContent).toBe(
+    "Z3 Tempo 170 W 5:00",
+  );
+  expect(within(actions).getByText("83% FTP · starts at 10:00")).toBeTruthy();
   expect(
     within(actions)
       .getAllByRole("button")
       .map((item) => item.textContent),
   ).toEqual([
     "",
+    "Move earlier",
+    "Move later",
     "Edit block Zone, power and duration",
     "Add block before Opens the block types",
     "Add block after Opens the block types",

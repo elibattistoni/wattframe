@@ -1,0 +1,28 @@
+/* 22 px tall, the shapes 20 px at its bottom. */
+.place {
+  position: relative;
+  height: 22px;
+  margin-top: var(--space-2);
+  border-radius: 4px;
+  background: var(--color-slot);
+}
+
+.drawing {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  display: block;
+}
+
+.other {
+  opacity: 0.4;
+}
+
+/* Around the block, 2 px clear of it, so it shows on every zone colour. */
+.outline {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  border: 1.5px solid var(--color-located);
+  border-radius: 4px;
+}
