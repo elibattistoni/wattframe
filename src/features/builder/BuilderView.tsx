@@ -506,6 +506,7 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
         blocks={blocks}
         ftp={ftp}
         held={saving}
+        covered={open !== null}
         show={bring}
         generation={generation}
         onList={() => show({ sheet: "blocks" })}

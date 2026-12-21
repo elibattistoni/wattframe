@@ -1936,7 +1936,8 @@ lives above the views so it is still there after a change of tab.
     so the render that brings the new one ends it and nothing jumps. A failed write shows
     the old order and "The block could not be moved · Try again".
   - _Back to its place, nothing written:_ a drop where it was, system Back, a second
-    finger, a cancelled touch, or a workout that changed under the finger.
+    finger anywhere on the screen, a cancelled touch, a workout that changed under the
+    finger, or a sheet that opened (it is about a block by its place).
   - The drag has no keyboard or screen reader version: Move earlier and Move later in the
     block's sheet are the way without it (WCAG 2.2, 2.5.7). No vibration on the lift: the
     app has no way to do it, and it is not worth a dependency.

@@ -39,6 +39,8 @@ async function finger(page: Page) {
       }
     },
     second: () => send("touchStart", [at, { x: at.x + 30, y: at.y }]),
+    /** Another finger, on the header: outside the graph. */
+    secondOutside: () => send("touchStart", [at, { x: 180, y: 30 }]),
     up: () => send("touchEnd", []),
     cancel: () => send("touchCancel", []),
   };
@@ -198,6 +200,7 @@ test("system back, a second finger or an interrupted touch puts the block back",
     // Escape stands in for Android's back in a browser.
     back: () => page.keyboard.press("Escape"),
     second: () => touch.second(),
+    secondOutside: () => touch.secondOutside(),
     cancel: () => touch.cancel(),
   };
   for (const [name, interrupt] of Object.entries(ways)) {

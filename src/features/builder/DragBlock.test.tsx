@@ -39,6 +39,8 @@ async function hold(number: number) {
 }
 /** In jsdom the graph is 381 px wide: a minute is 11.2 px, so 200 px are about 18 minutes. */
 const slide = (number: number, by: number) => fireEvent.touchMove(block(number), touch(100 + by));
+/** A few frames. */
+const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 60)));
 const letGo = (number: number) => fireEvent.touchEnd(block(number), { touches: [] });
 
 test("a move that cannot be written keeps the old order and can be tried again", async () => {
@@ -93,19 +95,101 @@ test("until the new order is written the blocks stay where they were dropped, an
   expect(document.querySelector("section svg g[style*=translateX]")).toBeNull();
 });
 
-test("a workout that is replaced under the finger is not written over", async () => {
+test("a workout that changes under the finger is not written over", async () => {
   const store = openBuilder([A, B, C]);
   await hold(1);
   slide(1, 200);
+  letGo(1);
+  const undo = await screen.findByRole("button", { name: "Undo" });
+  await hold(1);
+  slide(1, 200);
   expect(chip()).toMatch(/^Place 3 of 3/);
-  // Clear cannot be reached with the finger down, but a keyboard can.
-  fireEvent.click(screen.getByRole("button", { name: "Clear" }));
-  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Clear" }));
-  await waitFor(() => expect(screen.queryAllByRole("button", { name: /^Block \d/ })).toEqual([]));
+  // Undo cannot be reached with the finger down, but a keyboard can.
+  fireEvent.click(undo);
+  await waitFor(() => expect(chip()).toBeNull());
+  letGo(1);
+  await settle();
+  expect(saved(store)).toEqual([A, B, C]);
+});
+
+test("a sheet that opens during a drag puts the block back", async () => {
+  const store = openBuilder([A, B, C]);
+  await hold(1);
+  slide(1, 200);
+  // With a keyboard: the sheet is about the second block, and stays about it.
+  fireEvent.click(block(2));
+  await waitFor(() => expect(chip()).toBeNull());
+  fireEvent.touchEnd(document.querySelector("[data-block='0']") as Element, { touches: [] });
+  await settle();
+  expect(saved(store)).toBeUndefined();
+  expect(screen.getByRole("dialog", { name: "Block 2 of 3" })).toBeTruthy();
+});
+
+test("a second finger anywhere on the screen puts the block back", async () => {
+  const store = openBuilder([A, B, C]);
+  await hold(1);
+  slide(1, 200);
+  const [first, second] = [touch(300).touches, touch(20).touches];
+  fireEvent.touchStart(document.body, { touches: [...first, ...second] });
   expect(chip()).toBeNull();
-  fireEvent.touchEnd(screen.getByRole("group", { name: "Empty workout graph" }), { touches: [] });
-  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
-  expect(saved(store)).toEqual([]);
+  // The first finger goes up before the second: nothing comes back, nothing is written.
+  fireEvent.touchEnd(block(1), { touches: second });
+  fireEvent.touchEnd(document.body, { touches: [] });
+  await settle();
+  expect(chip()).toBeNull();
+  expect(saved(store)).toBeUndefined();
+});
+
+test("a graph that scrolls under a still finger shows where the block would land", async () => {
+  const store = openBuilder([A, B, C]);
+  await hold(1);
+  expect(chip()).toBe("Block 1 of 3 · drag to move");
+  // By itself, as after an add, or with a mouse wheel.
+  const graph = screen.getByRole("group", { name: /^Workout graph:/ });
+  Object.defineProperty(graph, "scrollWidth", { value: 1000 });
+  graph.scrollLeft = 200;
+  await settle();
+  expect(chip()).toBe("Place 3 of 3 · starts at 13:00");
+  letGo(1);
+  await screen.findByText("Block moved");
+  expect(saved(store)).toEqual([B, C, A]);
+});
+
+test("what was said about a drag does not come back after another move and its Undo", async () => {
+  const store = openBuilder([A, B, C]);
+  const moveLater = async () => {
+    fireEvent.click(block(1));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /Move later/ }));
+    await screen.findByRole("button", { name: "Undo", hidden: true });
+    fireEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: /Close|Cancel/ }),
+    );
+  };
+  const takeBack = async () => {
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Undo" })).toBeNull());
+  };
+  const drag = async () => {
+    await hold(1);
+    slide(1, 200);
+    letGo(1);
+  };
+
+  const write = store.write;
+  store.write = () => Promise.reject(new Error("disk full"));
+  await drag();
+  await screen.findByText("The block could not be moved");
+  store.write = write;
+  await moveLater();
+  await takeBack();
+  expect(screen.queryByText("The block could not be moved")).toBeNull();
+
+  await drag();
+  await screen.findByText("to place 3 of 3");
+  await takeBack();
+  await moveLater();
+  expect(screen.getByText("Block moved")).toBeTruthy();
+  expect(screen.queryByText("to place 3 of 3")).toBeNull();
 });
 
 test("a workout's only block has nowhere to go: it is not lifted", async () => {

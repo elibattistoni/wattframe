@@ -57,6 +57,8 @@ interface WorkoutGraphProps {
    * keep their look and the focus: the moment is short, and happens at every change.
    */
   held?: boolean;
+  /** True while a sheet is open over the graph: no block may be dragged under it. */
+  covered?: boolean;
   /**
    * A block the Builder wants on screen: one just added (`end` when it was added at the
    * end, so the + after it shows too), moved or put back. A new object for each request;
@@ -143,6 +145,7 @@ export function WorkoutGraph({
   onBlock,
   onMove,
   held,
+  covered,
   show,
   generation = 0,
 }: WorkoutGraphProps) {
@@ -210,7 +213,7 @@ export function WorkoutGraph({
   const lift = useBlockDrag({
     scroller,
     blocks,
-    held: held === true,
+    held: held === true || covered === true,
     onDrop: async (index, shift) => {
       const { place } = layoutOf(index, shift);
       if (place !== index) await onMove(index, place);
@@ -311,9 +314,10 @@ export function WorkoutGraph({
   const windowRight = GRAPH.left + line.window;
   // The part of the window an intervals label may use: not under the FTP chip.
   // While a block is lifted there are no labels: they would slide with the blocks.
-  const visible = lift
-    ? ([0, 0] as const)
-    : ([at / unit, (at + windowPx - CHIP_CLEARANCE) / unit] as const);
+  const from = lift ? 0 : at / unit;
+  const to = lift ? 0 : (at + windowPx - CHIP_CLEARANCE) / unit;
+  // The same object while nothing in it changes, so a drag does not draw every shape again.
+  const grouped = useMemo(() => ({ visible: [from, to] as const, unit }), [from, to, unit]);
   const bands = zoneBands();
   // "FTP" is about 1.9 times its size wide, with 4 px of pill at each side.
   const chipRight = GRAPH.width - 12 / unit;
@@ -442,7 +446,7 @@ export function WorkoutGraph({
                     zones={zones[index] as BlockZones}
                     base={GRAPH.base}
                     // Only an intervals label follows the scroll: the other shapes stay as drawn.
-                    grouped={isIntervals(blocks[index] as Block) ? { visible, unit } : undefined}
+                    grouped={isIntervals(blocks[index] as Block) ? grouped : undefined}
                   />
                 </g>
               ),

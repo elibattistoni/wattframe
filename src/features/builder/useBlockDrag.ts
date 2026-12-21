@@ -49,7 +49,7 @@ interface BlockDragOptions {
   /** The graph's sideways scroller. Its blocks carry their index in `data-block`. */
   scroller: RefObject<HTMLElement | null>;
   blocks: readonly Block[];
-  /** True while nothing may change the workout. */
+  /** True while nothing may change the workout: that also puts a lifted block back. */
   held: boolean;
   /** The block at `index` was let go, moved by `shift` px. Settles once that is written. */
   onDrop: (index: number, shift: number) => Promise<void>;
@@ -115,20 +115,25 @@ export function useBlockDrag({ scroller, blocks, held, onDrop }: BlockDragOption
       let last = performance.now();
       // Kept here with its fractions: the browser may round what it is given.
       let scroll = element.scrollLeft;
+      let shown = scroll;
       const step = (time: number) => {
-        // An import or another change replaced the workout under the finger.
-        if (workout() !== now.blocks) return putBack();
+        // Under the finger the workout was replaced, is being written, or a sheet opened.
+        if (!mayLift() || workout() !== now.blocks) return putBack();
         const elapsed = Math.max(0, Math.min(50, time - last));
         last = time;
         const { left, right } = element.getBoundingClientRect();
         // A block lifted near an edge stays put until the finger moves.
         const speed = now.moved ? edgeSpeed(now.x, left, right) : 0;
-        const from = speed === 0 ? element.scrollLeft : scroll;
+        // Further off than rounding: something else scrolled the graph.
+        const at = element.scrollLeft;
+        const from = Math.abs(at - scroll) > 1 ? at : scroll;
         const end = element.scrollWidth - element.clientWidth;
         scroll = Math.max(0, Math.min(end, from + (speed * elapsed) / FRAME_MS));
         const towards = scroll === from ? 0 : speed > 0 ? 1 : -1;
         if (speed !== 0) element.scrollLeft = scroll;
-        if (towards !== 0 || towards !== now.edge) {
+        // The block stays under the finger, whatever scrolled the graph.
+        if (element.scrollLeft !== shown || towards !== now.edge) {
+          shown = element.scrollLeft;
           now.edge = towards;
           show(now);
         }
@@ -140,7 +145,8 @@ export function useBlockDrag({ scroller, blocks, held, onDrop }: BlockDragOption
     function down(target: EventTarget | null, x: number, y: number) {
       stopFollowing();
       skipClick = false;
-      const block = target instanceof Element ? target.closest("[data-block]") : null;
+      const within = target instanceof Element && element.contains(target);
+      const block = within ? target.closest("[data-block]") : null;
       press = null;
       if (!block) return;
       const now: Press = {
@@ -202,7 +208,7 @@ export function useBlockDrag({ scroller, blocks, held, onDrop }: BlockDragOption
 
     const onTouchStart = (event: TouchEvent) => {
       const touch = event.touches[0];
-      // A second finger: this is not a drag.
+      // A second finger, anywhere on the screen: this is not a drag.
       if (event.touches.length !== 1 || !touch) putBack();
       else down(event.target, touch.clientX, touch.clientY);
     };
@@ -251,7 +257,7 @@ export function useBlockDrag({ scroller, blocks, held, onDrop }: BlockDragOption
     // Holding a finger on a block would open the browser's menu.
     const onContextMenu = (event: Event) => event.preventDefault();
 
-    element.addEventListener("touchstart", onTouchStart, { passive: true });
+    document.addEventListener("touchstart", onTouchStart, { passive: true });
     element.addEventListener("touchmove", onTouchMove, { passive: false });
     element.addEventListener("touchend", onTouchEnd);
     element.addEventListener("touchcancel", onTouchCancel);
@@ -261,7 +267,7 @@ export function useBlockDrag({ scroller, blocks, held, onDrop }: BlockDragOption
     return () => {
       stopFollowing();
       stopMouse();
-      element.removeEventListener("touchstart", onTouchStart);
+      document.removeEventListener("touchstart", onTouchStart);
       element.removeEventListener("touchmove", onTouchMove);
       element.removeEventListener("touchend", onTouchEnd);
       element.removeEventListener("touchcancel", onTouchCancel);
