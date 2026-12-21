@@ -1,0 +1,28 @@
+.summary {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* Wraps only when large text or a long duration leaves no room on one line. */
+.row {
+  min-height: 30px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  font: var(--text-title);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* The time goes to the right edge. */
+.power {
+  flex: 1;
+}
+
+.line {
+  font: var(--text-detail);
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}

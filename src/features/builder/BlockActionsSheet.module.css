@@ -1,7 +1,43 @@
+/* The sheet's own gap is 14 px: 2 px more here, so every group is 16 px apart. */
+.content {
+  margin-top: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.moves {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.move {
+  min-height: var(--touch-button);
+  padding: 0 var(--space-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-button);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font: var(--text-label);
+  cursor: pointer;
+}
+
+/* No place further that way. Not while a move is written: that is too short to show. */
+.move[data-end] {
+  border-color: var(--color-border);
+  color: var(--color-text-muted);
+  cursor: default;
+}
+
 .options {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-2);
 }
 
 .problem {

@@ -5,8 +5,6 @@ import { useWorkouts } from "../../app/WorkoutsContext";
 import { workoutFtp } from "../../domain/ftp";
 import {
   DURATION_DEFAULT,
-  blockKind,
-  blockSeconds,
   formatDuration,
   isIntervals,
   isRamp,
@@ -22,6 +20,7 @@ import {
   type Block,
   type RampType,
 } from "../../domain/workout";
+import { moveBlock } from "../../domain/moveBlock";
 import { suggestName } from "../../domain/workoutName";
 import { parseZwo, zwoSizeProblem, type ImportedWorkout, type ZwoResult } from "../../domain/zwo";
 import { formatRange, zoneRanges, type ZoneId } from "../../domain/zones";
@@ -173,10 +172,22 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
   // if it fails while the rider is elsewhere, the message is here on return.
   useEffect(() => forgetUndo, [forgetUndo]);
 
+  /**
+   * Moves a block to another place, both counted from 0, and offers "Block moved · Undo".
+   * Rejects if it could not be written: the old order then stays.
+   */
+  function moveTo(from: number, to: number) {
+    return change(moveBlock(blocks, from, to), {
+      undoable: { kind: "moved", before: blocks, index: from },
+      focus: `block-${to}`,
+    });
+  }
+
   /** Writes the workout. Only a deletion or a move can be undone afterwards. */
   async function change(next: Block[], after: { focus?: FocusTarget; undoable?: Undoable } = {}) {
     await saveBlocks(next, { undoable: after.undoable });
-    focusNext.current = after.focus ?? null;
+    // A block moved from its sheet keeps the focus it is owed, whatever the sheets do next.
+    focusNext.current = after.focus ?? focusNext.current;
   }
 
   // The Blocks button can disappear if the edited block now fits the graph.
@@ -184,7 +195,7 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
     return change(
       blocks.map((item, index) => (index === at ? block : item)),
       {
-        focus: { fallback: `block-${at}` },
+        focus: focusNext.current ?? { fallback: `block-${at}` },
       },
     );
   }
@@ -661,10 +672,15 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
         </Sheet>
       ) : null}
 
-      {open?.sheet === "actions" && edited ? (
+      {open?.sheet === "actions" && ftp !== null && edited ? (
         <BlockActionsSheet
-          title={`Block ${open.index + 1} of ${blocks.length}`}
-          detail={`${blockKind(edited)} · ${formatDuration(blockSeconds(edited))}`}
+          blocks={blocks}
+          index={open.index}
+          ftp={ftp}
+          onMove={async (to) => {
+            await moveTo(open.index, to);
+            setOpen({ sheet: "actions", index: to });
+          }}
           onEdit={() => setOpen({ sheet: "edit", index: open.index })}
           onAddBefore={() => setOpen(adding(open.index))}
           onAddAfter={() => setOpen(adding(open.index + 1))}

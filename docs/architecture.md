@@ -1825,7 +1825,20 @@ lives above the views so it is still there after a change of tab.
   coming back during a write. "Clear", the blocks and the slot are then `aria-disabled`:
   they keep their look and the focus (the moment is short and comes with every change),
   and a screen reader hears that they cannot be used.
-- **Delete** is immediate, with "Block deleted · Undo". The offer stays until the next
+- **The block sheet** (`BlockActionsSheet.tsx`, WF-64, boards 3.1 to 3.3 of Builder v3): a tap
+  on a block says what it is (`BlockSummary.tsx`: zone, power and time; both ends of a ramp;
+  a row for each step of a round of intervals, drawn from a list of steps; its share of the
+  FTP and when it starts) and where it sits in the workout (`BlockPlace.tsx`: a strip with
+  the block outlined in `--color-located`), above what can be done with it.
+- **Move earlier / Move later**, in that sheet, swap the block with its neighbour: the way to
+  move a block without dragging. The sheet stays open and follows the block; at the ends of
+  the workout the button is `aria-disabled`, so it keeps the focus. The sheet has its own
+  status line for a screen reader, because the view's message is behind it. Once the sheets
+  are closed the focus is on the moved block. `moveBlock(blocks, from, to)`
+  (`src/domain/moveBlock.ts`) and `moveTo` in `BuilderView.tsx` take any two places.
+- **Delete** is immediate, with "Block deleted · Undo"; a move shows "Block moved · Undo" and
+  follows the same rules (`Undoable` in `DraftContext.tsx`). Undo takes back only the last
+  one. The offer stays until the next
   change to the workout or until the Builder is left; there is no timer. The offer and
   its state live with the draft, above the view (`undo` in `DraftContext.tsx`): an undo
   that was asked for can end after the Builder was left, and if it failed, "The block

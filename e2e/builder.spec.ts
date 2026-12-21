@@ -462,3 +462,76 @@ test("Blocks follows the 44 px threshold as the graph resizes", async ({ page })
   await page.setViewportSize({ width: 360, height: 728 });
   await expect(list).toBeVisible();
 });
+
+/** Four blocks of every kind, imported: a warm-up, a zone block, intervals, a cool-down. */
+async function importEveryKind(page: Page) {
+  await page.getByTestId("import-file").setInputFiles({
+    name: "kinds.zwo",
+    mimeType: "application/xml",
+    buffer: Buffer.from(
+      `<workout_file><name>Kinds</name><workout>
+        <Warmup Duration="900" PowerLow="0.45" PowerHigh="0.75"/>
+        <SteadyState Duration="480" Power="0.83"/>
+        <IntervalsT Repeat="4" OnDuration="180" OffDuration="120" OnPower="1.12" OffPower="0.51"/>
+        <Cooldown Duration="600" PowerLow="0.65" PowerHigh="0.4"/>
+      </workout></workout_file>`,
+    ),
+  });
+  await expect(blocks(page)).toHaveCount(4);
+}
+
+test("a block is moved from its sheet, and Undo takes back the last move", async ({ page }) => {
+  await openBuilder(page);
+  await importEveryKind(page);
+  await blocks(page).nth(1).tap();
+  await expect(sheet(page)).toContainText("83% FTP · starts at 15:00");
+
+  const later = sheet(page).getByRole("button", { name: "Move later" });
+  await later.tap();
+  await expect(sheet(page)).toHaveAccessibleName("Block 3 of 4");
+  await expect(sheet(page)).toContainText("83% FTP · starts at 35:00");
+  await later.tap();
+  await expect(sheet(page)).toHaveAccessibleName("Block 4 of 4");
+  // Off at the end of the workout, and still on the screen.
+  await expect(later).toBeDisabled();
+
+  await sheet(page).getByRole("button", { name: "Close" }).tap();
+  await expect(page.getByRole("status")).toHaveText("Block movedUndo");
+  await expect(blocks(page).nth(3)).toBeFocused();
+  await page.getByRole("button", { name: "Undo" }).tap();
+  await expect(blocks(page).nth(2)).toHaveAccessibleName("Block 3 of 4: Z3 Tempo, 170 W, 8:00");
+  await expect(blocks(page).nth(2)).toBeFocused();
+
+  // The order is the one on the phone: it is still there after a restart.
+  await page.reload();
+  await goToBuilder(page);
+  await expect(blocks(page).nth(2)).toHaveAccessibleName("Block 3 of 4: Z3 Tempo, 170 W, 8:00");
+});
+
+for (const size of [
+  { width: 360, height: 728 },
+  { width: 320, height: 568 },
+]) {
+  test(`every kind of block fits its sheet at ${size.width} px`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await openBuilder(page);
+    await importEveryKind(page);
+    for (const index of [0, 1, 2, 3]) {
+      await blocks(page).nth(index).tap();
+      const panel = sheet(page).locator("section");
+      const fit = await panel.evaluate((element) => ({
+        sideways: element.scrollWidth - element.clientWidth,
+        down: element.scrollHeight - element.clientHeight,
+      }));
+      expect(fit.sideways).toBe(0);
+      // On the usual phone nothing in the sheet has to be scrolled to.
+      if (size.height === 728) expect(fit.down).toBe(0);
+      for (const name of ["Move earlier", "Move later"]) {
+        const button = await boxOf(sheet(page).getByRole("button", { name }));
+        expect(button.height).toBeGreaterThanOrEqual(48);
+      }
+      await sheet(page).getByRole("button", { name: "Close" }).tap();
+      await expect(sheet(page)).toHaveCount(0);
+    }
+  });
+}
