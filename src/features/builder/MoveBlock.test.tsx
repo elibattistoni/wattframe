@@ -139,7 +139,11 @@ test("while a move is written, nothing else in the sheet starts", async () => {
   const write = store.write;
   let release = () => {};
   const wait = new Promise<void>((resolve) => (release = resolve));
-  store.write = (...file) => wait.then(() => write(...file));
+  let writes = 0;
+  store.write = (...file) => {
+    writes += 1;
+    return wait.then(() => write(...file));
+  };
   openBlock(1);
   fireEvent.click(inSheet("Move later"));
   fireEvent.click(inSheet("Move later"));
@@ -150,6 +154,8 @@ test("while a move is written, nothing else in the sheet starts", async () => {
   release();
   await sheetNamed("Block 2 of 3");
   expect(saved(store)).toEqual([B, A, C]);
+  // Two moves from the same order would end alike: only one was written.
+  expect(writes).toBe(1);
 });
 
 test("the sheet shows a ramp from its start to its end, and each step of intervals", () => {
