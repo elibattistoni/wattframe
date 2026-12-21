@@ -59,13 +59,18 @@ One npm package, no monorepo tooling.
   straight line from `from` to `to`. A new warm-up is 45 % → 75 % of the FTP (92 → 154 W at
   205 W, the same as a free ride's warm-up), a new cool-down 65 % → 40 % (133 → 82 W), both
   for 10:00. The type does not fix the direction: a warm-up may also go down.
-- **Intervals** `{ type: "intervals", work: { power, seconds }, recovery: { power, seconds },
-repeats }`: a work part then a recovery part, ridden `repeats` times. A round is one
-  work and one recovery; the last round ends with its recovery too. Its duration is not
-  stored: `blockSeconds` works it out, so it can never disagree with the parts. Work and
-  recovery last 0:15 to 60:00 (15 s steps in the Builder); there are 1 to 50 rounds, and the whole block
-  lasts at most 3 hours like any other block (`maxRepeats`): the engine rides at most
-  24 hours, and 50 rounds of 60 + 60 minutes would be 100.
+- **Intervals** `{ type: "intervals", steps: [{ power, seconds }, …], repeats }`: a round of
+  2 to 6 steps, ridden `repeats` times. Every round is all its steps in order, the last round
+  too. Its duration is not stored: `blockSeconds` works it out, so it can never disagree with
+  the steps. A step lasts 0:15 to 60:00 (15 s steps in the Builder); there are 1 to 50 rounds,
+  and the whole block lasts at most 3 hours like any other block (`maxRepeats`): the engine
+  rides at most 24 hours, and 50 rounds of 60 + 60 minutes would be 100. A round of four steps
+  or more can pass 3 hours by itself: `maxRepeats` is then 0 and the block is refused.
+  **Until WF-67 a round was `work` and `recovery`:** `readBlock` reads such a block as two
+  steps, wherever blocks are kept (planned workouts, the draft, the workout in a ride's
+  `info`), and the new shape is written at the next save. The files stay version 1, because
+  the block tells its own shape. An app from before WF-67 cannot use a file with the new
+  shape: it sets the file aside, so going back to an older build hides those workouts.
 
 - **`power` is a share of the FTP** (1 is the FTP), not a number of watts and not a whole
   percent. The rider types watts; the block keeps `watts / ftp` in full precision, so the
@@ -73,7 +78,7 @@ repeats }`: a work part then a recovery part, ridden `repeats` times. A round is
   computer holds it, a half up; see `fixtures/README.md`), and another
   FTP gives other watts. The limits are 0 W and 150 % of the FTP.
 - **`seconds`** of a steady block or a ramp is a whole number of seconds, from 30 s to 3
-  hours (0:15 to 60:00 for a work or a recovery). The Builder's steppers and typed
+  hours (0:15 to 60:00 for a step of a round). The Builder's steppers and typed
   durations move in steps of 30 s (15 s inside intervals); an imported workout keeps its
   durations to the second, and a stepper then moves it to the next multiple of its step
   (`stepDown`, `stepUp`: 7:13 goes to 7:00 or 7:30), and its buttons then say where it goes
@@ -84,11 +89,11 @@ repeats }`: a work part then a recovery part, ridden `repeats` times. A round is
 Before a workout is ridden it is **expanded** (`expand(blocks, ftp)`) into a flat list of
 **steps**: `{ start, duration, watts, toWatts?, block }`, with times in seconds, the target
 in whole watts and the index of the block the step comes from. A steady block or a ramp
-gives one step; intervals give two steady steps per round, the work then the recovery, all
-with the block's index (the round is the step's place among them). A ramp's step also has
+gives one step; intervals give a steady step for each step of every round, in order, all
+with the block's index (the round is the step's place among them, `stepPlaces`). A ramp's step also has
 `toWatts`, the whole watts at its end; a steady step has none. The engine receives this list
 and never sees blocks or shares of the FTP; intervals need nothing new from it. One intervals
-block gives up to 100 steps: the engine takes at most 2,000 steps and 24 hours of plan, and
+block gives up to 300 steps: the engine takes at most 2,000 steps and 24 hours of plan, and
 the Builder does not yet stop a workout before either (to settle in R0.1 slice 12).
 
 **The ramp rule** (shared with the engine): both ends are whole watts (`wattsOf`), and the
@@ -1794,9 +1799,10 @@ lives above the views so it is still there after a change of tab.
   duration, each stepped (5 W, 30 s) or typed, under a preview of the ramp
   (`RampPreview.tsx`) with its watts at both ends. Each power line says its share of the FTP
   and its zone ("45% FTP · Z1"). An end whose watts did not change keeps its stored share.
-- **Intervals' details** (`IntervalsSheet.tsx`): a Work card and a Recovery card, each with
+- **Intervals' details** (`IntervalsSheet.tsx`): a card for each step of the round (Work and
+  Recovery for the two of a new block; WF-68 redesigns the sheet for 2 to 6), each with
   the zone chips, power (5 W) and duration (15 s steps, 0:15 to 60:00), then Repeats and a
-  preview with a bar for every work and recovery (`IntervalsPreview.tsx`); the total time
+  preview with a bar for every step of every round (`IntervalsPreview.tsx`); the total time
   is in the subtitle. A new block (`newIntervals`) is 5 rounds of 3:00 at the power a tap on
   Z5 gives and 3:00 at the power a tap on Z1 gives (230 and 105 W at 205 W). The block lasts
   at most 3 hours: Repeats stops at the most rounds that fit, a longer part lowers the rounds
@@ -1810,11 +1816,11 @@ lives above the views so it is still there after a change of tab.
   the plot, so a ramp between two powers above 132 % is drawn flat; the scale stays the
   board's for the rare ramp that high.
 - **Intervals in the graph** (`BlockShape.tsx`, geometry in `graph.ts`): a bar for every
-  work and every recovery in its zone's colour, a unit apart (touching when a bar is under
+  step of every round in its zone's colour (`blockZones`), a unit apart (touching when a bar is under
   3 units). The Builder groups them as on the board: a faint box behind the rounds with
   "Intervals · N rounds" at its top, "N×" in a narrow box, nothing in a tiny one. The
   planned workout's profile draws the bars alone. The slot after intervals is as tall as
-  the last recovery.
+  the last step of a round.
 - **An edit keeps what it does not change.** Watts are a rounded share, so the details
   sheet gives back the block's stored share unless the watts were changed: an edit of the
   duration never moves the power, at any FTP. `saveDraft` refuses a draft that
@@ -2115,8 +2121,8 @@ that cannot be read says so, with "Try again".
   ride's own view, which reads the recording, has the new one) and Delete ride (asks first, then the Completed tab).
 - **Blocks** (plan-mode rides, board 9) take the place of Segments: one row per step the
   ride reached (`rideBlocks`), in the order ridden, named from the workout kept with the
-  ride ("Warm-up", "Cool-down", or the zone's name; an interval's steps are "Work 1 of 3",
-  "Recovery 1 of 3"), with the step's target as planned. A row's time is the step's own on
+  ride ("Warm-up", "Cool-down", or the zone's name; a step of intervals has its round too,
+  "Threshold 1 of 3"), with the step's target as planned. A row's time is the step's own on
   the workout clock, cut at the ride's recorded end, not a count of rows: a row on the line
   between two steps belongs to one of them, and counting would give a 10:00 block as 9:59.
   Steps the ride never reached (it was ended early) are left out: every number of theirs
@@ -2271,10 +2277,13 @@ while one exists.
     below. Under 360 px those values take one column, one a row: two columns are 69 px each
     at 320 px, and a time over an hour ("1:09:58") needs 88 (WF-31).
   - **The block list** (`planProgress.ts`) has **one row for each step**, as the board
-    shows them: an intervals block is a row for every work and every recovery, the work
-    marked "189 W · 2/3". The rounds are counted from the steps that share a block index
-    (the step's label, as the interface gave it: whole digits; any other label is a block
-    of its own); a block with one step is a steady block or a ramp, named "Warm-up" or
+    shows them: an intervals block is a row for every step of every round, the first step
+    of a round marked "189 W · 2/3". The rounds are counted (`stepPlaces` in
+    `src/domain/rounds.ts`, also for the Blocks of a completed ride) from the steps that share
+    a block index (the step's label, as the interface gave it: whole digits; any other label is
+    a block of its own) and the number of steps in a round, which the workout kept in `info`
+    says. Without it (a workout over 64 KB is not kept) the shortest round that repeats is
+    taken. A block with one step is a steady block or a ramp, named "Warm-up" or
     "Cool-down" from the blocks kept in `info`, even when both ends round to the same watts
     ("92→154 W" without them). The line under the title counts the Builder's blocks (one intervals
     block is one block), not the rows: the board's "Block 4 of 8" was drawn before intervals
