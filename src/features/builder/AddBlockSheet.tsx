@@ -59,7 +59,7 @@ export function AddBlockSheet({ ftp, onPick, onClose }: AddBlockSheetProps) {
         <IntervalsIcon />
         <span>
           <strong className={styles.name}>Intervals</strong>{" "}
-          <span className={styles.range}>Repeat work + recovery</span>
+          <span className={styles.range}>Repeat 2 to 6 steps</span>
         </span>
       </button>
       <RampTile type="cool-down" onPick={onPick} />
