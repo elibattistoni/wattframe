@@ -207,6 +207,29 @@ test("what was said about a drag does not come back after another move and its U
   expect(screen.queryByText("to place 3 of 3")).toBeNull();
 });
 
+test("lifted intervals keep every step of their rounds, in its own colour", async () => {
+  const step = (watts: number, seconds: number) => ({ power: watts / 205, seconds });
+  const intervals: Block = {
+    type: "intervals",
+    repeats: 2,
+    steps: [step(230, 60), step(190, 60), step(100, 60)],
+  };
+  const store = openBuilder([intervals, B]);
+  const zones = (within: string) =>
+    [...document.querySelectorAll(`${within} rect[data-zone]`)].map((each) =>
+      each.getAttribute("data-zone"),
+    );
+  await hold(1);
+  const colours = zones("[data-lifted]");
+  expect(colours).toHaveLength(6);
+  expect(new Set(colours).size).toBe(3);
+  expect(colours.slice(3)).toEqual(colours.slice(0, 3));
+  slide(1, 200);
+  letGo(1);
+  await screen.findByText("Block moved");
+  expect(saved(store)).toEqual([B, intervals]);
+});
+
 test("a workout's only block has nowhere to go: it is not lifted", async () => {
   openBuilder([A]);
   await hold(1);
