@@ -92,9 +92,11 @@
   text-align: right;
 }
 
+/* A line too short breaks before the watts, never between "1250" and "W". */
 .target strong {
   font: 600 22px / 1.3 var(--font-display);
   color: var(--color-text);
+  white-space: nowrap;
 }
 
 /* Beside a three-digit power, "Target 155 W" on one line does not fit 320 px (WF-31). */
