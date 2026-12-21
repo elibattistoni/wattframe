@@ -143,6 +143,26 @@ test("near an edge the graph scrolls on, to the end of a long workout and back",
   await expect.poll(() => order(page)).toEqual([20, 10, 30, 15]);
 });
 
+test("a drop leaves the graph where it is, also after the Builder was left", async ({ page }) => {
+  await openWorkout(page, [10, 11, 12, 30]);
+  await scroller(page).evaluate((element) => (element.scrollLeft = 100));
+  const touch = await finger(page);
+  const from = await middleOf(blocks(page).nth(1));
+  await touch.down(from);
+  await expect(lifted(page)).toBeVisible();
+  await touch.slideTo(from.x + 80);
+  await touch.up();
+  await expect.poll(() => order(page)).toEqual([10, 12, 11, 30]);
+  expect(await scrolledTo(page)).toBe(100);
+
+  await page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("button", { name: "Workouts" })
+    .tap();
+  await goToBuilder(page);
+  await expect.poll(() => scrolledTo(page)).toBe(100);
+});
+
 test("dropped where it was, or let go without moving, nothing changes and nothing opens", async ({
   page,
 }) => {
