@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useProfile } from "../../app/ProfileContext";
 import { useRideSettings } from "../../app/RideSettingsContext";
 import { shownRideMetrics, type RideMetricId } from "../../domain/rideMetrics";
@@ -26,11 +26,14 @@ import { rideTime } from "./rideTexts";
 import { ShownWhileRidingButton } from "./ShownWhileRidingSheet";
 import { useBlockCountdown } from "./useBlockCountdown";
 import { usePlannedRide } from "./usePlannedRide";
-import { useMediaQuery } from "./useMediaQuery";
+import { useLowScreen, useMediaQuery } from "./useMediaQuery";
 import styles from "./PlannedRide.module.css";
 
-/** Lower than the design's 728 px: smaller numbers, and the graph goes below Pause. */
-const LOW = "(max-height: 700px)";
+/**
+ * The room under 700 px high, Android's bars left out (the design's is 728): smaller numbers
+ * and gaps, and the graph goes below Pause.
+ */
+const LOW_PX = 700;
 /** Narrower than the design's 360 px. */
 const NARROW = "(max-width: 359px)";
 /** How many values stay above Pause on a phone both low and narrow (320 × 568). */
@@ -57,6 +60,8 @@ interface PlannedRideProps {
   actions: React.ReactNode;
   /** The ride's sheets. */
   sheets: React.ReactNode;
+  /** Moves the focus to Pause (or Resume): the Next row that had it is gone. */
+  focusMain: () => void;
 }
 
 /** A measured value, or "—" when it is missing: never 0 for a value that did not come. */
@@ -96,6 +101,7 @@ export function PlannedRide({
   className,
   actions,
   sheets,
+  focusMain,
 }: PlannedRideProps) {
   const { ftp: profileFtp } = useProfile().profile;
   const { blockAlerts, planMetrics } = useRideSettings().settings;
@@ -111,7 +117,7 @@ export function PlannedRide({
   const place = planPlace(rows, state.stepIndex);
   const left = secondsLeft(state.stepRemainingMs);
   const workoutLeft = secondsLeft(workoutLeftMs(state));
-  const low = useMediaQuery(LOW);
+  const low = useLowScreen(LOW_PX);
   const narrow = useMediaQuery(NARROW);
 
   // The band's content rises into place at a block change, not when the view opens.
@@ -189,9 +195,21 @@ export function PlannedRide({
 
   const completed = ride ? completedRows(done, ride.trace) : [];
 
+  // On the last block, or on hold, the Next row goes. If it had the focus, the focus would be
+  // lost with it: it goes to Pause (or Resume) instead. The browser says nothing when a
+  // focused element is removed, so where the focus was is kept as it moves.
+  const showNext = next.length > 0 && !hold;
+  const focusInNext = useRef(false);
+  useLayoutEffect(() => {
+    if (showNext || !focusInNext.current) return;
+    focusInNext.current = false;
+    const active = document.activeElement;
+    if (active === null || active === document.body) focusMain();
+  }, [showNext, focusMain]);
+
   return (
     <>
-      <section className={className}>
+      <section className={className} data-low={low || undefined}>
         <BlockChangeEdge beat={beat} />
         <div className={styles.head}>
           <h2 className={styles.title} tabIndex={-1}>
@@ -274,7 +292,9 @@ export function PlannedRide({
          * the ride stands still, and the row gives its room to the hold's notice, Resume and
          * End and save, as the graph does: at 360 × 728 they fit without scrolling.
          */}
-        {next.length > 0 && !hold ? <NextBlocks rows={next} stepIndex={state.stepIndex} /> : null}
+        {showNext ? (
+          <NextBlocks rows={next} stepIndex={state.stepIndex} focused={focusInNext} />
+        ) : null}
 
         {low ? null : graph}
 

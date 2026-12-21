@@ -168,9 +168,9 @@
   color: var(--color-text-secondary);
 }
 
+/* One line; only a block of hours beside a countdown of hours (320 px) wraps, never overlaps. */
 .bandLength {
   font: 700 16px / 1.3 var(--font-body);
-  white-space: nowrap;
 }
 
 .bandDetail {
@@ -273,21 +273,22 @@
   padding: 12px var(--gutter) 20px;
 }
 
-/* 8 · Lower than the design's 728 px: smaller numbers and gaps. */
-@media (max-height: 700px) {
-  .powerRow {
-    padding-top: 10px;
-  }
+/*
+ * 8 · Lower than the design's 728 px (`data-low`, set from the room the app has: a media
+ * query would count Android's bars as room): smaller numbers and gaps.
+ */
+[data-low] .powerRow {
+  padding-top: 10px;
+}
 
-  .powerValue {
-    font-size: 44px;
-  }
+[data-low] .powerValue {
+  font-size: 44px;
+}
 
-  .band {
-    margin-top: 10px;
-  }
+[data-low] .band {
+  margin-top: 10px;
+}
 
-  .countdownValue {
-    font-size: 40px;
-  }
+[data-low] .countdownValue {
+  font-size: 40px;
 }

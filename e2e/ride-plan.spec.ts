@@ -251,16 +251,24 @@ const THIRTEEN = [
 ];
 
 for (const size of [
-  { width: 360, height: 728 },
-  { width: 320, height: 568 },
+  { width: 360, height: 728, top: 0, bottom: 0 },
+  { width: 320, height: 568, top: 0, bottom: 0 },
+  // Android's bars take room from the screen: what is left decides the layout, not the screen.
+  { width: 360, height: 800, top: 24, bottom: 48 },
+  { width: 360, height: 740, top: 24, bottom: 48 },
 ]) {
-  test(`at ${size.width} × ${size.height} a 13-block workout has the NOW band, the Next row, power and Pause on one screen`, async ({
+  const bars = size.top + size.bottom > 0 ? `, bars ${size.top} + ${size.bottom}` : "";
+  test(`at ${size.width} × ${size.height}${bars} a 13-block workout has the NOW band, the Next row, power and Pause on one screen`, async ({
     page,
   }) => {
     test.setTimeout(90_000);
     await page.clock.install();
-    await page.setViewportSize(size);
+    await page.setViewportSize({ width: size.width, height: size.height });
     await openWithWorkouts(page);
+    await page.evaluate(({ top, bottom }) => {
+      document.documentElement.style.setProperty("--safe-area-inset-top", `${top}px`);
+      document.documentElement.style.setProperty("--safe-area-inset-bottom", `${bottom}px`);
+    }, size);
     await saveWorkout(page, "Thirteen", THIRTEEN);
     await goTo(page, "Ride");
     await page.getByRole("tab", { name: "Planned workout" }).tap();
@@ -278,6 +286,9 @@ for (const size of [
       await expect(page.getByText("Power", { exact: true })).toBeInViewport({ ratio: 1 });
       await expect(band(page)).toBeInViewport({ ratio: 1 });
       await expect(pause).toBeInViewport({ ratio: 1 });
+      // Above Android's navigation bar.
+      const bottom = await pause.evaluate((button) => button.getBoundingClientRect().bottom);
+      expect(bottom).toBeLessThanOrEqual(size.height - size.bottom);
     };
     await onOneScreen();
     // The row itself is in view; its blocks run on past the edge, to be swiped.
@@ -285,7 +296,7 @@ for (const size of [
       ratio: 1,
     });
     // The graph has its place above Pause only on the design's height.
-    if (size.height >= 728) {
+    if (size.height - size.top - size.bottom >= 728) {
       await expect(page.getByRole("img", { name: /Workout progress/ })).toBeInViewport({
         ratio: 1,
       });
@@ -297,7 +308,7 @@ for (const size of [
     );
     test.info().annotations.push({ type: "spare height", description: `${spare} px` });
     expect(spare).toBeGreaterThanOrEqual(0);
-    await page.screenshot({ path: `test-results/ride-plan-13-${size.width}.png` });
+    await page.screenshot({ path: `test-results/ride-plan-13-${size.width}-${size.height}.png` });
 
     // Near the end: blocks completed below Pause, and on the last block no Next row.
     await page.clock.runFor("01:50:30");
@@ -309,7 +320,9 @@ for (const size of [
     await expect(page.getByRole("list", { name: "Next blocks" })).toHaveCount(0);
     await onOneScreen();
     await expect(completedRows(page)).toHaveCount(12);
-    await page.screenshot({ path: `test-results/ride-plan-13-last-${size.width}.png` });
+    await page.screenshot({
+      path: `test-results/ride-plan-13-last-${size.width}-${size.height}.png`,
+    });
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
