@@ -140,6 +140,21 @@ test("a second finger anywhere on the screen puts the block back", async () => {
   expect(saved(store)).toBeUndefined();
 });
 
+test("a touch elsewhere during a drag with the mouse puts the block back", async () => {
+  const store = openBuilder([A, B, C]);
+  fireEvent.mouseDown(block(1), { clientX: 100, clientY: 100 });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 430)));
+  fireEvent.mouseMove(document, { clientX: 300, clientY: 100 });
+  expect(chip()).toMatch(/^Place 3 of 3/);
+  fireEvent.touchStart(document.body, touch(20));
+  expect(chip()).toBeNull();
+  fireEvent.touchEnd(document.body, { touches: [] });
+  fireEvent.mouseUp(document);
+  await settle();
+  expect(chip()).toBeNull();
+  expect(saved(store)).toBeUndefined();
+});
+
 test("a graph that scrolls under a still finger shows where the block would land", async () => {
   const store = openBuilder([A, B, C]);
   await hold(1);

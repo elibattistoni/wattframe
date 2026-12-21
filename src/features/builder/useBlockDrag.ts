@@ -143,7 +143,8 @@ export function useBlockDrag({ scroller, blocks, held, onDrop }: BlockDragOption
     }
 
     function down(target: EventTarget | null, x: number, y: number) {
-      stopFollowing();
+      // One gesture at a time: a touch may come during a drag with the mouse.
+      putBack();
       skipClick = false;
       const within = target instanceof Element && element.contains(target);
       const block = within ? target.closest("[data-block]") : null;
