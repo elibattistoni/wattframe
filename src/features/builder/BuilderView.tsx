@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useDraft, type Deleted } from "../../app/DraftContext";
+import { useDraft, type Undoable } from "../../app/DraftContext";
 import { useProfile } from "../../app/ProfileContext";
 import { useWorkouts } from "../../app/WorkoutsContext";
 import { workoutFtp } from "../../domain/ftp";
@@ -82,6 +82,12 @@ async function readWorkoutFile(file: File) {
   }
   return parseZwo(text, file.name);
 }
+
+/** What the message says while a change can be undone. */
+const UNDO_TEXT: Record<Undoable["kind"], string> = {
+  deleted: "Block deleted",
+  moved: "Block moved",
+};
 
 type FocusTarget = string | { fallback: string };
 
@@ -167,9 +173,9 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
   // if it fails while the rider is elsewhere, the message is here on return.
   useEffect(() => forgetUndo, [forgetUndo]);
 
-  /** Writes the workout. Only a deletion can be undone afterwards. */
-  async function change(next: Block[], after: { focus?: FocusTarget; deleted?: Deleted } = {}) {
-    await saveBlocks(next, { deleted: after.deleted });
+  /** Writes the workout. Only a deletion or a move can be undone afterwards. */
+  async function change(next: Block[], after: { focus?: FocusTarget; undoable?: Undoable } = {}) {
+    await saveBlocks(next, { undoable: after.undoable });
     focusNext.current = after.focus ?? null;
   }
 
@@ -198,7 +204,7 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
 
   async function restore() {
     if (undo === null) return;
-    const { index } = undo.deleted;
+    const { index } = undo.change;
     if (await putBack()) focusNext.current = `block-${index}`;
   }
 
@@ -295,7 +301,10 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
   const message: React.ComponentProps<typeof Message> =
     undo !== null
       ? {
-          text: undo.state === "failed" ? "The block could not be put back" : "Block deleted",
+          text:
+            undo.state === "failed"
+              ? "The block could not be put back"
+              : UNDO_TEXT[undo.change.kind],
           tone: undo.state === "failed" ? "problem" : "done",
           action: {
             label: undo.state === "failed" ? "Try again" : "Undo",
@@ -662,7 +671,10 @@ export function BuilderView({ onSaved, onOpenWorkout }: BuilderViewProps) {
           onDelete={() =>
             change(
               blocks.filter((_, index) => index !== open.index),
-              { deleted: { before: blocks, index: open.index }, focus: "message-action" },
+              {
+                undoable: { kind: "deleted", before: blocks, index: open.index },
+                focus: "message-action",
+              },
             )
           }
           onClose={() => setOpen(null)}
