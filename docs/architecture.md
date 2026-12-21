@@ -1948,7 +1948,7 @@ lives above the views so it is still there after a change of tab.
   view scrolls under that area, so nothing written is covered for good. On a 360 × 728
   view the FTP row is 16 px shorter and the graph has 12 px above it, so the overview
   strip, the totals and "Block deleted · Undo" fit without scrolling; with the Blocks
-  button too the view scrolls about 20 px.
+  button too the view scrolls about 12 px (Elisa to decide on a fit).
   Up to 620 px tall, the title, FTP row and gaps shrink further to keep the add slot
   clear of Save, even after a low-power block fills the axis.
 
