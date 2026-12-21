@@ -10,6 +10,8 @@ interface SheetBaseProps {
   title: string;
   /** A line under the title. */
   subtitle?: string;
+  /** A short value at the right of the title, such as a block's total time. */
+  aside?: string;
   /** While true (a save is running) the sheet cannot be dismissed. */
   busy?: boolean;
   /** Shows a Close button beside the title, for a sheet that has no Cancel of its own. */
@@ -52,6 +54,7 @@ type SheetProps = SheetBaseProps &
 export function Sheet({
   title,
   subtitle,
+  aside,
   onClose,
   locked = false,
   busy = false,
@@ -186,6 +189,7 @@ export function Sheet({
               </h2>
               {subtitle ? <p className={styles.subtitle}>{subtitle}</p> : null}
             </div>
+            {aside ? <p className={styles.aside}>{aside}</p> : null}
             {closeButton ? (
               <button
                 type="button"

@@ -1799,16 +1799,26 @@ lives above the views so it is still there after a change of tab.
   duration, each stepped (5 W, 30 s) or typed, under a preview of the ramp
   (`RampPreview.tsx`) with its watts at both ends. Each power line says its share of the FTP
   and its zone ("45% FTP · Z1"). An end whose watts did not change keeps its stored share.
-- **Intervals' details** (`IntervalsSheet.tsx`): a card for each step of the round (Work and
-  Recovery for the two of a new block; WF-68 redesigns the sheet for 2 to 6), each with
-  the zone chips, power (5 W) and duration (15 s steps, 0:15 to 60:00), then Repeats and a
-  preview with a bar for every step of every round (`IntervalsPreview.tsx`); the total time
-  is in the subtitle. A new block (`newIntervals`) is 5 rounds of 3:00 at the power a tap on
+- **Intervals' details** (`IntervalsSheet.tsx`, board 4.2 of the canvas page Builder v3): a
+  preview with a bar for every step of every round (`IntervalsPreview.tsx`, 132 % of the FTP
+  is its full height), then the round's steps, then Repeats. One step is open at a time, with
+  the zone chips, power (5 W) and duration (15 s steps, 0:15 to 60:00); the others are a line
+  each, and a tap opens one. "Add step" copies the last step to the end; the open step moves
+  earlier or later or is removed, and the round keeps 2 to 6. Steps are numbered, never called
+  work or recovery. A new block (`newIntervals`) is 5 rounds of 3:00 at the power a tap on
   Z5 gives and 3:00 at the power a tap on Z1 gives (230 and 105 W at 205 W). The block lasts
-  at most 3 hours: Repeats stops at the most rounds that fit, a longer part lowers the rounds
-  at once, and the hint then reads "at most N in 3 hours". Typed text in these fields is
-  taken as for the zone block (a tap selects the value a frame later; browser tests type
-  after that, not with `fill`).
+  at most 3 hours: Repeats stops at the most rounds that fit, a longer round lowers the rounds
+  at once, and the hint then reads "at most N in 3 hours". One round over 3 hours cannot be
+  saved: the main button is disabled and the line above it says why. Typed text in these
+  fields is taken as for the zone block (a tap selects the value a frame later; browser tests
+  type after that, not with `fill`).
+  - **The focus follows the open step.** Opening, adding or removing replaces the control that
+    was tapped, so the card takes the focus; after a move the same arrow keeps it, or the card
+    when the arrow is now disabled. Otherwise TalkBack would start again from the top.
+  - **The buttons are pinned** (`position: sticky`) while the rest scrolls. Sticky stops at the
+    sheet's own bottom padding, so the bar is moved down by it (`--sheet-bottom`, set by
+    `Sheet.module.css`), and `scroll-padding-bottom` keeps a focused field clear of the bar
+    when the keyboard makes the view shorter.
 - **Ramps in the graph** (`BlockShape.tsx`, shared with the planned workout view): a slope
   from the start power to the end power, its colour going from the zone it starts in to the
   zone it ends in (an SVG gradient between the two zone colours). The slot after a ramp is

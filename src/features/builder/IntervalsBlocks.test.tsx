@@ -68,7 +68,8 @@ test("new intervals are added from their tile and drawn round by round, grouped"
   fireEvent.click(button("Add first block"));
   fireEvent.click(inSheet(/^Intervals/));
   const sheet = screen.getByRole("dialog", { name: "Intervals" });
-  expect(within(sheet).getByText("New block · first block · 30:00 total")).toBeTruthy();
+  expect(within(sheet).getByText("New block · first block")).toBeTruthy();
+  expect(within(sheet).getByText("30:00 total")).toBeTruthy();
   fireEvent.click(inSheet("Add intervals"));
   await noSheet();
 
@@ -92,12 +93,13 @@ test("the canvas's Sweet Spot 3×12 is built in the Builder and named after its 
 
   fireEvent.click(button("Add block after the last one"));
   fireEvent.click(inSheet(/^Intervals/));
-  type(field("Work power in watts"), "189");
-  type(field("Work duration"), "12");
-  type(field("Recovery power in watts"), "103");
-  type(field("Recovery duration"), "4");
+  type(field("Step 1 power in watts"), "189");
+  type(field("Step 1 duration"), "12");
+  fireEvent.click(inSheet(/^Step 2 of 2: /));
+  type(field("Step 2 power in watts"), "103");
+  type(field("Step 2 duration"), "4");
   type(field("Number of repeats"), "3");
-  expect(screen.getByText("New block · after block 1 · 48:00 total")).toBeTruthy();
+  expect(screen.getByText("48:00 total")).toBeTruthy();
   fireEvent.click(inSheet("Add intervals"));
   await noSheet();
 
@@ -124,7 +126,7 @@ test("intervals are edited in their sheet; untouched powers keep their stored sh
   expect(within(screen.getByRole("dialog")).getByText("Intervals · 3 rounds")).toBeTruthy();
   fireEvent.click(inSheet(/^Edit/));
   const sheet = screen.getByRole("dialog", { name: "Edit intervals" });
-  expect(within(sheet).getByText("Block 2 of 3 · intervals · 48:00 total")).toBeTruthy();
+  expect(within(sheet).getByText("Block 2 of 3 · intervals")).toBeTruthy();
   fireEvent.click(inSheet("More repeats"));
   fireEvent.click(inSheet("Save changes"));
   await noSheet();

@@ -130,7 +130,7 @@ test("the first block is added through the block types and the block's details",
     "Z4Threshold 186–215 W",
     "Z5VO2max 216–246 W",
     "Z6Anaerobic 247+ W",
-    "Intervals Repeat work + recovery",
+    "Intervals Repeat 2 to 6 steps",
     "Cool-down Power ramps down",
   ]);
 
