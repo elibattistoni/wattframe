@@ -1,0 +1,130 @@
+/* "Next" of the planned Ride view (direction B of "Ride v2", specs section 4). */
+
+.next {
+  padding: 12px var(--gutter) 0;
+}
+
+.label {
+  margin: 0 0 6px;
+  font: var(--text-field);
+  color: var(--color-text-muted);
+}
+
+/* Sideways only; a scroll that reaches the end is not passed on to the page. */
+.scroller {
+  height: 40px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  /* The row moves itself back: a smooth scroll of the browser's own would slow every step. */
+  scroll-behavior: auto;
+}
+
+.scroller::-webkit-scrollbar {
+  display: none;
+}
+
+.scroller:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+/* Blocks beyond an edge: its last 24 px fade to 45 %. A mask uses only the alpha. */
+.scroller[data-right] {
+  mask-image: linear-gradient(90deg, var(--color-bg) calc(100% - 24px), var(--mask-faded));
+}
+
+.scroller[data-left] {
+  mask-image: linear-gradient(90deg, var(--mask-faded), var(--color-bg) 24px);
+}
+
+.scroller[data-left][data-right] {
+  mask-image: linear-gradient(
+    90deg,
+    var(--mask-faded),
+    var(--color-bg) 24px,
+    var(--color-bg) calc(100% - 24px),
+    var(--mask-faded)
+  );
+}
+
+.track {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  gap: 8px;
+  width: max-content;
+}
+
+/* Plain, read-only: no box. The widths keep one block cut at the edge when the row scrolls. */
+.block {
+  flex: none;
+  width: 92px;
+  height: 40px;
+  display: flex;
+  gap: var(--space-2);
+}
+
+.mark {
+  flex: none;
+  width: 4px;
+  border-radius: 2px;
+}
+
+.text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.length {
+  font: 600 15px / 1.3 var(--font-body);
+}
+
+.detail {
+  font: var(--text-detail);
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The scroll line: the bar is the share of the row in view, where it is scrolled to. */
+.line {
+  position: relative;
+  display: block;
+  height: 3px;
+  margin-top: 3px;
+  border-radius: 2px;
+  background: var(--color-border);
+  visibility: hidden;
+}
+
+.line[data-shown] {
+  visibility: visible;
+}
+
+.bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 2px;
+  background: var(--color-text-muted);
+}
+
+@media (max-height: 700px) {
+  .next {
+    padding-top: 10px;
+  }
+}
+
+/* Two blocks in view and about half of a third. */
+@media (max-width: 359px) {
+  .block {
+    width: 108px;
+  }
+}
