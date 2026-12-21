@@ -699,8 +699,13 @@ test("in 24 hours the overview's frame, at its smallest, reaches the end of the 
   await overview.focus();
   await page.keyboard.press("End");
   await expect.poll(async () => (await scrollState(page)).left).toBe((await scrollState(page)).max);
-  ({ strip, frame } = await overviewBoxes(page));
-  expect(Math.abs(frame.x + frame.width - (strip.x + strip.width))).toBeLessThanOrEqual(0.5);
+  // The frame follows on the next render.
+  await expect
+    .poll(async () => {
+      ({ strip, frame } = await overviewBoxes(page));
+      return Math.abs(frame.x + frame.width - (strip.x + strip.width));
+    })
+    .toBeLessThanOrEqual(0.5);
 });
 
 test("after a save empties the Builder, the next long workout opens at its start", async ({
@@ -777,6 +782,17 @@ test("with the Blocks button and the Undo message, the totals scroll clear of it
   const totals = await boxOf(page.getByText(/^Total 54:10/));
   expect(totals.y + totals.height).toBeLessThanOrEqual(message.y + 1);
   expect((await boxOf(list)).height).toBeGreaterThanOrEqual(44);
+  // All of its 44 px take its own taps: the strip's slider stops above it.
+  const target = await boxOf(list);
+  // (Less than a px at its foot may be lost to the rounding of the scroll position.)
+  for (const y of [target.y + 1, target.y + target.height - 2]) {
+    const hit = await page.evaluate(
+      ([x, at]) =>
+        document.elementFromPoint(x as number, at as number)?.closest("button")?.textContent,
+      [target.x + target.width / 2, y],
+    );
+    expect(hit).toBe("Blocks");
+  }
   await list.tap();
   await expect(sheet(page)).toHaveAccessibleName("Blocks");
 });
