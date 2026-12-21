@@ -61,8 +61,14 @@ function over(box: Box, width: number): React.CSSProperties {
   };
 }
 
-/** Where the graph was scrolled to: kept while the app is open, and the Builder left. */
-let keptScroll = 0;
+/**
+ * Where the graph was scrolled to, kept while the app is open and the Builder left, with
+ * the blocks it was scrolled over: other blocks (an import, Edit or Duplicate, an emptied
+ * Builder) open at the start.
+ */
+const kept = { left: 0, blocks: "" };
+const keyOf = (blocks: readonly Block[]) => JSON.stringify(blocks);
+const keptFor = (blocks: readonly Block[]) => (kept.blocks === keyOf(blocks) ? kept.left : 0);
 
 /** A block narrower than this many px is hard to tap: the Blocks button lists them all. */
 const TAP_WIDTH = 44;
@@ -128,7 +134,13 @@ export function WorkoutGraph({
   const graph = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState<number>(GRAPH.width);
-  const [scroll, setScroll] = useState(keptScroll);
+  // Where to open, worked out before this graph's effects record its own blocks.
+  const [opensAt] = useState(() => keptFor(blocks));
+  const [scroll, setScroll] = useState(opensAt);
+  // An edit or an add keeps the place: the kept scroll follows the blocks while shown.
+  useLayoutEffect(() => {
+    kept.blocks = keyOf(blocks);
+  }, [blocks]);
   useLayoutEffect(() => {
     const element = graph.current;
     if (!element || typeof ResizeObserver === "undefined") return;
@@ -171,11 +183,13 @@ export function WorkoutGraph({
       return;
     }
     restored.current = true;
-    element.scrollLeft = keptScroll;
-    // A graph that cannot scroll as far (an empty one) stops short, without a scroll event:
-    // keep what the scroller really shows.
-    keptScroll = element.scrollLeft;
-    setScroll(keptScroll);
+    element.scrollLeft = opensAt;
+    // A graph that cannot scroll as far stops short, without a scroll event: keep what the
+    // scroller really shows.
+    kept.left = element.scrollLeft;
+    setScroll(kept.left);
+    // Once, when the width is known.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [width]);
 
   function scrollTo(left: number) {
@@ -302,8 +316,8 @@ export function WorkoutGraph({
           width: `${(line.window / GRAPH.width) * 100}%`,
         }}
         onScroll={(event) => {
-          keptScroll = event.currentTarget.scrollLeft;
-          setScroll(keptScroll);
+          kept.left = event.currentTarget.scrollLeft;
+          setScroll(kept.left);
         }}
       >
         <div className={styles.content} style={{ width: `${line.content * unit}px` }}>

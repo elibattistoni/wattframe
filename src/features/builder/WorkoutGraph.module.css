@@ -10,7 +10,7 @@
 /*
  * On a 360 × 728 view the overview strip, the totals and the "Block moved · Undo" message
  * just fit above Save with 12 px here (with the Blocks button too, the view scrolls about
- * 12 px). Shorter screens scroll under the sticky Save area.
+ * 18 px). Shorter screens scroll under the sticky Save area.
  */
 @media (max-height: 760px) {
   .graph {
@@ -325,16 +325,6 @@
 
 .strip + .totals[data-listed] {
   margin-top: 6px;
-}
-
-/*
- * The Blocks button keeps its 44 px target but lets 6 px of it hang over the gap under the
- * strip, so the row is 6 px shorter. Over the strip's slider, the button wins.
- */
-.totals[data-listed] > button {
-  position: relative;
-  z-index: 1;
-  margin-top: -6px;
 }
 
 @media (max-height: 620px) {
