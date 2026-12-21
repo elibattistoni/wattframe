@@ -64,14 +64,15 @@ export function RideView({ onSaved, plan, onOpenDevices, bluetooth }: RideViewPr
   }, [ending]);
 
   const viewRef = useRef<HTMLDivElement>(null);
-  // Show the reason for a hold even from deep in the history. Once on hold the
-  // rider can scroll again without engine updates pulling the view back up.
-  const freeRideOnHold = state?.mode === "free" && state.state === "hold";
+  // Show the reason for a hold even from deep in the history ("This ride so far", or a
+  // planned ride's "Completed blocks"). Once on hold the rider can scroll again without
+  // engine updates pulling the view back up.
+  const rideOnHold = state?.state === "hold";
   useLayoutEffect(() => {
-    if (!freeRideOnHold) return;
+    if (!rideOnHold) return;
     const main = viewRef.current?.closest("main");
     if (main) main.scrollTop = 0;
-  }, [freeRideOnHold]);
+  }, [rideOnHold]);
 
   // When the ride starts, ends or is replaced by another, the control that had the focus is gone with the view it
   // was on. The focus moves to the title of the view that took its place, unless the rider
