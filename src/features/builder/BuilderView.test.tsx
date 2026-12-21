@@ -154,7 +154,8 @@ test("the first block is added through the block types and the block's details",
   expect(blockNames()).toEqual(["Block 1 of 1: Z2 Endurance, 135 W, 10:00"]);
   expect(
     screen.getByRole("group", {
-      name: "Workout graph: 1 block, 10:00 in total. Scrolls sideways.",
+      // It fits the window: nothing to scroll, so nothing said about it.
+      name: "Workout graph: 1 block, 10:00 in total.",
     }),
   ).toBeTruthy();
   expect(savedBlocks(store)).toEqual([steady(135, 600)]);

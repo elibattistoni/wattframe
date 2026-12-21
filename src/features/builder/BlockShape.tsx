@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { memo, useId } from "react";
 import { isIntervals, isRamp, type Block, type RampType } from "../../domain/workout";
 import type { ZoneId } from "../../domain/zones";
 import { GRAPH, type BlockBox } from "./graph";
@@ -41,7 +41,13 @@ function groupLabel(repeats: number, width: number): string | null {
  * to the zone it ends in, as on the design board. Intervals are a bar for every work and
  * every recovery, each in its zone's colour.
  */
-export function BlockShape({ block, box, zones, base, grouped }: BlockShapeProps) {
+export const BlockShape = memo(function BlockShape({
+  block,
+  box,
+  zones,
+  base,
+  grouped,
+}: BlockShapeProps) {
   if (isIntervals(block)) {
     const outer = { x: box.x - GROUP_MARGIN, width: box.width + 2 * GROUP_MARGIN };
     const from = Math.max(outer.x, grouped?.visible[0] ?? 0);
@@ -99,7 +105,7 @@ export function BlockShape({ block, box, zones, base, grouped }: BlockShapeProps
     );
   }
   return <RampShape type={block.type} box={box} zones={zones} base={base} />;
-}
+});
 
 /** The same slope and zone colours at graph and thumbnail sizes. */
 export function RampShape({

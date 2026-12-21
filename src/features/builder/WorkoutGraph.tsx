@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { SmallButton } from "../../ui/Button";
 import {
   blockSeconds,
@@ -139,15 +139,25 @@ export function WorkoutGraph({
     return () => observer.disconnect();
   }, []);
 
-  const line = timeline(blocks, width);
+  // Nothing of the drawing depends on the scroll but the intervals labels and the strip's
+  // frame: worked out once per change of the blocks or of the width.
+  const line = useMemo(() => timeline(blocks, width), [blocks, width]);
+  const ticks = useMemo(() => timeTicks(line), [line]);
+  const boxes = useMemo(() => blockBoxes(blocks, line.perSecond), [blocks, line]);
+  const slot = useMemo(() => slotBox(blocks, line), [blocks, line]);
+  const zones = useMemo(
+    () =>
+      blocks.map((block) => {
+        const { start, end } = zonesOfEnds(block, ftp ?? NO_FTP);
+        return { start: start.id, end: end.id };
+      }),
+    [blocks, ftp],
+  );
   const { unit } = line;
   const windowPx = line.window * unit;
   const maxScroll = Math.max(0, (line.content - line.window) * unit);
   const scrolls = maxScroll > 0.5;
   const at = Math.min(scroll, maxScroll);
-  const ticks = timeTicks(line);
-  const boxes = blockBoxes(blocks, line.perSecond);
-  const slot = slotBox(blocks, line);
   const labelSize = Math.max(LABEL_SIZE, LABEL_MIN_PX / unit);
   const needsList = boxes.some((box) => box.width * unit < TAP_WIDTH);
 
@@ -162,6 +172,10 @@ export function WorkoutGraph({
     }
     restored.current = true;
     element.scrollLeft = keptScroll;
+    // A graph that cannot scroll as far (an empty one) stops short, without a scroll event:
+    // keep what the scroller really shows.
+    keptScroll = element.scrollLeft;
+    setScroll(keptScroll);
   }, [width]);
 
   function scrollTo(left: number) {
@@ -175,13 +189,19 @@ export function WorkoutGraph({
     }
   }
 
-  /** Brings a block on screen, in the middle of the window, if any of it is off screen. */
+  /**
+   * Brings a block on screen, in the middle of the window, unless enough of it is there
+   * already: all of it, or 44 px of a wider one (a long block never fits whole).
+   */
   function reveal(index: number) {
     const box = boxes[index];
-    if (!box) return;
+    const element = scroller.current;
+    if (!box || !element) return;
     const left = box.x * unit;
     const wide = box.width * unit;
-    if (left >= at && left + wide <= at + windowPx) return;
+    const now = element.scrollLeft;
+    const shown = Math.min(left + wide, now + windowPx) - Math.max(left, now);
+    if (shown >= Math.min(wide, TAP_WIDTH) - 0.5) return;
     scrollTo(wide >= windowPx ? left : left - (windowPx - wide) / 2);
   }
 
@@ -195,14 +215,11 @@ export function WorkoutGraph({
   }, [added]);
 
   const ranges = ftp === null ? null : zoneRanges(ftp);
-  const zonesOf = (block: Block) => {
-    const { start, end } = zonesOfEnds(block, ftp ?? NO_FTP);
-    return { start: start.id, end: end.id };
-  };
   const label =
     blocks.length === 0
       ? "Empty workout graph"
-      : `Workout graph: ${blocks.length} ${blocks.length === 1 ? "block" : "blocks"}, ${formatDuration(total)} in total. Scrolls sideways.`;
+      : `Workout graph: ${blocks.length} ${blocks.length === 1 ? "block" : "blocks"}, ${formatDuration(total)} in total.` +
+        (scrolls ? " Scrolls sideways." : "");
   const fade = !scrolls
     ? undefined
     : at > 1 && at < maxScroll - 1
@@ -325,9 +342,10 @@ export function WorkoutGraph({
                 key={index}
                 block={blocks[index] as Block}
                 box={box}
-                zones={zonesOf(blocks[index] as Block)}
+                zones={zones[index] as BlockZones}
                 base={GRAPH.base}
-                grouped={{ visible, unit }}
+                // Only an intervals label follows the scroll: the other shapes stay as drawn.
+                grouped={isIntervals(blocks[index] as Block) ? { visible, unit } : undefined}
               />
             ))}
           </svg>
@@ -390,7 +408,7 @@ export function WorkoutGraph({
           rx={4 / unit}
         />
         <text
-          className={styles.ftpLabel}
+          className={styles.ftpChipLabel}
           x={chipRight - 4 / unit}
           y={yOfPower(1) - 4 / unit - labelSize * 0.25}
           textAnchor="end"
@@ -410,7 +428,7 @@ export function WorkoutGraph({
           line={line}
           at={at}
           maxScroll={maxScroll}
-          zonesOf={zonesOf}
+          zones={zones}
           onScrollTo={(left) => {
             if (scroller.current) scroller.current.scrollLeft = left;
           }}
@@ -437,13 +455,15 @@ export function WorkoutGraph({
   );
 }
 
+type BlockZones = { start: ZoneId; end: ZoneId };
+
 interface OverviewStripProps {
   blocks: readonly Block[];
   line: Timeline;
   /** How far the graph is scrolled, in px, and how far it can be. */
   at: number;
   maxScroll: number;
-  zonesOf: (block: Block) => { start: ZoneId; end: ZoneId };
+  zones: readonly BlockZones[];
   onScrollTo: (left: number) => void;
 }
 
@@ -451,13 +471,12 @@ interface OverviewStripProps {
  * The whole workout, small, under the graph, with a frame around the part on screen.
  * Dragging the frame scrolls the graph: it is a slider, so the arrow keys move it too.
  */
-function OverviewStrip({ blocks, line, at, maxScroll, zonesOf, onScrollTo }: OverviewStripProps) {
+function OverviewStrip({ blocks, line, at, maxScroll, zones, onScrollTo }: OverviewStripProps) {
   const windowPx = line.window * line.unit;
-  const share = line.window / line.content;
-  const frame = Math.max(FRAME_MIN_PX, windowPx * share);
-  // The strip's 20 px show the plot's 168 units: a block 2 px tall needs this many.
-  const plot = GRAPH.base - GRAPH.top;
-  const boxes = blockBoxes(blocks, line.perSecond, (STRIP_MIN_PX * plot) / STRIP_PLOT_PX);
+  const frame = Math.max(FRAME_MIN_PX, (windowPx * line.window) / line.content);
+  // Where the frame is: the slider's thumb, as wide as the frame, so a drag that starts on
+  // the frame moves it from where it is, and its two ends are the two ends of the strip.
+  const left = maxScroll > 0 ? ((windowPx - frame) * at) / maxScroll : 0;
   const seconds = (px: number) => Math.round(px / line.unit / line.perSecond);
   const total = totalSeconds(blocks);
   const from = seconds(at);
@@ -466,26 +485,15 @@ function OverviewStrip({ blocks, line, at, maxScroll, zonesOf, onScrollTo }: Ove
     <div
       className={styles.strip}
       data-overview
-      style={{ marginLeft: `${6 + GRAPH.left * line.unit}px`, width: `${windowPx}px` }}
+      style={
+        {
+          marginLeft: `${6 + GRAPH.left * line.unit}px`,
+          width: `${windowPx}px`,
+          "--frame": `${frame}px`,
+        } as React.CSSProperties
+      }
     >
-      <svg
-        viewBox={`0 ${GRAPH.top} ${line.content} ${plot}`}
-        preserveAspectRatio="none"
-        width="100%"
-        height={STRIP_PLOT_PX}
-        aria-hidden="true"
-        className={styles.stripDrawing}
-      >
-        {boxes.map((box, index) => (
-          <BlockShape
-            key={index}
-            block={blocks[index] as Block}
-            box={box}
-            zones={zonesOf(blocks[index] as Block)}
-            base={GRAPH.base}
-          />
-        ))}
-      </svg>
+      <StripDrawing blocks={blocks} line={line} zones={zones} />
       <input
         type="range"
         className={styles.stripRange}
@@ -500,8 +508,39 @@ function OverviewStrip({ blocks, line, at, maxScroll, zonesOf, onScrollTo }: Ove
       <div
         aria-hidden="true"
         className={styles.frame}
-        style={{ left: `${Math.min(windowPx - frame, at * share)}px`, width: `${frame}px` }}
+        style={{ left: `${left}px`, width: `${frame}px` }}
       />
     </div>
   );
 }
+
+/** The strip's small blocks: drawn again only when the blocks or the width change. */
+const StripDrawing = memo(function StripDrawing({
+  blocks,
+  line,
+  zones,
+}: Pick<OverviewStripProps, "blocks" | "line" | "zones">) {
+  // The strip's 20 px show the plot's 168 units: a block 2 px tall needs this many.
+  const plot = GRAPH.base - GRAPH.top;
+  const boxes = blockBoxes(blocks, line.perSecond, (STRIP_MIN_PX * plot) / STRIP_PLOT_PX);
+  return (
+    <svg
+      viewBox={`0 ${GRAPH.top} ${line.content} ${plot}`}
+      preserveAspectRatio="none"
+      width="100%"
+      height={STRIP_PLOT_PX}
+      aria-hidden="true"
+      className={styles.stripDrawing}
+    >
+      {boxes.map((box, index) => (
+        <BlockShape
+          key={index}
+          block={blocks[index] as Block}
+          box={box}
+          zones={zones[index] as BlockZones}
+          base={GRAPH.base}
+        />
+      ))}
+    </svg>
+  );
+});

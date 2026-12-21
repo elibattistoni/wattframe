@@ -9,7 +9,8 @@
 
 /*
  * On a 360 × 728 view the overview strip, the totals and the "Block moved · Undo" message
- * just fit above Save with 12 px here. Shorter screens scroll under the sticky Save area.
+ * just fit above Save with 12 px here (with the Blocks button too, the view scrolls about
+ * 12 px). Shorter screens scroll under the sticky Save area.
  */
 @media (max-height: 760px) {
   .graph {
@@ -107,9 +108,16 @@
   fill: var(--color-chip-backdrop);
 }
 
-.ftpLabel {
+.ftpChipLabel {
   fill: var(--color-text-secondary);
   font-variant-numeric: tabular-nums;
+}
+
+/* The planned workout's profile (ProfileGraph.tsx) writes "FTP" over its line. */
+.ftpLabel {
+  font-size: 11.5px;
+  fill: var(--color-text-secondary);
+  opacity: 0.8;
 }
 
 /* The window on the time axis: the blocks, the slot and the time marks scroll sideways in it. */
@@ -129,6 +137,11 @@
 
 /* A side with more of the workout fades over its last 24 px. */
 .fadeEnd {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    var(--mask-opaque) calc(100% - 24px),
+    var(--mask-faded) 100%
+  );
   mask-image: linear-gradient(
     to right,
     var(--mask-opaque) calc(100% - 24px),
@@ -137,10 +150,18 @@
 }
 
 .fadeStart {
+  -webkit-mask-image: linear-gradient(to right, var(--mask-faded) 0, var(--mask-opaque) 24px);
   mask-image: linear-gradient(to right, var(--mask-faded) 0, var(--mask-opaque) 24px);
 }
 
 .fadeBoth {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    var(--mask-faded) 0,
+    var(--mask-opaque) 24px,
+    var(--mask-opaque) calc(100% - 24px),
+    var(--mask-faded) 100%
+  );
   mask-image: linear-gradient(
     to right,
     var(--mask-faded) 0,
@@ -246,6 +267,23 @@
   opacity: 0;
   cursor: grab;
   touch-action: none;
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+}
+
+/* The thumb is as wide as the frame it stands for. */
+.stripRange::-webkit-slider-thumb {
+  width: var(--frame);
+  height: 44px;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+.stripRange::-moz-range-thumb {
+  width: var(--frame);
+  height: 44px;
+  border: 0;
 }
 
 /* The part of the workout on screen. */
@@ -287,6 +325,16 @@
 
 .strip + .totals[data-listed] {
   margin-top: 6px;
+}
+
+/*
+ * The Blocks button keeps its 44 px target but lets 6 px of it hang over the gap under the
+ * strip, so the row is 6 px shorter. Over the strip's slider, the button wins.
+ */
+.totals[data-listed] > button {
+  position: relative;
+  z-index: 1;
+  margin-top: -6px;
 }
 
 @media (max-height: 620px) {
