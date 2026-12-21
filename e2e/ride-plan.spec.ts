@@ -8,8 +8,12 @@ const bottomBar = (page: Page) => page.getByRole("navigation", { name: "Main" })
 const backToRide = (page: Page) => page.getByRole("banner").getByRole("button", { name: "Ride" });
 const chosen = (page: Page) => page.getByRole("region", { name: "Selected workout" });
 const startWorkout = (page: Page) => page.getByRole("button", { name: "Start workout" });
-const blockRows = (page: Page) =>
-  page.getByRole("list", { name: "Workout blocks" }).getByRole("listitem");
+/** The NOW band: the block being ridden. */
+const band = (page: Page) => page.locator('[aria-current="step"]');
+const nextRows = (page: Page) =>
+  page.getByRole("list", { name: "Next blocks" }).getByRole("listitem");
+const completedRows = (page: Page) =>
+  page.getByRole("region", { name: "Completed blocks" }).getByRole("listitem");
 
 async function goTo(page: Page, name: string) {
   await bottomBar(page).getByRole("button", { name }).tap();
@@ -65,8 +69,8 @@ test("Start workout on a planned workout opens the Ride ready view with it and i
   await startWorkout(page).tap();
   await expect(page.getByRole("heading", { name: "Tempo" })).toBeVisible();
   await expect(page.getByText("Block 1 of 3")).toBeVisible();
-  await expect(blockRows(page)).toHaveCount(3);
-  await expect(blockRows(page).first()).toHaveAttribute("aria-current", "step");
+  await expect(band(page)).toHaveText(/^NOW10:00 · Z1\d+ WBlock ends in/);
+  await expect(nextRows(page)).toHaveCount(2);
   await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
   await expect(bottomBar(page)).toHaveCount(0);
 });
@@ -85,17 +89,16 @@ test("a planned workout is ridden block by block, and saved when its last block 
   await startWorkout(page).tap();
 
   // Recovery, Tempo, Recovery: 10 minutes each at 205 W.
-  await expect(blockRows(page)).toHaveText([
-    /^NOW10:00 · Z1\d+ W$/,
-    /^10:00\d+ W$/,
-    /^10:00\d+ W$/,
-  ]);
+  await expect(band(page)).toHaveText(/^NOW10:00 · Z1\d+ WBlock ends in/);
+  await expect(nextRows(page)).toHaveText([/^10:00\d+ W$/, /^10:00\d+ W$/]);
   await expect(page.getByText("Block ends in")).toBeVisible();
 
   await page.clock.runFor("10:02");
   await expect(page.getByText("Block 2 of 3")).toBeVisible();
-  await expect(blockRows(page).nth(0)).toHaveText(/^10:00\d+ WDone$/);
-  await expect(blockRows(page).nth(1)).toHaveAttribute("aria-current", "step");
+  await expect(band(page)).toHaveText(/^NOW10:00 · Z3\d+ WBlock ends in/);
+  await expect(nextRows(page)).toHaveCount(1);
+  // The block ridden is listed below Pause, with the power ridden in it.
+  await expect(completedRows(page)).toHaveText([/^Z1\d+ W10:00avg (\d+ W|—)$/]);
   await expect(page.getByText(/Target \d+ W/)).toBeVisible();
   await expect(
     page.getByRole("img", { name: /Workout progress: 10:0\d of 30:00 done/ }),
@@ -210,16 +213,103 @@ for (const size of [
       .tap();
     await startWorkout(page).tap();
 
-    await expect(blockRows(page)).toHaveCount(5);
+    await expect(nextRows(page)).toHaveCount(4);
     await page.screenshot({ path: `test-results/ride-plan-${size.width}.png` });
     const pause = page.getByRole("button", { name: "Pause" });
     // On the design's 360 × 728 everything fits; a shorter phone scrolls down to Pause.
     if (size.height < 728) await pause.scrollIntoViewIfNeeded();
     await expect(pause).toBeInViewport({ ratio: 1 });
-    await expect(page.getByRole("img", { name: /Workout progress/ })).toBeInViewport();
+    // On a phone lower than 700 px the graph goes below Pause, reached by scrolling.
+    const graph = page.getByRole("img", { name: /Workout progress/ });
+    if (size.height <= 700) await graph.scrollIntoViewIfNeeded();
+    await expect(graph).toBeInViewport();
     // The name is cut with an ellipsis rather than run off the side.
     const name = page.getByRole("heading", { name: LONG_NAME });
     await expect(name).toBeVisible();
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow).toBe(0);
+  });
+}
+
+/** Thirteen blocks, as the 1-hour ride with "3×2' Tempo" had (WF-65). */
+const THIRTEEN = [
+  /Recovery/,
+  /Endurance/,
+  /Tempo/,
+  /Recovery/,
+  /Tempo/,
+  /Recovery/,
+  /Tempo/,
+  /Recovery/,
+  /Threshold/,
+  /Recovery/,
+  /Threshold/,
+  /Recovery/,
+  /Recovery/,
+];
+
+for (const size of [
+  { width: 360, height: 728 },
+  { width: 320, height: 568 },
+]) {
+  test(`at ${size.width} × ${size.height} a 13-block workout has the NOW band, the Next row, power and Pause on one screen`, async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await page.clock.install();
+    await page.setViewportSize(size);
+    await openWithWorkouts(page);
+    await saveWorkout(page, "Thirteen", THIRTEEN);
+    await goTo(page, "Ride");
+    await page.getByRole("tab", { name: "Planned workout" }).tap();
+    await page
+      .getByRole("list", { name: "Recent planned workouts" })
+      .getByRole("button", { name: /^Thirteen/ })
+      .tap();
+    await startWorkout(page).tap();
+    await expect(nextRows(page)).toHaveCount(12);
+
+    const pause = page.getByRole("button", { name: "Pause" });
+    const onOneScreen = async () => {
+      // Nothing scrolled: the first screen as the ride opens it.
+      expect(await page.evaluate(() => document.querySelector("main")?.scrollTop ?? 0)).toBe(0);
+      await expect(page.getByText("Power", { exact: true })).toBeInViewport({ ratio: 1 });
+      await expect(band(page)).toBeInViewport({ ratio: 1 });
+      await expect(pause).toBeInViewport({ ratio: 1 });
+    };
+    await onOneScreen();
+    // The row itself is in view; its blocks run on past the edge, to be swiped.
+    await expect(page.getByRole("list", { name: "Next blocks" }).locator("..")).toBeInViewport({
+      ratio: 1,
+    });
+    // The graph has its place above Pause only on the design's height.
+    if (size.height >= 728) {
+      await expect(page.getByRole("img", { name: /Workout progress/ })).toBeInViewport({
+        ratio: 1,
+      });
+    }
+    // The room left above Pause (specs section 8: about 7 px at 360 × 728, about 9 at 320 × 568).
+    const spare = await pause.evaluate(
+      (button) =>
+        button.parentElement?.previousElementSibling?.getBoundingClientRect().height ?? -1,
+    );
+    test.info().annotations.push({ type: "spare height", description: `${spare} px` });
+    expect(spare).toBeGreaterThanOrEqual(0);
+    await page.screenshot({ path: `test-results/ride-plan-13-${size.width}.png` });
+
+    // Near the end: blocks completed below Pause, and on the last block no Next row.
+    await page.clock.runFor("01:50:30");
+    await expect(page.getByText("Block 12 of 13")).toBeVisible();
+    await expect(nextRows(page)).toHaveCount(1);
+    await onOneScreen();
+    await page.clock.runFor("10:00");
+    await expect(page.getByText("Block 13 of 13")).toBeVisible();
+    await expect(page.getByRole("list", { name: "Next blocks" })).toHaveCount(0);
+    await onOneScreen();
+    await expect(completedRows(page)).toHaveCount(12);
+    await page.screenshot({ path: `test-results/ride-plan-13-last-${size.width}.png` });
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
@@ -267,7 +357,7 @@ for (const size of [
       }),
     );
     expect(spills).toEqual([]);
-    // One value a row under 360 px; from 360 px the design's two columns.
+    // Two columns at every width ("Ride v2", WF-66): the power row no longer shares its width.
     const columns = await page
       .getByText("Workout left", { exact: true })
       .evaluate(
@@ -275,6 +365,6 @@ for (const size of [
           getComputedStyle(label.closest("dl") as HTMLElement).gridTemplateColumns.split(" ")
             .length,
       );
-    expect(columns).toBe(size.width < 360 ? 1 : 2);
+    expect(columns).toBe(2);
   });
 }
