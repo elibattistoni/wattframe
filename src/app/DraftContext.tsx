@@ -4,17 +4,18 @@ import { emptyDraft, saveDraft, type Draft } from "../storage/draftFile";
 import type { FileStore } from "../storage/fileStore";
 import { newWorkoutId } from "../storage/workoutFiles";
 
-/** A block that was deleted, so that it can be put back. */
-export interface Deleted {
+/** A block that was deleted or moved, so that it can be put back. */
+export interface Undoable {
+  kind: "deleted" | "moved";
   /** The workout as it was before. */
   before: Block[];
-  /** Where the block was. */
+  /** Where the block was before. */
   index: number;
 }
 
-/** The offer to put the last deleted block back, and how far that is. */
+/** The offer to put the last deleted or moved block back, and how far that is. */
 export interface Undo {
-  deleted: Deleted;
+  change: Undoable;
   state: "ready" | "running" | "failed";
 }
 
@@ -23,14 +24,14 @@ interface DraftContextValue {
   draft: Draft;
   /**
    * Writes the new blocks to the phone, then shows them. Rejects if they could not be
-   * written. A change that deletes a block says so, and the block can then be put back;
-   * any other change ends that offer. A draft that edits a planned workout still does.
+   * written. A change that deletes or moves a block says so with `undoable`, and the block
+   * can then be put back: only the last one. Any other change ends that offer. A draft that edits a planned workout still does.
    */
-  saveBlocks: (blocks: Block[], change?: { deleted?: Deleted }) => Promise<void>;
+  saveBlocks: (blocks: Block[], change?: { undoable?: Undoable }) => Promise<void>;
   /**
    * Gives the Builder's workout its own FTP, or null to follow the Profile FTP again. Like
    * `saveBlocks`, it shows once it is written, and rejects if it is not; like any change but
-   * a deletion, it ends the offer to put a deleted block back.
+   * a deletion or a move, it ends the offer to put a block back.
    */
   saveFtp: (ftp: number | null) => Promise<void>;
   /**
@@ -44,7 +45,7 @@ interface DraftContextValue {
    */
   saving: boolean;
   undo: Undo | null;
-  /** Puts the deleted block back. Resolves to whether it is back; if not, `undo` says "failed". */
+  /** Puts the deleted or moved block back. Resolves to whether it is back; if not, `undo` says "failed". */
   putBack: () => Promise<boolean>;
   /** Ends an offer the rider did not take. One that is running or has failed stays. */
   forgetUndo: () => void;
@@ -114,7 +115,7 @@ export function DraftProvider({ store, initial, children }: DraftProviderProps) 
   /** Writes the draft `make` builds from the one before it, after the writes asked for before. */
   function write(
     make: (before: Draft) => Draft,
-    change: { deleted?: Deleted; replace?: boolean } = {},
+    change: { undoable?: Undoable; replace?: boolean } = {},
   ) {
     setPending((count) => count + 1);
     const run = lastSave.current.then(async () => {
@@ -125,7 +126,7 @@ export function DraftProvider({ store, initial, children }: DraftProviderProps) 
         const changed = !samePlan(before, next) || before.editing !== next.editing;
         written.current = next;
         setDraft(next);
-        setUndo(change.deleted ? { deleted: change.deleted, state: "ready" } : null);
+        setUndo(change.undoable ? { change: change.undoable, state: "ready" } : null);
         // Other blocks or another FTP, or blocks put in from elsewhere (Edit, Duplicate,
         // Cancel edit), even the same ones: a save of the ones before is over. The same
         // blocks built again later, or a duplicate of a saved workout, are a new workout,
@@ -143,7 +144,7 @@ export function DraftProvider({ store, initial, children }: DraftProviderProps) 
     return run;
   }
 
-  const saveBlocks = (blocks: Block[], change: { deleted?: Deleted } = {}) =>
+  const saveBlocks = (blocks: Block[], change: { undoable?: Undoable } = {}) =>
     write((before) => ({ ...before, blocks }), change);
 
   const replaceDraft = (next: Draft) => write(() => next, { replace: true });
@@ -152,13 +153,13 @@ export function DraftProvider({ store, initial, children }: DraftProviderProps) 
 
   async function putBack(): Promise<boolean> {
     if (undo === null || pending > 0) return false;
-    const { deleted } = undo;
-    setUndo({ deleted, state: "running" });
+    const { change } = undo;
+    setUndo({ change, state: "running" });
     try {
-      await saveBlocks(deleted.before);
+      await saveBlocks(change.before);
       return true;
     } catch {
-      setUndo({ deleted, state: "failed" });
+      setUndo({ change, state: "failed" });
       return false;
     }
   }
@@ -166,7 +167,7 @@ export function DraftProvider({ store, initial, children }: DraftProviderProps) 
   const forgetUndo = useCallback(() => setUndo((now) => (now?.state === "ready" ? null : now)), []);
 
   async function emptyAfterSave(): Promise<boolean> {
-    // The blocks are saved: a block deleted before that is no longer offered back.
+    // The blocks are saved: a block deleted or moved before that is no longer offered back.
     setUndo(null);
     try {
       // Empty, and no longer an edit: the edit is saved too.
