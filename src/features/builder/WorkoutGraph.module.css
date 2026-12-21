@@ -129,6 +129,8 @@
   overflow-y: hidden;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
+  /* Holding a block lifts it: no menu, no selected text. */
+  -webkit-touch-callout: none;
 }
 
 .window::-webkit-scrollbar {
@@ -187,6 +189,11 @@
   stroke-width: 1;
 }
 
+/* While a block is lifted, the others make room for it. */
+.sliding {
+  transition: transform 150ms ease-out;
+}
+
 /* The buttons over the drawing. They show nothing of their own: the bar under them does. */
 .blockButton {
   position: absolute;
@@ -195,6 +202,12 @@
   border-radius: 2px;
   background: transparent;
   cursor: pointer;
+}
+
+/* The buttons stay where the blocks were: no ring around a place the block has left. */
+.content[data-lifting] .blockButton {
+  outline: none;
+  cursor: grabbing;
 }
 
 .slot,
@@ -299,6 +312,18 @@
   border: 1.5px solid var(--color-text-secondary);
   border-radius: 6px;
   background: var(--color-strip-frame);
+  pointer-events: none;
+}
+
+/* The block that is dragged, where it is now. */
+.stripLifted {
+  position: absolute;
+  top: -2px;
+  height: 26px;
+  box-sizing: border-box;
+  border: 1.5px solid var(--color-located);
+  border-radius: 4px;
+  background: var(--color-located-fill);
   pointer-events: none;
 }
 

@@ -17,6 +17,9 @@ import { ZONES, type ZoneId } from "../../domain/zones";
  */
 export const GRAPH = { width: 381, height: 198, left: 34, right: 322, top: 8, base: 176 } as const;
 
+/** The faint box the Builder draws behind the rounds of intervals starts here. */
+export const INTERVALS_TOP = GRAPH.top + 6;
+
 /** How tall the FTP is: the board draws the FTP line at y 48.4. */
 const FTP_HEIGHT = 127.6;
 /** The empty slot is at least this tall, so it stays easy to tap (55 units give 44 px on a 320 px screen). */
@@ -30,6 +33,16 @@ export interface Box {
   y: number;
   width: number;
   height: number;
+}
+
+/** A place on a drawing `width` units wide as a share of its size, for an element laid over it. */
+export function over(box: Box, width: number) {
+  return {
+    left: `${(box.x / width) * 100}%`,
+    top: `${(box.y / GRAPH.height) * 100}%`,
+    width: `${(box.width / width) * 100}%`,
+    height: `${(box.height / GRAPH.height) * 100}%`,
+  };
 }
 
 /** One step of one round of an intervals block, as it is drawn. */

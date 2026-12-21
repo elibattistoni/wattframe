@@ -1,0 +1,73 @@
+/* A block being dragged to another place: board 2.1 to 2.4 of Builder v3. */
+.landing,
+.lifted {
+  position: absolute;
+  pointer-events: none;
+}
+
+/* Where the block would land: the look of the + slot. It slides there with the others. */
+.landing {
+  box-sizing: border-box;
+  border: 1.5px dashed var(--color-border-dashed);
+  border-radius: 6px;
+  background: var(--color-slot);
+  transition: left 150ms ease-out;
+}
+
+.lifted {
+  transform: translateY(-4px);
+  filter: drop-shadow(var(--shadow-lifted));
+}
+
+/* The faint box behind the rounds of intervals reaches past them. */
+.shape {
+  display: block;
+  overflow: visible;
+}
+
+/* A 2 px ring whose outer edge is 4 px outside the block; at the bottom, over the base line. */
+.ring {
+  position: absolute;
+  inset: -4px -4px -2px;
+  border: 2px solid var(--color-lifted);
+  border-radius: 6px;
+}
+
+.chip {
+  position: absolute;
+  box-sizing: border-box;
+  height: 26px;
+  padding: 0 9px;
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--color-border-bright);
+  border-radius: 8px;
+  background: var(--color-selected);
+  box-shadow: var(--shadow-message);
+  color: var(--color-text);
+  font: var(--text-detail);
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.edge {
+  position: absolute;
+  width: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text);
+  pointer-events: none;
+}
+
+.edgeStart {
+  background: linear-gradient(to right, var(--color-edge-light), var(--color-edge-light-end));
+}
+
+.edgeEnd {
+  transform: translateX(-100%);
+  background: linear-gradient(to left, var(--color-edge-light), var(--color-edge-light-end));
+}

@@ -7,6 +7,8 @@ interface MessageProps {
   text: string | null;
   /** More about it, in a lighter weight: "5×3′ VO2max is in Planned". */
   detail?: string;
+  /** The end of the text that only a screen reader needs: "to place 4 of 7". */
+  spoken?: string;
   /** "problem" when the text says that something did not work. */
   tone?: "done" | "problem";
   /** A way back, such as "Undo". */
@@ -24,7 +26,14 @@ interface MessageProps {
  * text when it appears. A screen reader announces a status line that changes, not one
  * that arrives with its text: a message that comes with the view is shown a frame later.
  */
-export function Message({ text, detail, tone = "done", action, placement = "view" }: MessageProps) {
+export function Message({
+  text,
+  detail,
+  spoken,
+  tone = "done",
+  action,
+  placement = "view",
+}: MessageProps) {
   const [placed, setPlaced] = useState(text === null);
   useEffect(() => {
     if (placed) return;
@@ -43,6 +52,7 @@ export function Message({ text, detail, tone = "done", action, placement = "view
           ) : null}
           <span className={styles.text}>
             <strong>{text}</strong>
+            {spoken ? <span className="visually-hidden"> {spoken}</span> : null}
             {detail ? <span className={styles.detail}> · {detail}</span> : null}
           </span>
           {action ? (

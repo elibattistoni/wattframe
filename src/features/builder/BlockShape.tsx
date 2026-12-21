@@ -1,6 +1,6 @@
 import { memo, useId } from "react";
 import { isIntervals, isRamp, type Block, type RampType } from "../../domain/workout";
-import { GRAPH, type BlockBox, type BlockZones } from "./graph";
+import { GRAPH, INTERVALS_TOP, type BlockBox, type BlockZones } from "./graph";
 import styles from "./WorkoutGraph.module.css";
 
 interface BlockShapeProps {
@@ -59,9 +59,9 @@ export const BlockShape = memo(function BlockShape({
           <rect
             className={styles.intervalsBox}
             x={outer.x}
-            y={GRAPH.top + 6}
+            y={INTERVALS_TOP}
             width={outer.width}
-            height={base - GRAPH.top - 6}
+            height={base - INTERVALS_TOP}
             rx={4}
           />
         ) : null}
