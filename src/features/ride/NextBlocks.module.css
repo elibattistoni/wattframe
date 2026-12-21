@@ -25,7 +25,16 @@
   display: none;
 }
 
+/* The focus ring is the frame's: a ring on the scroller would be cut by its mask. */
 .scroller:focus-visible {
+  outline: none;
+}
+
+.frame {
+  border-radius: 4px;
+}
+
+.frame:has(> .scroller:focus-visible) {
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
@@ -59,7 +68,9 @@
 }
 
 /* Plain, read-only: no box. The widths keep one block cut at the edge when the row scrolls. */
+/* Read-only, and never a touch's target: one removed at a block change would lose the touch's end. */
 .block {
+  pointer-events: none;
   flex: none;
   width: 92px;
   height: 40px;
@@ -116,10 +127,9 @@
   background: var(--color-text-muted);
 }
 
-@media (max-height: 700px) {
-  .next {
-    padding-top: 10px;
-  }
+/* A low screen (`data-low` on the ride's section): see PlannedRide.module.css. */
+[data-low] .next {
+  padding-top: 10px;
 }
 
 /* Two blocks in view and about half of a third. */

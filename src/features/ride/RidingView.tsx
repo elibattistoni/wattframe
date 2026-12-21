@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useProfile } from "../../app/ProfileContext";
 import { useRideSettings } from "../../app/RideSettingsContext";
 import { shownRideMetrics } from "../../domain/rideMetrics";
@@ -106,6 +106,8 @@ export function RidingView({ state, bluetooth, onOpenDevices }: RidingViewProps)
       mainControl.current?.focus({ preventScroll: true });
     }
   }, [state.state]);
+
+  const focusMain = useCallback(() => mainControl.current?.focus({ preventScroll: true }), []);
 
   const nextTotals = stale ? totals : followTotals(totals, state, nextClock?.sinceMs ?? null);
   if (nextTotals !== totals) setTotals(nextTotals);
@@ -224,6 +226,7 @@ export function RidingView({ state, bluetooth, onOpenDevices }: RidingViewProps)
         className={styles.ride}
         actions={actions}
         sheets={sheets}
+        focusMain={focusMain}
       />
     );
   }

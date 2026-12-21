@@ -46,7 +46,8 @@ let reducedMotion = false;
 beforeEach(() => {
   vi.useFakeTimers();
   reducedMotion = false;
-  animate = vi.fn();
+  // A slide that can be stopped, as the browser's.
+  animate = vi.fn(() => ({ cancel: vi.fn(), addEventListener: vi.fn() }));
   Object.defineProperty(HTMLElement.prototype, "animate", { configurable: true, value: animate });
   Object.defineProperty(window, "matchMedia", {
     configurable: true,
@@ -92,15 +93,41 @@ test("5 s after the last scroll the row goes back to its start, in 400 ms", () =
 
 test("never while a finger is on the row: the 5 s start when it is lifted", () => {
   render(<NextBlocks rows={rows(3)} stepIndex={2} />);
-  fireEvent.touchStart(scroller(), { touches: [{ clientX: 200 }] });
+  fireEvent.touchStart(scroller(), { changedTouches: [{ identifier: 1 }] });
   scrollTo(200);
   act(() => vi.advanceTimersByTime(3 * RETURN_AFTER_MS));
   expect(scroller().scrollLeft).toBe(200);
 
-  fireEvent.touchEnd(scroller(), { touches: [] });
+  // Lifted away from the row: the end still arrives, on the window.
+  fireEvent.touchEnd(window, { changedTouches: [{ identifier: 1 }] });
   act(() => vi.advanceTimersByTime(RETURN_AFTER_MS - 1));
   expect(scroller().scrollLeft).toBe(200);
   act(() => vi.advanceTimersByTime(1 + RETURN_MS + 50));
+  expect(scroller().scrollLeft).toBe(0);
+});
+
+test("another finger elsewhere neither holds the row nor lets it go", () => {
+  render(<NextBlocks rows={rows(3)} stepIndex={2} />);
+  fireEvent.touchStart(scroller(), { changedTouches: [{ identifier: 1 }] });
+  scrollTo(200);
+  // A second finger, on another part of the screen, is lifted: the row's is still down.
+  fireEvent.touchEnd(window, { changedTouches: [{ identifier: 2 }] });
+  act(() => vi.advanceTimersByTime(2 * RETURN_AFTER_MS));
+  expect(scroller().scrollLeft).toBe(200);
+
+  // The row's finger is lifted while the other one stays on the screen: the 5 s start.
+  fireEvent.touchEnd(window, { changedTouches: [{ identifier: 1 }] });
+  act(() => vi.advanceTimersByTime(RETURN_AFTER_MS + RETURN_MS + 50));
+  expect(scroller().scrollLeft).toBe(0);
+});
+
+test("a finger held through a block change still lets the row go when it is lifted", () => {
+  const { rerender } = render(<NextBlocks rows={rows(3)} stepIndex={2} />);
+  fireEvent.touchStart(scroller(), { changedTouches: [{ identifier: 1 }] });
+  rerender(<NextBlocks rows={rows(4)} stepIndex={3} />);
+  scrollTo(150);
+  fireEvent.touchEnd(window, { changedTouches: [{ identifier: 1 }] });
+  act(() => vi.advanceTimersByTime(RETURN_AFTER_MS + RETURN_MS + 50));
   expect(scroller().scrollLeft).toBe(0);
 });
 
@@ -123,6 +150,9 @@ test("a block change brings the row back at once, and the blocks slide one place
   // jsdom gives the block no width: the move is the gap alone here.
   expect(frames).toEqual([{ transform: "translateX(8px)" }, { transform: "none" }]);
   expect(timing).toEqual({ duration: RETURN_MS, easing: "cubic-bezier(.2,.8,.2,1)" });
+  // A second change stops the first slide before it starts its own.
+  rerender(<NextBlocks rows={rows(5)} stepIndex={4} />);
+  expect(animate).toHaveBeenCalledTimes(2);
   // The 5 s of the earlier scroll no longer run.
   act(() => vi.advanceTimersByTime(RETURN_AFTER_MS + RETURN_MS));
   expect(scroller().scrollLeft).toBe(0);

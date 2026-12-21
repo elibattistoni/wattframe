@@ -465,3 +465,14 @@ test("the band's content rises into place at a block change, not when the view o
   act(() => fake.onState?.(riding({ stepIndex: 4, workoutMs: 2_180_000 })));
   expect(content()?.textContent).toBe("NOW4:00 · Z1103 WBlock ends in7:41");
 });
+
+test("the Next row that had the focus goes on the last block: the focus moves to Pause", async () => {
+  await renderRide(riding({ stepIndex: 6, workoutMs: 3_300_000 }));
+  const row = (nextBlocks() as HTMLElement).parentElement as HTMLElement;
+  act(() => row.focus());
+  expect(document.activeElement).toBe(row);
+
+  act(() => fake.onState?.(riding({ stepIndex: 7, stepLabel: "2", workoutMs: 3_480_000 })));
+  expect(nextBlocks()).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Pause" }));
+});

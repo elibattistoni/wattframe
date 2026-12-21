@@ -23,15 +23,22 @@ export function prefersReducedMotion(): boolean {
  * `returnNow` jumps back at once (a block change), without waiting.
  *
  * A touch is followed with touch events, not pointer events: the browser cancels the pointer
- * as soon as it takes over the scroll, while the finger is still on the row.
+ * as soon as it takes over the scroll, while the finger is still on the row. Only the
+ * touches that began on the row count, by their identifier: another finger elsewhere on the
+ * screen neither holds the row nor lets it go. Their ends are heard on the window, where
+ * they arrive even when the finger is lifted away from the row. The row's own children must
+ * not be touch targets that can be removed mid-touch (`pointer-events: none` on them), or
+ * the end would go to a removed element and never arrive.
  */
 export function useReturnAfterScroll(ref: RefObject<HTMLElement | null>): {
   returnNow: () => void;
 } {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const frame = useRef<number | null>(null);
-  /** Fingers on the row, or the mouse button held on it. */
-  const held = useRef(false);
+  /** The touches that began on the row and are still down, by identifier. */
+  const touches = useRef(new Set<number>());
+  /** The mouse button held on the row. */
+  const mouse = useRef(false);
   /** Where the row's own movement last put it: the scroll that follows is not the rider's. */
   const expected = useRef<number | null>(null);
 
@@ -63,7 +70,7 @@ export function useReturnAfterScroll(ref: RefObject<HTMLElement | null>): {
 
     function goBack() {
       timer.current = null;
-      if (!element || held.current) return;
+      if (!element || touches.current.size > 0 || mouse.current) return;
       const from = element.scrollLeft;
       if (from <= 0) return;
       if (prefersReducedMotion() || typeof requestAnimationFrame !== "function") {
@@ -94,40 +101,51 @@ export function useReturnAfterScroll(ref: RefObject<HTMLElement | null>): {
       wait();
     }
 
-    function onTouch(event: TouchEvent) {
-      held.current = event.touches.length > 0;
+    function onTouchStart(event: TouchEvent) {
+      for (const touch of Array.from(event.changedTouches)) touches.current.add(touch.identifier);
       stopMoving();
-      if (!held.current) wait();
+      stopTimer();
+    }
+
+    function onTouchEnd(event: TouchEvent) {
+      let ours = false;
+      for (const touch of Array.from(event.changedTouches)) {
+        ours = touches.current.delete(touch.identifier) || ours;
+      }
+      if (ours && touches.current.size === 0) wait();
     }
 
     function onPointerDown(event: PointerEvent) {
       if (event.pointerType !== "mouse") return;
-      held.current = true;
+      mouse.current = true;
       stopMoving();
     }
 
     function onPointerUp(event: PointerEvent) {
-      if (event.pointerType !== "mouse" || !held.current) return;
-      held.current = false;
+      if (event.pointerType !== "mouse" || !mouse.current) return;
+      mouse.current = false;
       wait();
     }
 
+    const held = touches.current;
     element.addEventListener("scroll", onScroll, { passive: true });
-    element.addEventListener("touchstart", onTouch, { passive: true });
-    element.addEventListener("touchend", onTouch, { passive: true });
-    element.addEventListener("touchcancel", onTouch, { passive: true });
+    element.addEventListener("touchstart", onTouchStart, { passive: true });
+    // A finger or the button may be lifted away from the row.
+    window.addEventListener("touchend", onTouchEnd, { passive: true });
+    window.addEventListener("touchcancel", onTouchEnd, { passive: true });
     element.addEventListener("pointerdown", onPointerDown);
-    // The button may be let go outside the row.
     window.addEventListener("pointerup", onPointerUp);
     window.addEventListener("pointercancel", onPointerUp);
     return () => {
       element.removeEventListener("scroll", onScroll);
-      element.removeEventListener("touchstart", onTouch);
-      element.removeEventListener("touchend", onTouch);
-      element.removeEventListener("touchcancel", onTouch);
+      element.removeEventListener("touchstart", onTouchStart);
+      window.removeEventListener("touchend", onTouchEnd);
+      window.removeEventListener("touchcancel", onTouchEnd);
       element.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("pointerup", onPointerUp);
       window.removeEventListener("pointercancel", onPointerUp);
+      held.clear();
+      mouse.current = false;
       stopTimer();
       stopMoving();
     };
