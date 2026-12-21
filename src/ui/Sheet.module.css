@@ -39,8 +39,11 @@
   /* A border keeps the navigation bar outside the scrolling area, even at the top.
      Use 28 px total or the bar height plus 16 px, whichever is larger. */
   border-bottom: var(--inset-bottom) solid var(--color-surface);
-  padding: 10px calc(var(--gutter) + var(--inset-right))
-    max(calc(28px - var(--inset-bottom)), var(--space-4)) calc(var(--gutter) + var(--inset-left));
+  /* Named so that buttons pinned at the bottom can fill the padding (IntervalsSheet). */
+  --sheet-right: calc(var(--gutter) + var(--inset-right));
+  --sheet-bottom: max(calc(28px - var(--inset-bottom)), var(--space-4));
+  --sheet-left: calc(var(--gutter) + var(--inset-left));
+  padding: 10px var(--sheet-right) var(--sheet-bottom) var(--sheet-left);
   border-top: 1px solid var(--color-border-strong);
   border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
   background: var(--color-surface);
@@ -125,8 +128,16 @@
   cursor: default;
 }
 
+.aside {
+  flex: none;
+}
+
 .subtitle {
   margin-top: 2px;
+}
+
+.aside,
+.subtitle {
   font: var(--text-field);
   font-weight: 400;
   color: var(--color-text-muted);

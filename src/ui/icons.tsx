@@ -196,6 +196,33 @@ export function ChevronRightIcon(props: IconProps) {
   );
 }
 
+/** On a row that opens in place. */
+export function ChevronDownIcon(props: IconProps) {
+  return (
+    <Stroke {...props}>
+      <path d="m6 9 6 6 6-6" />
+    </Stroke>
+  );
+}
+
+/** Moves something up in a list. */
+export function ArrowUpIcon(props: IconProps) {
+  return (
+    <Stroke {...props}>
+      <path d="M12 19V5M6 11l6-6 6 6" />
+    </Stroke>
+  );
+}
+
+/** Moves something down in a list. */
+export function ArrowDownIcon(props: IconProps) {
+  return (
+    <Stroke {...props}>
+      <path d="M12 5v14M6 13l6 6 6-6" />
+    </Stroke>
+  );
+}
+
 /** A link back to the view this one was opened from. */
 export function ChevronLeftIcon(props: IconProps) {
   return (
