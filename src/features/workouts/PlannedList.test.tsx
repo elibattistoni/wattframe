@@ -788,8 +788,10 @@ function intervalPreview(work: number, recovery: number, repeats: number) {
         blocks: [
           {
             type: "intervals",
-            work: { power: work, seconds: 60 },
-            recovery: { power: recovery, seconds: 60 },
+            steps: [
+              { power: work, seconds: 60 },
+              { power: recovery, seconds: 60 },
+            ],
             repeats,
           },
         ],

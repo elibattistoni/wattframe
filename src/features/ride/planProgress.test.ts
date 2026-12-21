@@ -9,8 +9,10 @@ const BLOCKS: Block[] = [
   { type: "warm-up", from: 0.45, to: 0.75, seconds: 600 },
   {
     type: "intervals",
-    work: { power: 0.9, seconds: 720 },
-    recovery: { power: 0.49, seconds: 240 },
+    steps: [
+      { power: 0.9, seconds: 720 },
+      { power: 0.49, seconds: 240 },
+    ],
     repeats: 3,
   },
   { type: "cool-down", from: 0.65, to: 0.4, seconds: 480 },

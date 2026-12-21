@@ -12,8 +12,10 @@ const blocks: Block[] = [
   {
     type: "intervals",
     repeats: 2,
-    work: { power: 0.92, seconds: 720 },
-    recovery: { power: 0.5, seconds: 240 },
+    steps: [
+      { power: 0.92, seconds: 720 },
+      { power: 0.5, seconds: 240 },
+    ],
   },
   { type: "cool-down", from: 0.6, to: 0.4, seconds: 300 },
 ];

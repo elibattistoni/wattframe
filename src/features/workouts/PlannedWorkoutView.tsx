@@ -14,7 +14,6 @@ import {
   wattsOf,
   withFtp,
   zoneOfBlock,
-  zoneOfPart,
   zonesOfEnds,
 } from "../../domain/workout";
 import { ZONES } from "../../domain/zones";
@@ -166,8 +165,8 @@ export function PlannedWorkoutView({
               );
             }
             if (isIntervals(block)) {
-              const { work, recovery, repeats } = block;
-              const zone = zoneOfPart(work, ftp);
+              const { steps, repeats } = block;
+              const { start: zone } = zonesOfEnds(block, ftp);
               return (
                 <li key={index} className={styles.block}>
                   <ZoneBadge zone={zone} size="small" />
@@ -175,12 +174,11 @@ export function PlannedWorkoutView({
                     Intervals · {repeats === 1 ? "1 round" : `${repeats} rounds`}
                   </span>
                   <span className={`${styles.blockFacts} ${styles.intervalFacts}`}>
-                    <span>
-                      {formatDuration(work.seconds)} at {wattsOf(work.power, ftp)} W
-                    </span>
-                    <span>
-                      {formatDuration(recovery.seconds)} at {wattsOf(recovery.power, ftp)} W
-                    </span>
+                    {steps.map((step, place) => (
+                      <span key={place}>
+                        {formatDuration(step.seconds)} at {wattsOf(step.power, ftp)} W
+                      </span>
+                    ))}
                   </span>
                 </li>
               );

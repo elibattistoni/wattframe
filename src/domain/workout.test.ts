@@ -12,7 +12,7 @@ import {
   clampWatts,
   expand,
   formatDuration,
-  isBlock,
+  readBlock,
   maxWatts,
   parseDuration,
   percentOfFtp,
@@ -24,6 +24,9 @@ import {
   type Block,
   type Step,
 } from "./workout";
+
+/** Whether a value read from a file is a block the app can use. */
+const isBlock = (value: unknown) => readBlock(value) !== null;
 
 interface Fixture {
   description: string;
@@ -190,14 +193,16 @@ test("a stepper moves an imported duration to the next multiple of its step", ()
   expect(stepUp(10790, 30)).toBe(10800);
 });
 
-test("an intervals block gives two steps a round, any other block one", () => {
+test("a round of two steps gives two steps, any other block one", () => {
   expect(stepCount({ type: "steady", power: 0.5, seconds: 60 })).toBe(1);
   expect(stepCount({ type: "warm-up", from: 0.4, to: 0.7, seconds: 60 })).toBe(1);
   expect(
     stepCount({
       type: "intervals",
-      work: { power: 1, seconds: 60 },
-      recovery: { power: 0.5, seconds: 60 },
+      steps: [
+        { power: 1, seconds: 60 },
+        { power: 0.5, seconds: 60 },
+      ],
       repeats: 5,
     }),
   ).toBe(10);

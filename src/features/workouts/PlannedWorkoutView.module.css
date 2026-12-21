@@ -241,7 +241,7 @@
   white-space: nowrap;
 }
 
-/* Intervals: the work above the recovery, as on the board. */
+/* Intervals: the steps of a round one above the other, as on the board. */
 .intervalFacts {
   display: flex;
   flex-direction: column;

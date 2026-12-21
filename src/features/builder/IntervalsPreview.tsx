@@ -1,4 +1,5 @@
-import { formatDuration, zoneOfWatts } from "../../domain/workout";
+import { formatDuration, roundSeconds, zoneOfWatts } from "../../domain/workout";
+import { listed } from "../../domain/words";
 import styles from "./IntervalsPreview.module.css";
 
 /** The units of the preview: as wide and tall as the ramp's, 0 W at y 62. */
@@ -7,43 +8,30 @@ const PREVIEW = { width: 326, height: 64, base: 62, top: 8, minHeight: 2 } as co
 const GAP = 2;
 
 interface IntervalsPreviewProps {
-  workWatts: number;
-  workSeconds: number;
-  recoveryWatts: number;
-  recoverySeconds: number;
+  /** The steps of one round, in the order they are ridden. */
+  steps: readonly { watts: number; seconds: number }[];
   repeats: number;
   ftp: number;
 }
 
 /**
- * The rounds as the sheet's values make them: a bar for every work and every recovery,
- * as wide as its time and as tall as its power, in its zone's colour. The higher of the
- * two powers reaches the top.
+ * The rounds as the sheet's values make them: a bar for every step of every round, as wide
+ * as its time and as tall as its power, in its zone's colour. The highest power reaches the
+ * top.
  */
-export function IntervalsPreview({
-  workWatts,
-  workSeconds,
-  recoveryWatts,
-  recoverySeconds,
-  repeats,
-  ftp,
-}: IntervalsPreviewProps) {
-  const highest = Math.max(workWatts, recoveryWatts, 1);
+export function IntervalsPreview({ steps, repeats, ftp }: IntervalsPreviewProps) {
+  const highest = Math.max(...steps.map((step) => step.watts), 1);
   const yOf = (watts: number) =>
     Math.min(
       PREVIEW.base - PREVIEW.minHeight,
       PREVIEW.base - (watts / highest) * (PREVIEW.base - PREVIEW.top),
     );
-  const round = workSeconds + recoverySeconds;
+  const round = roundSeconds(steps);
   const scale = PREVIEW.width / (round * repeats);
   // With many short bars the gaps would eat the drawing: they go when a bar is under 4 units.
-  const gap = Math.min(workSeconds, recoverySeconds) * scale >= 2 * GAP ? GAP : 0;
-  const parts = [
-    { key: "work", watts: workWatts, seconds: workSeconds, offset: 0 },
-    { key: "recovery", watts: recoveryWatts, seconds: recoverySeconds, offset: workSeconds },
-  ];
-  const work = formatDuration(workSeconds);
-  const recovery = formatDuration(recoverySeconds);
+  const shortest = Math.min(...steps.map((step) => step.seconds));
+  const gap = shortest * scale >= 2 * GAP ? GAP : 0;
+  const words = steps.map(({ watts, seconds }) => `${formatDuration(seconds)} at ${watts} watts`);
 
   return (
     <div className={styles.preview}>
@@ -51,7 +39,7 @@ export function IntervalsPreview({
         viewBox={`0 0 ${PREVIEW.width} ${PREVIEW.height}`}
         width="100%"
         role="img"
-        aria-label={`Preview: ${repeats === 1 ? "1 round" : `${repeats} rounds`} of ${work} at ${workWatts} watts and ${recovery} at ${recoveryWatts} watts`}
+        aria-label={`Preview: ${repeats === 1 ? "1 round" : `${repeats} rounds`} of ${listed(words)}`}
         className={styles.drawing}
       >
         <line
@@ -62,19 +50,19 @@ export function IntervalsPreview({
           y2={PREVIEW.base}
         />
         {Array.from({ length: repeats }, (_, index) =>
-          parts.map((part) => {
-            const x = (index * round + part.offset) * scale;
-            const y = yOf(part.watts);
+          steps.map((step, place) => {
+            const x = (index * round + roundSeconds(steps.slice(0, place))) * scale;
+            const y = yOf(step.watts);
             return (
               <rect
-                key={`${index}-${part.key}`}
+                key={`${index}-${place}`}
                 className={styles.bar}
-                data-zone={zoneOfWatts(part.watts, ftp).id}
+                data-zone={zoneOfWatts(step.watts, ftp).id}
                 x={x}
                 y={y}
-                width={part.seconds * scale - gap}
+                width={step.seconds * scale - gap}
                 height={PREVIEW.base - y}
-                rx={Math.min(2, (part.seconds * scale) / 4)}
+                rx={Math.min(2, (step.seconds * scale) / 4)}
               />
             );
           }),

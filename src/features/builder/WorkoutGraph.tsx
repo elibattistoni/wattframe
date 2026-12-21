@@ -14,10 +14,12 @@ import {
   zonesOfEnds,
   type Block,
 } from "../../domain/workout";
+import { listed } from "../../domain/words";
 import { zoneRanges } from "../../domain/zones";
 import { PlusIcon } from "../../ui/icons";
 import { BlockShape } from "./BlockShape";
 import {
+  blockZones,
   axisMinutes,
   axisTicks,
   blockBoxes,
@@ -60,7 +62,7 @@ function over(box: Box): React.CSSProperties {
 /**
  * What a block is, in words: "Z2 Endurance, 135 W, 10:00", for a ramp "Warm-up, 92 to
  * 154 W, 10:00", for intervals "Intervals, 3 rounds of 12:00 at 189 W and 4:00 at 103 W,
- * 48:00". Without an FTP the power is a share of it: "45 to 75% FTP".
+ * 48:00", every step of a round named. Without an FTP the power is a share of it: "45 to 75% FTP".
  */
 export function describeBlock(block: Block, ftp: number | null): string {
   const shown = (power: number) =>
@@ -68,12 +70,12 @@ export function describeBlock(block: Block, ftp: number | null): string {
   const unit = ftp === null ? "% FTP" : " W";
   const duration = formatDuration(blockSeconds(block));
   if (isIntervals(block)) {
-    const { work, recovery, repeats } = block;
+    const { steps, repeats } = block;
     const rounds = repeats === 1 ? "1 round" : `${repeats} rounds`;
-    return (
-      `Intervals, ${rounds} of ${formatDuration(work.seconds)} at ${shown(work.power)}${unit}` +
-      ` and ${formatDuration(recovery.seconds)} at ${shown(recovery.power)}${unit}, ${duration}`
+    const round = steps.map(
+      ({ power, seconds }) => `${formatDuration(seconds)} at ${shown(power)}${unit}`,
     );
+    return `Intervals, ${rounds} of ${listed(round)}, ${duration}`;
   }
   if (isRamp(block)) {
     const from = shown(startPower(block));
@@ -107,10 +109,6 @@ export function WorkoutGraph({ blocks, ftp, onAdd, onList, onBlock, held }: Work
   }, []);
   const needsList = boxes.some((box) => (box.width * width) / GRAPH.width < 44);
   const ranges = ftp === null ? null : zoneRanges(ftp);
-  const zonesOf = (block: Block) => {
-    const { start, end } = zonesOfEnds(block, ftp ?? NO_FTP);
-    return { start: start.id, end: end.id };
-  };
   const label =
     blocks.length === 0
       ? "Empty workout graph"
@@ -199,7 +197,7 @@ export function WorkoutGraph({ blocks, ftp, onAdd, onList, onBlock, held }: Work
             key={index}
             block={blocks[index] as Block}
             box={box}
-            zones={zonesOf(blocks[index] as Block)}
+            zones={blockZones(blocks[index] as Block, ftp ?? NO_FTP)}
             base={GRAPH.base}
             grouped
           />

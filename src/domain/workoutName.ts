@@ -4,9 +4,10 @@ import {
   isIntervals,
   isSteady,
   zoneOfBlock,
-  zoneOfPart,
+  zoneOfStep,
   type Block,
   type IntervalsBlock,
+  type RoundStep,
   type SteadyBlock,
 } from "./workout";
 import { ZONES } from "./zones";
@@ -37,7 +38,8 @@ function shortDuration(seconds: number): string {
  *
  * - The main block is the intervals block with the most work time (the first of them if
  *   several have as much): "3×12′ Threshold" for 3 rounds of 12 minutes of work in Z4. The
- *   zone is that of the work, whatever the workout's category.
+ *   work is the hardest step of a round (`workOf`), and the zone is the work's, whatever
+ *   the workout's category.
  * - Without intervals, it is the longest steady block in the zone that gives the workout its
  *   category (the first of them if several are as long): "60′ Endurance" for 60 minutes in
  *   Z2. Warm-up and cool-down are never the main block: a workout with no steady block in
@@ -51,8 +53,8 @@ export function suggestName(blocks: readonly Block[], ftp: number): string {
       null,
     );
   if (intervals !== null) {
-    const zone = zoneOfPart(intervals.work, ftp);
-    return `${intervals.repeats}×${shortDuration(intervals.work.seconds)} ${zone.name}`;
+    const work = workOf(intervals);
+    return `${intervals.repeats}×${shortDuration(work.seconds)} ${zoneOfStep(work, ftp).name}`;
   }
   const category = categoryOfWorkout(blocks, ftp);
   const name = ZONES.find((zone) => zone.id === category)?.name ?? "";
@@ -66,7 +68,12 @@ export function suggestName(blocks: readonly Block[], ftp: number): string {
   return main === null ? name : `${shortDuration(main.seconds)} ${name}`;
 }
 
+/** The work of a round: its step with the highest power, the first of them if several have it. */
+function workOf(block: IntervalsBlock): RoundStep {
+  return block.steps.reduce((work, step) => (step.power > work.power ? step : work));
+}
+
 /** The time an intervals block spends at work, every round. */
 function workSeconds(block: IntervalsBlock): number {
-  return block.repeats * block.work.seconds;
+  return block.repeats * workOf(block).seconds;
 }
