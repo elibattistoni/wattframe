@@ -2319,10 +2319,11 @@ while one exists.
     - **At a block change** the row is back at once (the 5 s of an earlier scroll are
       dropped) and its blocks slide one place to the left (their width and the 8 px gap,
       400 ms, `cubic-bezier(.2,.8,.2,1)`, Web Animations API); none with "Remove animations".
-    - **Android's back gesture** (gesture navigation): a swipe that starts in the last
-      ~30 px of the screen's right edge is Android's, not the row's. On the emulator (360 px
-      wide, 21 Dec 2026) a swipe from 330 px or further right gave "Use Pause to stop the
-      ride" and did not scroll the row; one from 300 px scrolled it. The ride goes on, so
+    - **Android's back gesture** (gesture navigation): a swipe that starts near the
+      screen's right edge is Android's, not the row's. On the emulator (360 px wide, default
+      gesture settings, 21 Dec 2026) a swipe from 330 px or further right gave "Use Pause to
+      stop the ride" and did not scroll the row; one from 300 px scrolled it. The width of
+      that edge follows the phone's back-gesture sensitivity setting. The ride goes on, so
       nothing switches the gesture off over the row (that would need native code).
   - **The rows** (`planProgress.ts`) are **one for each step**: an intervals block is a row
     for every work and every recovery, the work marked "189 W · 2/3". The rounds are counted
@@ -2370,7 +2371,8 @@ while one exists.
   - **Smaller phones.** With 700 px of height or less the power shrinks to 44 px and the
     countdown to 40 px, the gaps to 10 px, and the graph goes below Pause. The height is the
     room the app has, Android's bars left out (`useScreenRoom` measures a hidden probe sized
-    `100dvh − --inset-top − --inset-bottom`, and sets `data-low` on the section): the app
+    `100dvh − --inset-top − --inset-bottom`, `100vh` where the WebView does not know `dvh`,
+    and sets `data-low` on the section): the app
     draws edge to edge, so a `max-height` media query would count the bars as room. At 320 × 568 (low and
     narrow) only the first two values stay above Pause; the others follow it. The browser
     tests measure the room left above Pause on a 13-block workout: 16 px at 360 × 728 and
@@ -2378,9 +2380,13 @@ while one exists.
     (24 + 48 px) at 360 × 800 and 360 × 740.
   - **Android's text size.** It grows every font in the WebView (a 16 px font is computed
     20.8 px at 130 %), but not lengths in px, nor in em. So the 700 px limit holds at 100 %
-    and grows with it: the probe's font is 100 px, and its computed size gives the scale
+    and grows with a larger text (never shrinks with a smaller one: the graph and the buttons
+    keep their px sizes): the probe's font is 100 px, and its computed size gives the scale
     (`textScale`), set as `--text-scale` on the section. The Next blocks take their width from
-    it (92 px × scale) and their height from their two lines (40 px at least). On the
+    it (92 px × scale, 108 px × scale under 360 px) and their height from their two lines
+    (40 px at least). Where a four-digit power and the target cannot share a line, the power
+    row wraps and the target goes under the power. The scale is measured when the view opens
+    and on a resize: Android recreates the activity when its text size changes. On the
     emulator at 360 × 800 with 24 + 24 px bars (752 px of room, 21 Dec 2026): at 100 % the
     full layout, 48 px spare above Pause; at 115 % and 130 % the low one (before this, at
     130 % Pause ended 16 px under the screen and the blocks cut their second line). A
