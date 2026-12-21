@@ -651,3 +651,123 @@ test("on a 360 × 728 screen the overview, the totals and the Undo message fit a
     .evaluate((element) => element.scrollHeight - element.clientHeight);
   expect(extra).toBeLessThanOrEqual(0);
 });
+
+/** The overview's strip and its frame, where they are on the screen. */
+async function overviewBoxes(page: Page) {
+  const strip = await boxOf(page.locator("[data-overview]"));
+  const frame = await boxOf(page.locator("[data-overview] > div"));
+  return { strip, frame };
+}
+
+test("dragging the overview's frame scrolls the graph from where it is, without a jump", async ({
+  page,
+}) => {
+  await openBuilder(page);
+  await importSteadyBlocks(page, [600, 3060]);
+  const { strip, frame } = await overviewBoxes(page);
+  const { max } = await scrollState(page);
+
+  // Pressing the middle of the frame moves nothing.
+  const y = strip.y + strip.height / 2;
+  await page.mouse.move(frame.x + frame.width / 2, y);
+  await page.mouse.down();
+  await page.waitForTimeout(100);
+  expect((await scrollState(page)).left).toBeLessThanOrEqual(1);
+
+  // Moving it by 40 px scrolls by 40 px of the strip's free run.
+  await page.mouse.move(frame.x + frame.width / 2 + 40, y, { steps: 5 });
+  await page.mouse.up();
+  const expected = (40 * max) / (strip.width - frame.width);
+  await expect
+    .poll(async () => Math.abs((await scrollState(page)).left - expected))
+    .toBeLessThanOrEqual(3);
+  // The frame followed the finger.
+  expect(Math.abs((await overviewBoxes(page)).frame.x - (frame.x + 40))).toBeLessThanOrEqual(2);
+});
+
+test("in 24 hours the overview's frame, at its smallest, reaches the end of the strip", async ({
+  page,
+}) => {
+  await openBuilder(page);
+  await importSteadyBlocks(page, Array<number>(8).fill(10800));
+  await expect(page.getByText("Total 24:00:00")).toBeVisible();
+  const overview = page.getByRole("slider", { name: "Part of the workout on screen" });
+  let { strip, frame } = await overviewBoxes(page);
+  expect(Math.round(frame.width)).toBe(14);
+  expect(Math.abs(frame.x - strip.x)).toBeLessThanOrEqual(0.5);
+
+  await overview.focus();
+  await page.keyboard.press("End");
+  await expect.poll(async () => (await scrollState(page)).left).toBe((await scrollState(page)).max);
+  ({ strip, frame } = await overviewBoxes(page));
+  expect(Math.abs(frame.x + frame.width - (strip.x + strip.width))).toBeLessThanOrEqual(0.5);
+});
+
+test("after a save empties the Builder, the next long workout opens at its start", async ({
+  page,
+}) => {
+  await openBuilder(page);
+  await importSteadyBlocks(page, [600, 3060]);
+  await scroller(page).evaluate((element) => (element.scrollLeft = 200));
+  await expect.poll(async () => (await scrollState(page)).left).toBe(200);
+
+  await page.getByRole("button", { name: "Save workout" }).tap();
+  await sheet(page).getByRole("textbox", { name: "Name" }).fill("First");
+  await sheet(page).getByRole("button", { name: "Save", exact: true }).tap();
+  await goToBuilder(page);
+  await expect(page.getByRole("button", { name: "Add first block" })).toBeVisible();
+
+  await importSteadyBlocks(page, [600, 3060]);
+  await expect(page.getByText("Total 1:01:00")).toBeVisible();
+  expect((await scrollState(page)).left).toBe(0);
+  await expect(page.getByRole("slider", { name: "Part of the workout on screen" })).toHaveAttribute(
+    "aria-valuetext",
+    "0:00 to 30:00 of 1:01:00",
+  );
+  await expect(page.locator("[data-overview] > div")).toHaveCSS("left", "0px");
+});
+
+test("tapping a long block in its middle leaves the graph where it is", async ({ page }) => {
+  await openBuilder(page);
+  await importSteadyBlocks(page, [3600, 600]);
+  await scroller(page).evaluate((element) => (element.scrollLeft = 150));
+  await expect.poll(async () => (await scrollState(page)).left).toBe(150);
+
+  await blocks(page)
+    .first()
+    .tap({ position: { x: 300, y: 60 } });
+  await expect(sheet(page)).toHaveAccessibleName("Block 1 of 2");
+  // In a browser the Escape key stands in for Android's system back.
+  await page.keyboard.press("Escape");
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(blocks(page).first()).toBeFocused();
+  expect((await scrollState(page)).left).toBe(150);
+});
+
+test("with the Blocks button and the Undo message, the totals scroll clear of the message", async ({
+  page,
+}) => {
+  await openBuilder(page);
+  await importSteadyBlocks(page, [250, 3000, 600]);
+  await blocks(page).last().tap();
+  await sheet(page)
+    .getByRole("button", { name: /^Delete block/ })
+    .tap();
+  await expect(page.getByText("Block deleted")).toBeVisible();
+  // On a 360 × 728 view this case runs about 12 px past the view (Elisa to decide on a fit):
+  // at the bottom of the view the totals are clear of the message.
+  const extra = await page
+    .locator("main")
+    .evaluate((element) => element.scrollHeight - element.clientHeight);
+  expect(extra).toBeLessThanOrEqual(14);
+  await page.locator("main").evaluate((element) => (element.scrollTop = element.scrollHeight));
+  const list = page.getByRole("button", { name: "Blocks", exact: true });
+  const message = await boxOf(page.getByText("Block deleted"));
+  const totals = await boxOf(page.getByText(/^Total 54:10/));
+  expect(totals.y + totals.height).toBeLessThanOrEqual(message.y + 1);
+  expect((await boxOf(list)).height).toBeGreaterThanOrEqual(44);
+  // The button, not the strip's slider, takes a tap at the top of its target.
+  const target = await boxOf(list);
+  await page.mouse.click(target.x + target.width / 2, target.y + 2);
+  await expect(sheet(page)).toHaveAccessibleName("Blocks");
+});
