@@ -135,161 +135,66 @@ export function RidingView({ state, bluetooth, onOpenDevices }: RidingViewProps)
   );
   const target = targetLine(state, bluetooth);
 
-  const ride = (
-    <section className={styles.ride}>
-      {state.mode === "plan" ? (
-        <PlannedRide
-          state={state}
-          notice={notice}
-          showGraph={!hold && !strapLost}
-          target={target}
-          energyKj={energyKj(nextTotals)}
-          onChooseShown={running ? () => setChoosing(true) : null}
-        />
-      ) : (
+  const actions = (
+    <div className={styles.actions}>
+      {problem ? (
+        <div className={styles.refused}>
+          <p role="alert" className={styles.problem}>
+            {problem}
+          </p>
+          {problem === TRAINER_NOT_CONNECTED && state.devices.available ? (
+            <SmallButton onClick={onOpenDevices}>Devices</SmallButton>
+          ) : null}
+        </div>
+      ) : null}
+      {hold ? (
         <>
-          <div className={styles.head}>
-            <h2 className={styles.title} tabIndex={-1}>
-              {modeName(state)}
-            </h2>
-            <span className={styles.recording}>
-              <span className={styles.dot} aria-hidden="true" />
-              Recording
-            </span>
-            <ShownWhileRidingButton
-              className={styles.sliders}
-              disabled={!running}
-              onClick={() => setChoosing(true)}
-            />
-          </div>
-
-          {notice}
-
-          <div className={styles.top}>
-            <dl className={styles.power}>
-              <dt className={styles.label}>Power</dt>
-              <dd>
-                <span className={styles.powerValue}>{state.powerW ?? "—"}</span>
-                {state.powerW === null ? null : <span className={styles.powerUnit}>W</span>}
-              </dd>
-            </dl>
-            <div className={styles.aside}>
-              <p className={styles.target}>{target}</p>
-              {zone && !hold ? <ZoneTag zone={zone} /> : null}
-            </div>
-          </div>
-
-          <dl className={styles.metrics}>
-            <div>
-              <dt className={styles.label}>In zone</dt>
-              <dd className={styles.metric}>
-                {nextClock ? formatDuration(Math.floor(inZoneMs(nextClock, state) / 1000)) : "—"}
-              </dd>
-            </div>
-            {metrics.includes("heartRate") ? (
-              <div>
-                <dt className={styles.label}>Heart rate</dt>
-                <dd className={styles.metric}>
-                  <Measured value={state.heartRateBpm} unit="bpm" />
-                </dd>
-              </div>
-            ) : null}
-            {metrics.includes("cadence") ? (
-              <div>
-                <dt className={styles.label}>Cadence</dt>
-                <dd className={styles.metric}>
-                  <Measured
-                    value={state.cadenceRpm === null ? null : Math.round(state.cadenceRpm)}
-                    unit="rpm"
-                  />
-                </dd>
-              </div>
-            ) : null}
-            {metrics.includes("elapsed") ? (
-              <div>
-                <dt className={styles.label}>Elapsed time</dt>
-                <dd className={styles.metric}>{rideTime(state)}</dd>
-              </div>
-            ) : null}
-            {metrics.includes("avgPowerInZone") ? (
-              <div>
-                <dt className={styles.label}>Average power in zone</dt>
-                <dd className={styles.metric}>
-                  <Measured value={zoneAverageW(nextTotals)} unit="W" />
-                </dd>
-              </div>
-            ) : null}
-            {metrics.includes("energy") ? (
-              <div>
-                <dt className={styles.label}>Energy</dt>
-                <dd className={styles.metric}>
-                  <Measured value={energyKj(nextTotals)} unit="kJ" />
-                </dd>
-              </div>
-            ) : null}
-          </dl>
-        </>
-      )}
-
-      <div className={styles.actions}>
-        {problem ? (
-          <div className={styles.refused}>
-            <p role="alert" className={styles.problem}>
-              {problem}
-            </p>
-            {problem === TRAINER_NOT_CONNECTED && state.devices.available ? (
-              <SmallButton onClick={onOpenDevices}>Devices</SmallButton>
-            ) : null}
-          </div>
-        ) : null}
-        {hold ? (
-          <>
-            <button
-              ref={mainControl}
-              type="button"
-              className={`${styles.button} ${styles.primary}`}
-              disabled={holdCommand.busy}
-              // The trainer is being asked for control: the ride runs if it grants it.
-              aria-disabled={state.resuming || undefined}
-              onClick={() => {
-                if (!state.resuming) void holdCommand.run(() => engine.resume(), RESUME_TEXTS);
-              }}
-            >
-              <PlayIcon />
-              Resume
-            </button>
-            <button
-              type="button"
-              className={`${styles.button} ${styles.end}`}
-              disabled={holdCommand.busy}
-              onClick={() =>
-                void holdCommand.run(() => engine.end(), {
-                  failed: "The ride could not be ended. Try again.",
-                })
-              }
-            >
-              <StopIcon />
-              End and save
-            </button>
-          </>
-        ) : (
           <button
             ref={mainControl}
             type="button"
-            className={styles.button}
-            aria-haspopup="dialog"
+            className={`${styles.button} ${styles.primary}`}
+            disabled={holdCommand.busy}
+            // The trainer is being asked for control: the ride runs if it grants it.
+            aria-disabled={state.resuming || undefined}
             onClick={() => {
-              if (running) setAsking(true);
+              if (!state.resuming) void holdCommand.run(() => engine.resume(), RESUME_TEXTS);
             }}
           >
-            <PauseIcon />
-            Pause
+            <PlayIcon />
+            Resume
           </button>
-        )}
-      </div>
-
-      {state.mode === "free" && !hold && ftp !== null ? <RideIn state={state} ftp={ftp} /> : null}
-
+          <button
+            type="button"
+            className={`${styles.button} ${styles.end}`}
+            disabled={holdCommand.busy}
+            onClick={() =>
+              void holdCommand.run(() => engine.end(), {
+                failed: "The ride could not be ended. Try again.",
+              })
+            }
+          >
+            <StopIcon />
+            End and save
+          </button>
+        </>
+      ) : (
+        <button
+          ref={mainControl}
+          type="button"
+          className={styles.button}
+          aria-haspopup="dialog"
+          onClick={() => {
+            if (running) setAsking(true);
+          }}
+        >
+          <PauseIcon />
+          Pause
+        </button>
+      )}
+    </div>
+  );
+  const sheets = (
+    <>
       {asking && running ? (
         <PauseOrEndSheet state={state} onClose={() => setAsking(false)} />
       ) : null}
@@ -302,10 +207,121 @@ export function RidingView({ state, bluetooth, onOpenDevices }: RidingViewProps)
           onClose={() => setChoosing(false)}
         />
       ) : null}
+    </>
+  );
+
+  if (state.mode === "plan") {
+    // Below Pause, a planned ride lists its completed blocks: the view fills the first
+    // screen with the section, and the rest follows it.
+    return (
+      <PlannedRide
+        state={state}
+        notice={notice}
+        showGraph={!hold && !strapLost}
+        target={target}
+        energyKj={energyKj(nextTotals)}
+        onChooseShown={running ? () => setChoosing(true) : null}
+        className={styles.ride}
+        actions={actions}
+        sheets={sheets}
+      />
+    );
+  }
+
+  const ride = (
+    <section className={styles.ride}>
+      <>
+        <div className={styles.head}>
+          <h2 className={styles.title} tabIndex={-1}>
+            {modeName(state)}
+          </h2>
+          <span className={styles.recording}>
+            <span className={styles.dot} aria-hidden="true" />
+            Recording
+          </span>
+          <ShownWhileRidingButton
+            className={styles.sliders}
+            disabled={!running}
+            onClick={() => setChoosing(true)}
+          />
+        </div>
+
+        {notice}
+
+        <div className={styles.top}>
+          <dl className={styles.power}>
+            <dt className={styles.label}>Power</dt>
+            <dd>
+              <span className={styles.powerValue}>{state.powerW ?? "—"}</span>
+              {state.powerW === null ? null : <span className={styles.powerUnit}>W</span>}
+            </dd>
+          </dl>
+          <div className={styles.aside}>
+            <p className={styles.target}>{target}</p>
+            {zone && !hold ? <ZoneTag zone={zone} /> : null}
+          </div>
+        </div>
+
+        <dl className={styles.metrics}>
+          <div>
+            <dt className={styles.label}>In zone</dt>
+            <dd className={styles.metric}>
+              {nextClock ? formatDuration(Math.floor(inZoneMs(nextClock, state) / 1000)) : "—"}
+            </dd>
+          </div>
+          {metrics.includes("heartRate") ? (
+            <div>
+              <dt className={styles.label}>Heart rate</dt>
+              <dd className={styles.metric}>
+                <Measured value={state.heartRateBpm} unit="bpm" />
+              </dd>
+            </div>
+          ) : null}
+          {metrics.includes("cadence") ? (
+            <div>
+              <dt className={styles.label}>Cadence</dt>
+              <dd className={styles.metric}>
+                <Measured
+                  value={state.cadenceRpm === null ? null : Math.round(state.cadenceRpm)}
+                  unit="rpm"
+                />
+              </dd>
+            </div>
+          ) : null}
+          {metrics.includes("elapsed") ? (
+            <div>
+              <dt className={styles.label}>Elapsed time</dt>
+              <dd className={styles.metric}>{rideTime(state)}</dd>
+            </div>
+          ) : null}
+          {metrics.includes("avgPowerInZone") ? (
+            <div>
+              <dt className={styles.label}>Average power in zone</dt>
+              <dd className={styles.metric}>
+                <Measured value={zoneAverageW(nextTotals)} unit="W" />
+              </dd>
+            </div>
+          ) : null}
+          {metrics.includes("energy") ? (
+            <div>
+              <dt className={styles.label}>Energy</dt>
+              <dd className={styles.metric}>
+                <Measured value={energyKj(nextTotals)} unit="kJ" />
+              </dd>
+            </div>
+          ) : null}
+        </dl>
+      </>
+
+      {actions}
+
+      {!hold && ftp !== null ? <RideIn state={state} ftp={ftp} /> : null}
+
+      {sheets}
     </section>
   );
 
-  if (state.mode !== "free" || ftp === null) return ride;
+  if (ftp === null) return ride;
   // RideView gives the first child a full screen, with history below it even on hold.
   return (
     <>

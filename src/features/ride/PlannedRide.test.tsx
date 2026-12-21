@@ -152,28 +152,84 @@ async function renderRide(state: EngineState, settings: Partial<RideSettings> = 
   return store;
 }
 
-const blocks = () => screen.getByRole("list", { name: "Workout blocks" });
+/** The NOW band: the current block. */
+const band = () => document.querySelector<HTMLElement>('[aria-current="step"]');
+/** The Next row's list, or null when it is not there. */
+const nextBlocks = () => screen.queryByRole("list", { name: "Next blocks" });
+const nextTexts = () =>
+  within(nextBlocks() as HTMLElement)
+    .getAllByRole("listitem")
+    .map((item) => item.textContent);
+/** "Completed blocks" below Pause, newest first: each row's text. */
+const completedTexts = () => {
+  const section = screen.queryByRole("region", { name: "Completed blocks" });
+  return section === null
+    ? []
+    : within(section)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent);
+};
 
-test("the workout, where the ride is in it, and the block list", async () => {
+test("the workout, where the ride is in it, the NOW band, the Next row and the completed blocks", async () => {
   await renderRide(riding());
 
   expect(screen.getByRole("heading", { name: "Sweet Spot 3×12" })).toBeTruthy();
   expect(screen.getByText("Block 2 of 3 · round 2 of 3")).toBeTruthy();
 
-  const rows = within(blocks()).getAllByRole("listitem");
-  expect(rows.map((row) => row.textContent)).toEqual([
-    "10:00Warm-upDone",
-    "12:00189 W · 1/3Done",
-    "4:00103 WDone",
-    "NOW12:00 · Z4189 W · 2/3",
-    "4:00103 W",
-    "12:00189 W · 3/3",
-    "4:00103 W",
-    "8:00Cool-down",
+  expect(band()?.textContent).toBe("NOW12:00 · Z4189 W · 2/3Block ends in7:41");
+  // Every block after the current one, rests included.
+  expect(nextTexts()).toEqual(["4:00103 W", "12:00189 W · 3/3", "4:00103 W", "8:00Cool-down"]);
+  // Done blocks are no longer above Pause: newest first, with what was ridden in them. The
+  // recording holds power for the warm-up's first seconds only; a ramp shows its watts.
+  expect(completedTexts()).toEqual([
+    "Z1103 W4:00avg —",
+    "Z4189 W · 1/312:00avg —",
+    "Warm-up10:0092→154 W",
   ]);
-  expect(rows.slice(0, 3).every((row) => within(row).queryByText("Done"))).toBe(true);
-  expect(within(rows[4] as HTMLElement).queryByText("Done")).toBeNull();
-  expect(rows[3]?.getAttribute("aria-current")).toBe("step");
+});
+
+test("at the start: the first block in the band, all the others next, nothing completed", async () => {
+  await renderRide(
+    riding({
+      stepIndex: 0,
+      stepLabel: "0",
+      workoutMs: 2000,
+      stepElapsedMs: 2000,
+      stepRemainingMs: 598_000,
+    }),
+  );
+
+  expect(band()?.textContent).toBe("NOW10:00 · Z1→Z2Warm-upBlock ends in9:58");
+  expect(nextTexts()).toHaveLength(7);
+  expect(nextTexts()[0]).toBe("12:00189 W · 1/3");
+  expect(completedTexts()).toEqual([]);
+});
+
+test("on the last block the Next row is gone, and every other block is completed", async () => {
+  await renderRide(
+    riding({ stepIndex: 7, stepLabel: "2", workoutMs: 3_500_000, stepRemainingMs: 20_000 }),
+  );
+
+  expect(band()?.textContent).toBe("NOW8:00 · Z2→Z1Cool-downBlock ends in0:20");
+  expect(nextBlocks()).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Next" })).toBeNull();
+  expect(completedTexts()).toHaveLength(7);
+  expect(completedTexts()[0]).toBe("Z1103 W4:00avg —");
+});
+
+test("a completed block shows the average of the power ridden in it", async () => {
+  const ride = recording();
+  // Three seconds of the first work (it starts at 10:00), at 180, 190 and 200 W.
+  ride.rows = {
+    ...ride.rows,
+    workoutMs: [600_000, 601_000, 602_000],
+    stepIndex: [1, 1, 1],
+    powerW: [180, 190, 200],
+  };
+  fake.readRideSoFar.mockResolvedValue({ ride });
+  await renderRide(riding({ stepIndex: 2, workoutMs: 1_330_000 }));
+
+  expect(completedTexts()).toEqual(["Z4189 W · 1/312:00avg 190 W", "Warm-up10:0092→154 W"]);
 });
 
 test("power with the target and its zone, the block's time left, and the metrics", async () => {
@@ -181,7 +237,9 @@ test("power with the target and its zone, the block's time left, and the metrics
 
   const values = (label: string) =>
     screen.getByText(label, { selector: "dt" }).parentElement?.textContent;
-  expect(values("Power")).toBe("Power187WTarget 189 WZ4");
+  expect(values("Power")).toBe("Power187W");
+  expect(screen.getByText("Target").textContent).toBe("Target 189 W");
+  expect(screen.getByText("Z4 Threshold")).toBeTruthy();
   expect(values("Block ends in")).toBe("Block ends in7:41");
   expect(values("Heart rate")).toBe("Heart rate148bpm");
   expect(values("Cadence")).toBe("Cadence91rpm");
@@ -259,7 +317,7 @@ test("In block follows the engine even when the recording could not be read", as
   fake.readRideSoFar.mockRejectedValueOnce(new Error("busy"));
   await renderRide(riding(), { planMetrics: ["timeInBlock"] });
 
-  expect(within(blocks()).queryAllByRole("listitem")).toHaveLength(0);
+  expect(nextBlocks()).toBeNull();
   expect(screen.getByText("In block", { selector: "dt" }).parentElement?.textContent).toBe(
     "In block4:19",
   );
@@ -312,6 +370,8 @@ test("a ride on hold says why and how long is left in the block", async () => {
   expect(screen.getByText("Left in block")).toBeTruthy();
   expect(screen.getByText("No data from trainer")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Resume" })).toBeTruthy();
+  // The ride stands still: the Next row gives its room to the notice and the buttons.
+  expect(nextBlocks()).toBeNull();
 });
 
 test("Pause asks Pause or end?, as in free mode", async () => {
@@ -327,7 +387,8 @@ test("until the recording is read, the numbers are there and the list is empty",
   await renderRide(riding());
 
   expect(screen.getByRole("heading", { name: "Planned workout" })).toBeTruthy();
-  expect(within(blocks()).queryAllByRole("listitem")).toHaveLength(0);
+  expect(nextBlocks()).toBeNull();
+  expect(band()?.textContent).toBe("NOW  Block ends in7:41");
   expect(screen.getByText("Block ends in").parentElement?.textContent).toBe("Block ends in7:41");
   expect(screen.queryByRole("img", { name: /Workout progress/ })).toBeNull();
 });
@@ -340,7 +401,7 @@ test("a read still on its way when the step changes is kept, not read again", as
 
   await act(async () => answer({ ride: recording() }));
   expect(fake.readRideSoFar).toHaveBeenCalledTimes(1);
-  expect(within(blocks()).getAllByRole("listitem")).toHaveLength(8);
+  expect(nextTexts()).toHaveLength(3);
 });
 
 test("seconds the view did not see are read from the recording", async () => {
@@ -389,9 +450,18 @@ test("after a first read that failed, skipped seconds read again without waiting
   act(() => fake.onState?.(riding({ workoutMs: 1_830_000 })));
   await act(() => Promise.resolve());
   expect(fake.readRideSoFar).toHaveBeenCalledTimes(2);
-  expect(within(blocks()).getAllByRole("listitem")).toHaveLength(8);
+  expect(nextTexts()).toHaveLength(4);
   // The read that answered cancels the retry planned at the next step.
   act(() => fake.onState?.(riding({ workoutMs: 1_831_000, stepIndex: 4 })));
   await act(() => Promise.resolve());
   expect(fake.readRideSoFar).toHaveBeenCalledTimes(2);
+});
+
+test("the band's content rises into place at a block change, not when the view opens", async () => {
+  await renderRide(riding());
+  const content = () => band()?.querySelector("[data-enter]") ?? null;
+  expect(content()).toBeNull();
+
+  act(() => fake.onState?.(riding({ stepIndex: 4, workoutMs: 2_180_000 })));
+  expect(content()?.textContent).toBe("NOW4:00 · Z1103 WBlock ends in7:41");
 });

@@ -1,29 +1,48 @@
-import { useEffect, useRef } from "react";
+import { useState } from "react";
 import { useProfile } from "../../app/ProfileContext";
 import { useRideSettings } from "../../app/RideSettingsContext";
 import { shownRideMetrics, type RideMetricId } from "../../domain/rideMetrics";
 import { formatDuration, zoneOfWatts } from "../../domain/workout";
 import type { ZoneId } from "../../domain/zones";
 import type { EngineState } from "../../platform/engine";
-import { CheckIcon } from "../../ui/icons";
-import { ZoneFill } from "../../ui/ZoneBadge";
+import { ZoneBadge, ZoneTag } from "../../ui/ZoneBadge";
 import { cadenceUnavailable } from "../devices/deviceStatus";
 import { BlockChangeEdge } from "./BlockChangeEdge";
-import { planPlace, secondsLeft, stepProgress, workoutLeftMs, type PlanRow } from "./planProgress";
+import { NextBlocks } from "./NextBlocks";
+import {
+  planPlace,
+  rowDetail,
+  secondsLeft,
+  stepProgress,
+  workoutLeftMs,
+  zoneLabel,
+  type PlanRow,
+} from "./planProgress";
+import type { PowerTrace } from "./powerTrace";
 import { RideProgressGraph } from "./RideProgressGraph";
+import { SoFarList, SoFarRamp, type SoFarRow } from "./RideSoFar";
+import { zoneById } from "./rideChoices";
 import { rideTime } from "./rideTexts";
 import { ShownWhileRidingButton } from "./ShownWhileRidingSheet";
 import { useBlockCountdown } from "./useBlockCountdown";
 import { usePlannedRide } from "./usePlannedRide";
+import { useMediaQuery } from "./useMediaQuery";
 import styles from "./PlannedRide.module.css";
+
+/** Lower than the design's 728 px: smaller numbers, and the graph goes below Pause. */
+const LOW = "(max-height: 700px)";
+/** Narrower than the design's 360 px. */
+const NARROW = "(max-width: 359px)";
+/** How many values stay above Pause on a phone both low and narrow (320 × 568). */
+const VALUES_ON_SMALL = 2;
 
 interface PlannedRideProps {
   state: EngineState;
   /** The notices' place, above the rest: why the ride is on hold, or a lost strap. */
   notice: React.ReactNode;
   /**
-   * The graph gives its room to a notice: false while one shows, on every phone. The numbers
-   * then move closer together, so a refused Resume has its line too at 360 × 728.
+   * The graph gives its room to a notice: false while one shows, on every phone, so a
+   * refused Resume and End and save have their place too at 360 × 728.
    */
   showGraph: boolean;
   /** "Target 189 W", or what Resume will apply after the trainer was lost. */
@@ -32,6 +51,12 @@ interface PlannedRideProps {
   energyKj: number | null;
   /** Opens "Shown while riding"; null while the ride is not running (the icon is disabled). */
   onChooseShown: (() => void) | null;
+  /** The ride's section: it fills the first screen, with Pause at its bottom. */
+  className?: string;
+  /** Pause, or Resume and End and save: at the bottom of the first screen. */
+  actions: React.ReactNode;
+  /** The ride's sheets. */
+  sheets: React.ReactNode;
 }
 
 /** A measured value, or "—" when it is missing: never 0 for a value that did not come. */
@@ -51,22 +76,15 @@ const NO_ROWS: PlanRow[] = [];
 /** A zone's colour, from the design tokens. */
 const colour = (zone: ZoneId) => `var(--zone-${zone})`;
 
-/** "12:00 · Z4": a row's length, and the zone of its target for the current one. */
-function zoneLabel(row: PlanRow): string {
-  return row.zones.start === row.zones.end
-    ? `Z${row.zones.start}`
-    : `Z${row.zones.start}→Z${row.zones.end}`;
-}
-
 /**
- * The Ride view in plan mode (board 3 of "Ride v1", board 5 of "Android v1"), above its
- * buttons: the workout's name and where the ride is in it; the block list, one row for each
- * step, done steps dimmed with a check and the current one marked "NOW" with its progress;
- * the power with the target and its zone; "Block ends in"; the values the rider chose in
- * "Shown while riding" (the sliders icon; until then heart rate, cadence, the time ridden
- * and the workout left); the workout graph. Before each block change, the countdown
- * pulses the edge of the screen and plays the alert sound (board 19 of "Android v1"), unless
- * "Block change alerts" is off.
+ * The Ride view in plan mode (direction B · Strip of "Ride v2", WF-65; it replaced board 3
+ * of "Ride v1"). On the first screen, top to bottom: the workout's name and where the ride
+ * is in it; the power with the target and its zone; the NOW band (the current block, its
+ * countdown and progress); the values chosen in "Shown while riding"; "Next", the blocks
+ * still to come in a row that scrolls sideways (none on the last block); the workout graph;
+ * Pause. Below Pause, reached by scrolling: the values and the graph that did not fit a
+ * smaller phone, then "Completed blocks". Before each block change the countdown pulses
+ * the edge of the screen and plays the alert sound, unless "Block change alerts" is off.
  */
 export function PlannedRide({
   state,
@@ -75,6 +93,9 @@ export function PlannedRide({
   target,
   energyKj,
   onChooseShown,
+  className,
+  actions,
+  sheets,
 }: PlannedRideProps) {
   const { ftp: profileFtp } = useProfile().profile;
   const { blockAlerts, planMetrics } = useRideSettings().settings;
@@ -85,11 +106,18 @@ export function PlannedRide({
   const rows = ride?.rows ?? NO_ROWS;
   const beat = useBlockCountdown(state, rows, blockAlerts);
   const current = rows.find((row) => row.index === state.stepIndex) ?? null;
+  const next = rows.filter((row) => row.index > state.stepIndex);
+  const done = rows.filter((row) => row.index < state.stepIndex);
   const place = planPlace(rows, state.stepIndex);
   const left = secondsLeft(state.stepRemainingMs);
   const workoutLeft = secondsLeft(workoutLeftMs(state));
+  const low = useMediaQuery(LOW);
+  const narrow = useMediaQuery(NARROW);
 
-  /** The value of a chosen metric, as board 3 shows it, with its short label. */
+  // The band's content rises into place at a block change, not when the view opens.
+  const [firstStep] = useState(state.stepIndex);
+
+  /** The value of a chosen metric, with its short label. */
   const metric = (id: RideMetricId): { label: string; value: React.ReactNode } | null => {
     switch (id) {
       case "heartRate":
@@ -124,131 +152,173 @@ export function PlannedRide({
         return null;
     }
   };
+  const values = shownRideMetrics(planMetrics, cadenceUnavailable(state));
+  // On a phone both low and narrow (320 × 568) only the first two stay above Pause.
+  const valuesAbove = low && narrow ? values.slice(0, VALUES_ON_SMALL) : values;
+  const valuesBelow = values.slice(valuesAbove.length);
+  const valueList = (ids: readonly RideMetricId[], below = false) =>
+    ids.length === 0 ? null : (
+      <dl className={below ? styles.valuesBelow : styles.values}>
+        {ids.map((id) => {
+          const shown = metric(id);
+          return shown ? (
+            <div key={id}>
+              <dt className={styles.label}>{shown.label}</dt>
+              <dd className={styles.value}>{shown.value}</dd>
+            </div>
+          ) : null;
+        })}
+      </dl>
+    );
 
-  // The list follows the ride: the current step is kept in sight, with the one before it.
-  const nowRow = useRef<HTMLLIElement>(null);
-  useEffect(() => {
-    const row = nowRow.current;
-    const list = row?.parentElement;
-    if (!row || !list) return;
-    const before = row.previousElementSibling as HTMLElement | null;
-    list.scrollTop = Math.max(0, (before ?? row).offsetTop - list.offsetTop);
-  }, [state.stepIndex, rows.length]);
+  const graph =
+    ride && showGraph ? (
+      <div className={low ? styles.graphBelow : styles.graph}>
+        <RideProgressGraph
+          steps={ride.steps}
+          rows={ride.rows}
+          ftp={ride.ftp}
+          trace={ride.trace}
+          traceRevision={ride.traceRevision}
+          totalSeconds={(state.totalMs ?? 0) / 1000}
+          nowSeconds={state.workoutMs / 1000}
+          current={current}
+        />
+      </div>
+    ) : null;
+
+  const completed = ride ? completedRows(done, ride.trace) : [];
 
   return (
     <>
-      <BlockChangeEdge beat={beat} />
-      <div className={styles.head}>
-        <h2 className={styles.title} tabIndex={-1}>
-          {ride?.name ?? "Planned workout"}
-        </h2>
-        <p className={styles.place}>{place ?? " "}</p>
-        <ShownWhileRidingButton
-          className={styles.sliders}
-          disabled={onChooseShown === null}
-          onClick={() => onChooseShown?.()}
-        />
-      </div>
-
-      {notice}
-
-      <div className={styles.body}>
-        <ol aria-label="Workout blocks" className={styles.blocks}>
-          {rows.map((row) => {
-            const done = row.index < state.stepIndex;
-            const now = row.index === state.stepIndex;
-            const detail = row.round
-              ? `${row.name} · ${row.round.number}/${row.round.of}`
-              : row.name;
-            return (
-              <li
-                key={row.index}
-                ref={now ? nowRow : undefined}
-                aria-current={now ? "step" : undefined}
-                className={now ? styles.now : done ? styles.done : styles.next}
-              >
-                <span
-                  aria-hidden="true"
-                  className={styles.mark}
-                  style={{
-                    background: `linear-gradient(180deg, ${colour(row.zones.start)}, ${colour(row.zones.end)})`,
-                  }}
-                />
-                <span className={styles.rowText}>
-                  {now ? <span className={styles.nowLabel}>NOW</span> : null}
-                  <span className={styles.length}>
-                    {formatDuration(row.seconds)}
-                    {now ? ` · ${zoneLabel(row)}` : null}
-                  </span>
-                  <span className={styles.detail}>{detail}</span>
-                  {now ? (
-                    <span aria-hidden="true" className={styles.progress}>
-                      <span
-                        className={styles.progressFill}
-                        style={{
-                          width: `${Math.round(stepProgress(state) * 100)}%`,
-                          background: colour(row.zones.end),
-                        }}
-                      />
-                    </span>
-                  ) : null}
-                </span>
-                {done ? (
-                  <span className={styles.check}>
-                    <CheckIcon size={14} />
-                    {/* Said, not only drawn: a label on a plain span is not reliably read. */}
-                    <span className="visually-hidden">Done</span>
-                  </span>
-                ) : null}
-              </li>
-            );
-          })}
-        </ol>
-
-        <div className={styles.side} data-tight={!showGraph || undefined}>
-          <dl className={styles.big}>
-            <dt className={styles.label}>Power</dt>
-            <dd className={styles.bigValue}>
-              {state.powerW ?? "—"}
-              {state.powerW === null ? null : <span className={styles.bigUnit}>W</span>}
-            </dd>
-            <dd className={styles.target}>
-              <span>{target}</span>
-              {zone && !hold ? <ZoneFill zone={zone} /> : null}
-            </dd>
-          </dl>
-          <dl className={styles.big}>
-            <dt className={styles.label}>{hold ? "Left in block" : "Block ends in"}</dt>
-            <dd className={styles.bigValue}>{left === null ? "—" : formatDuration(left)}</dd>
-          </dl>
-          <dl className={styles.metrics}>
-            {shownRideMetrics(planMetrics, cadenceUnavailable(state)).map((id) => {
-              const shown = metric(id);
-              return shown ? (
-                <div key={id}>
-                  <dt className={styles.label}>{shown.label}</dt>
-                  <dd className={styles.metric}>{shown.value}</dd>
-                </div>
-              ) : null;
-            })}
-          </dl>
-        </div>
-      </div>
-
-      {ride && showGraph ? (
-        <div className={styles.graph}>
-          <RideProgressGraph
-            steps={ride.steps}
-            rows={ride.rows}
-            ftp={ride.ftp}
-            trace={ride.trace}
-            traceRevision={ride.traceRevision}
-            totalSeconds={(state.totalMs ?? 0) / 1000}
-            nowSeconds={state.workoutMs / 1000}
-            current={current}
+      <section className={className}>
+        <BlockChangeEdge beat={beat} />
+        <div className={styles.head}>
+          <h2 className={styles.title} tabIndex={-1}>
+            {ride?.name ?? "Planned workout"}
+          </h2>
+          <p className={styles.place}>{place ?? " "}</p>
+          <ShownWhileRidingButton
+            className={styles.sliders}
+            disabled={onChooseShown === null}
+            onClick={() => onChooseShown?.()}
           />
+        </div>
+
+        {notice}
+
+        <div className={styles.powerRow}>
+          <dl className={styles.power}>
+            <dt className={styles.label}>Power</dt>
+            <dd className={styles.powerValue}>
+              {state.powerW ?? "—"}
+              {state.powerW === null ? null : <span className={styles.powerUnit}>W</span>}
+            </dd>
+          </dl>
+          <div className={styles.aside}>
+            <p className={styles.target}>{target}</p>
+            {zone && !hold ? <ZoneTag zone={zone} /> : null}
+          </div>
+        </div>
+
+        <div className={styles.band} aria-current="step">
+          <span
+            aria-hidden="true"
+            className={styles.bandMark}
+            style={
+              current
+                ? {
+                    background: `linear-gradient(180deg, ${colour(current.zones.start)}, ${colour(current.zones.end)})`,
+                  }
+                : undefined
+            }
+          />
+          <div className={styles.bandMain}>
+            <div
+              key={state.stepIndex}
+              className={styles.bandContent}
+              data-enter={state.stepIndex !== firstStep || undefined}
+            >
+              <p className={styles.bandText}>
+                <span className={styles.bandSmall}>NOW</span>
+                <span className={styles.bandLength}>
+                  {current ? `${formatDuration(current.seconds)} · ${zoneLabel(current)}` : " "}
+                </span>
+                <span className={styles.bandDetail}>{current ? rowDetail(current) : " "}</span>
+              </p>
+              <dl className={styles.countdown}>
+                <dt className={styles.countdownLabel}>
+                  {hold ? "Left in block" : "Block ends in"}
+                </dt>
+                <dd className={styles.countdownValue}>
+                  {left === null ? "—" : formatDuration(left)}
+                </dd>
+              </dl>
+            </div>
+            <span aria-hidden="true" className={styles.progress}>
+              <span
+                className={styles.progressFill}
+                style={{
+                  width: `${Math.round(stepProgress(state) * 100)}%`,
+                  background: current ? colour(current.zones.end) : undefined,
+                }}
+              />
+            </span>
+          </div>
+        </div>
+
+        {valueList(valuesAbove)}
+
+        {/*
+         * On the last block there is nothing next: the free height goes above Pause. On hold
+         * the ride stands still, and the row gives its room to the hold's notice, Resume and
+         * End and save, as the graph does: at 360 × 728 they fit without scrolling.
+         */}
+        {next.length > 0 && !hold ? <NextBlocks rows={next} stepIndex={state.stepIndex} /> : null}
+
+        {low ? null : graph}
+
+        <div className={styles.fill} />
+        {actions}
+        {sheets}
+      </section>
+
+      {valuesBelow.length > 0 || (low && graph) || completed.length > 0 ? (
+        <div className={styles.below}>
+          {valueList(valuesBelow, true)}
+          {low ? graph : null}
+          <SoFarList title="Completed blocks" rows={completed} />
         </div>
       ) : null}
     </>
   );
+}
+
+/**
+ * "Completed blocks": the blocks ridden, newest first, as the free ride lists its segments.
+ * The name is what was planned ("189 W · 1/3", "Warm-up"); the power is the average of the
+ * power ridden in it, which the view already keeps for the graph, or a ramp's watts.
+ */
+function completedRows(done: readonly PlanRow[], trace: PowerTrace): SoFarRow[] {
+  return done
+    .map((row) => {
+      const startSecond = row.startSeconds;
+      const average = trace.average(startSecond, startSecond + row.seconds);
+      return {
+        key: row.index,
+        mark: row.ramp ? (
+          <SoFarRamp rising={row.watts.end >= row.watts.start} />
+        ) : (
+          <ZoneBadge zone={zoneById(row.zones.start)} />
+        ),
+        name: rowDetail(row),
+        seconds: row.seconds,
+        power: row.ramp
+          ? `${row.watts.start}→${row.watts.end} W`
+          : average === null
+            ? "avg —"
+            : `avg ${average} W`,
+      };
+    })
+    .reverse();
 }

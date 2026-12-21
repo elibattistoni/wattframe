@@ -1,4 +1,4 @@
-/* The Ride view in plan mode (board 3 of "Ride v1", board 5 of "Android v1"). */
+/* The Ride view in plan mode (direction B · Strip of "Ride v2", WF-65; sizes for 360 × 728). */
 
 .head {
   padding: 10px var(--gutter) 0;
@@ -42,110 +42,166 @@
   color: var(--color-text-muted);
 }
 
-/* The block list beside the numbers; on a short phone the list scrolls, not the view. */
-.body {
-  flex: 1;
-  min-height: 0;
-  padding: 14px var(--gutter) 0;
-  display: grid;
-  grid-template-columns: 124px minmax(0, 1fr);
-  gap: var(--space-4);
+/* 1 · The power, with the target and its zone on the right. */
+.powerRow {
+  padding: 12px var(--gutter) 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
 }
 
-.blocks {
+.power {
   margin: 0;
-  padding: 0;
-  list-style: none;
-  min-height: 0;
-  max-height: 100%;
-  overflow-y: auto;
-  scrollbar-width: none;
+  min-width: 0;
   display: flex;
   flex-direction: column;
 }
 
-.blocks li {
-  flex: none;
+.power dd {
+  margin: 0;
+}
+
+.powerValue {
+  font: 600 60px / 1 var(--font-display);
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.powerUnit {
+  margin-left: 6px;
+  font: 500 20px / 1 var(--font-body);
+  letter-spacing: 0;
+  color: var(--color-text-muted);
+}
+
+.aside {
+  padding-bottom: var(--space-1);
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-end;
   gap: var(--space-2);
-  min-height: 46px;
 }
 
-.mark {
+.target {
+  margin: 0;
+  font: 500 17px / 1.3 var(--font-body);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
+  text-align: right;
+}
+
+.target strong {
+  font: 600 22px / 1.3 var(--font-display);
+  color: var(--color-text);
+}
+
+/* Beside a three-digit power, "Target 155 W" on one line does not fit 320 px (WF-31). */
+@media (max-width: 359px) {
+  .target strong {
+    display: block;
+  }
+}
+
+/* 2 · The NOW band: the current block, its countdown and its progress. */
+.band {
+  margin: 12px var(--gutter) 0;
+  padding: 10px 12px 10px 0;
+  display: flex;
+  gap: var(--space-2);
+  border-radius: var(--radius-button);
+  background: var(--color-selected);
+}
+
+.bandMark {
   flex: none;
-  width: 4px;
-  align-self: stretch;
-  margin: 5px 0;
-  border-radius: 2px;
+  width: 5px;
+  border-radius: 3px;
+  background: var(--color-border-strong);
 }
 
-.rowText {
+.bandMain {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: var(--space-2);
+}
+
+.bandContent {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+/* At a block change the new content rises 8 px and fades in. */
+.bandContent[data-enter] {
+  animation: band-enter 400ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes band-enter {
+  from {
+    opacity: 0.35;
+    transform: translateY(8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bandContent[data-enter] {
+    animation: none;
+  }
+}
+
+.bandText {
+  margin: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
   font-variant-numeric: tabular-nums;
 }
 
-.length {
-  font: 600 15px / 1.3 var(--font-body);
-}
-
-.detail {
+.bandSmall,
+.bandDetail {
   font: var(--text-detail);
   color: var(--color-text-secondary);
+}
+
+.bandLength {
+  font: 700 16px / 1.3 var(--font-body);
+  white-space: nowrap;
+}
+
+.bandDetail {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.done .mark {
-  opacity: 0.45;
-}
-
-.done .length,
-.done .detail {
-  color: var(--color-text-muted);
-}
-
-.check {
-  display: inline-flex;
-  color: var(--color-text-muted);
-}
-
-.blocks li.now {
-  margin: var(--space-1) 0;
-  padding: var(--space-2) var(--space-2) var(--space-2) 0;
-  align-items: stretch;
-  border-radius: var(--radius-control);
-  background: var(--color-selected);
-}
-
-.now .mark {
-  width: 5px;
+.countdown {
   margin: 0;
-  border-radius: 3px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
 }
 
-.now .rowText {
-  gap: 2px;
+.countdown dd {
+  margin: 0;
 }
 
-.now .length {
-  font-size: 16px;
-  font-weight: 700;
-}
-
-.nowLabel {
-  font: 700 13px / 1.3 var(--font-body);
-  letter-spacing: 0.06em;
+.countdownLabel {
+  font: var(--text-field);
   color: var(--color-text-secondary);
 }
 
+.countdownValue {
+  font: 600 44px / 1 var(--font-display);
+  font-variant-numeric: tabular-nums;
+}
+
 .progress {
-  margin-top: var(--space-1);
   height: 4px;
   display: block;
   overflow: hidden;
@@ -156,93 +212,39 @@
 .progressFill {
   display: block;
   height: 100%;
+  background: var(--color-text-muted);
 }
 
-.side {
-  min-width: 0;
-  padding-top: var(--space-1);
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-
-.side[data-tight] {
-  gap: 10px;
-}
-
-.big {
+/* 3 · The values the rider chose: two columns at every width. */
+.values,
+.valuesBelow {
   margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.big dd {
-  margin: 0;
-}
-
-.bigValue {
-  font: 600 60px / 1 var(--font-display);
-  letter-spacing: -0.02em;
-  font-variant-numeric: tabular-nums;
-}
-
-.bigUnit {
-  margin-left: 6px;
-  font: 500 20px / 1 var(--font-body);
-  letter-spacing: 0;
-  color: var(--color-text-muted);
-}
-
-.big dd.target {
-  margin-top: var(--space-2);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  font: 500 17px / 1.3 var(--font-body);
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-secondary);
-}
-
-.target strong {
-  font-weight: 600;
-  color: var(--color-text);
-}
-
-.metrics {
-  margin: 0;
-  padding-top: 14px;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px 10px;
+  gap: var(--space-3) var(--space-4);
+}
+
+.values {
+  margin: 10px var(--gutter) 0;
+  padding-top: 10px;
   border-top: 1px solid var(--color-border);
 }
 
-.side[data-tight] .metrics {
-  padding-top: var(--space-2);
+.valuesBelow {
+  padding: 0 var(--gutter) var(--space-4);
 }
 
-.metrics > div {
+.values > div,
+.valuesBelow > div {
   display: flex;
   flex-direction: column;
-  gap: 2px;
 }
 
-.metric {
+.value {
   margin: 0;
   font: var(--text-number);
   font-variant-numeric: tabular-nums;
-}
-
-/*
- * Under 360 px two columns are 69 px each at 320 px, and a time like "1:09:58" needs 88
- * (WF-31): one value a row, so every value has the column's full width.
- */
-@media (max-width: 359px) {
-  .metrics {
-    grid-template-columns: minmax(0, 1fr);
-  }
+  white-space: nowrap;
 }
 
 .unit {
@@ -251,26 +253,41 @@
   color: var(--color-text-muted);
 }
 
+/* 5 · The graph, and the room left, which goes above Pause. */
 .graph {
   flex: none;
-  padding: 10px var(--gutter) 0;
+  padding: 13px var(--gutter) 0;
 }
 
-/* Shorter than the design's 728 px: smaller numbers and gaps, so more of the view fits. */
+.fill {
+  flex: 1;
+}
+
+/* 6 · Below Pause, reached by scrolling the page. */
+.below {
+  display: flex;
+  flex-direction: column;
+}
+
+.graphBelow {
+  padding: 12px var(--gutter) 20px;
+}
+
+/* 8 · Lower than the design's 728 px: smaller numbers and gaps. */
 @media (max-height: 700px) {
-  .body {
-    padding-top: var(--space-2);
+  .powerRow {
+    padding-top: 10px;
   }
 
-  .side {
-    gap: var(--space-3);
-  }
-
-  .bigValue {
+  .powerValue {
     font-size: 44px;
   }
 
-  .blocks li {
-    min-height: 40px;
+  .band {
+    margin-top: 10px;
+  }
+
+  .countdownValue {
+    font-size: 40px;
   }
 }

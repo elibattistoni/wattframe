@@ -102,11 +102,7 @@ export function RideView({ onSaved, plan, onOpenDevices, bluetooth }: RideViewPr
   return (
     <>
       <ViewTitle>Ride</ViewTitle>
-      <div
-        ref={viewRef}
-        className={styles.view}
-        data-free={(riding && state.mode === "free") || undefined}
-      >
+      <div ref={viewRef} className={styles.view} data-riding={riding || undefined}>
         {riding ? (
           // Another ride is another view: its sheets and its stepper do not carry over.
           <RidingView
