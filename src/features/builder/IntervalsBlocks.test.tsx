@@ -168,9 +168,7 @@ test("a planned Sweet Spot 3×12 reads Threshold · 66 min and lists and draws e
 
   fireEvent.click(button(/^Sweet Spot 3×12/));
 
-  expect(screen.getByText(/· 66 min · FTP 205 W$/).textContent).toBe(
-    "Threshold · 66 min · FTP 205 W",
-  );
+  expect(document.querySelector("article p")?.textContent).toBe("Threshold · 66 min · FTP 205 W");
   const blocks = screen.getByRole("heading", { name: "Blocks" }).nextElementSibling as HTMLElement;
   expect(
     within(blocks)

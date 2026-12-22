@@ -13,6 +13,7 @@ import { ZONES } from "../../domain/zones";
 import { SecondaryButton } from "../../ui/Button";
 import { ChevronRightIcon } from "../../ui/icons";
 import { Message } from "../../ui/Message";
+import { MetaParts } from "../../ui/MetaParts";
 import { EditFtpSheet } from "../profile/EditFtpSheet";
 import type { BluetoothState } from "../../platform/devices";
 import type { Workout } from "../../storage/workoutFiles";
@@ -230,7 +231,13 @@ function Chosen({ workout, ftp, onPick, titleRef }: ChosenProps) {
           </h2>
           <p className={styles.meta}>
             <span className={styles.dot} data-zone={category?.id} aria-hidden="true" />
-            {category?.name} · {formatMinutes(totalSeconds(workout.blocks))} · FTP {ftp} W
+            <MetaParts
+              parts={[
+                category?.name ?? "",
+                formatMinutes(totalSeconds(workout.blocks)),
+                `FTP ${ftp} W`,
+              ]}
+            />
           </p>
         </div>
         <button type="button" className={styles.pick} onClick={onPick}>
@@ -338,7 +345,12 @@ function NoneChosen({
                       <span className={styles.rowName}>{workout.name}</span>
                       <span className={styles.rowMeta}>
                         <span className={styles.dot} data-zone={category?.id} aria-hidden="true" />
-                        {category?.name} · {formatMinutes(totalSeconds(workout.blocks))}
+                        <MetaParts
+                          parts={[
+                            category?.name ?? "",
+                            formatMinutes(totalSeconds(workout.blocks)),
+                          ]}
+                        />
                       </span>
                     </span>
                     <span className={styles.rowDate}>{dateOf(workout)}</span>
