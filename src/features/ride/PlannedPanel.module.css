@@ -36,7 +36,7 @@
 .meta {
   margin: 0;
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 6px;
   font: var(--text-body);
   color: var(--color-text-secondary);
@@ -128,7 +128,7 @@
 .rowMeta {
   margin-top: 2px;
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 6px;
   font: var(--text-field);
   font-weight: 400;

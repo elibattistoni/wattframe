@@ -168,9 +168,7 @@ test("a planned workout lists its ramps with both watts and draws them", async (
   fireEvent.click(button(/^20′ Threshold/));
 
   // The category leaves the warm-up and the cool-down out: Threshold, not Endurance.
-  expect(screen.getByText(/· 38 min · FTP 205 W$/).textContent).toBe(
-    "Threshold · 38 min · FTP 205 W",
-  );
+  expect(document.querySelector("article p")?.textContent).toBe("Threshold · 38 min · FTP 205 W");
   const blocks = screen.getByRole("heading", { name: "Blocks" }).nextElementSibling as HTMLElement;
   expect(
     within(blocks)

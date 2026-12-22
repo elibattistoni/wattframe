@@ -22,6 +22,7 @@ import type { Workout } from "../../storage/workoutFiles";
 import { PrimaryButton } from "../../ui/Button";
 import { ConfirmSheet } from "../../ui/ConfirmSheet";
 import { CheckIcon, MoreIcon, PlayIcon } from "../../ui/icons";
+import { MetaParts } from "../../ui/MetaParts";
 import { RampIcon } from "../../ui/RampIcon";
 import { ZoneBadge, ZoneName } from "../../ui/ZoneBadge";
 import { ReplaceBlocksSheet, useLoadIntoBuilder } from "./loadIntoBuilder";
@@ -97,7 +98,9 @@ export function PlannedWorkoutView({
       </div>
       <p className={styles.meta}>
         <span className={styles.dot} data-zone={category?.id} aria-hidden="true" />
-        {category?.name} · {formatMinutes(totalSeconds(blocks))} · FTP {ftp} W
+        <MetaParts
+          parts={[category?.name ?? "", formatMinutes(totalSeconds(blocks)), `FTP ${ftp} W`]}
+        />
       </p>
       <p className={styles.created}>
         {/* One flex item, as on the board: "Created 18 Nov ·", then the rides of it. */}

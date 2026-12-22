@@ -76,9 +76,7 @@ test("a row opens the workout's own view, which fills the screen", async () => {
 
   expect(title().textContent).toBe("Threshold 2×12");
   expect(document.activeElement).toBe(title());
-  expect(screen.getByText(/· 66 min · FTP 205 W$/).textContent).toBe(
-    "Threshold · 66 min · FTP 205 W",
-  );
+  expect(document.querySelector("article p")?.textContent).toBe("Threshold · 66 min · FTP 205 W");
   expect(screen.getByText(`Created ${formatDay(threshold.created)}`)).toBeTruthy();
   expect(screen.getByRole("img", { name: /^Workout profile: 6 blocks/ })).toBeTruthy();
   expect(bottomBar()).toBeNull();
