@@ -27,6 +27,7 @@ import {
   over,
   slotBox,
   timeline,
+  timeLabels,
   timeTicks,
   WINDOW_MINUTES,
   yOfPower,
@@ -412,19 +413,14 @@ export function WorkoutGraph({
                 );
               })}
             </g>
-            <g className={styles.axisLabel} textAnchor="middle" style={{ fontSize: labelSize }}>
-              {ticks.map(({ x, minutes }) => (
-                <text
-                  key={minutes}
-                  x={x}
-                  y={GRAPH.base + 15}
-                  textAnchor={
-                    minutes === 0 ? "start" : x + 16 / unit > line.content ? "end" : undefined
-                  }
-                >
-                  {minutes}
-                </text>
-              ))}
+            <g className={styles.axisLabel} style={{ fontSize: labelSize }}>
+              {timeLabels(ticks, at / unit, at / unit + line.window, labelSize).map(
+                ({ minutes, x, anchor }) => (
+                  <text key={minutes} x={x} y={GRAPH.base + 15} textAnchor={anchor}>
+                    {minutes}
+                  </text>
+                ),
+              )}
             </g>
             {boxes.map((box, index) =>
               index === lifted?.index ? null : (

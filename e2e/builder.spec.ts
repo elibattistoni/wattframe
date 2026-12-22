@@ -826,3 +826,42 @@ test("after Move later, Add block after scrolls to the new block and the + at th
   const add = await boxOf(slot(page));
   expect(add.x + add.width).toBeLessThanOrEqual(window.x + window.width);
 });
+
+for (const viewport of [
+  { width: 360, height: 728 },
+  { width: 320, height: 568 },
+]) {
+  test(`no time mark is cut at any scroll position, at ${viewport.width} px`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await openBuilder(page);
+    await importSteadyBlocks(page, [1800, 1860]);
+    const graph = page.getByRole("group", { name: /^Workout graph:/ });
+    await expect(graph.getByText("30", { exact: true })).toBeVisible();
+    // Every few px from the start to the end: the numbers that cross a side of the window.
+    const { cut, positions } = await graph.evaluate(async (scroller) => {
+      const frame = () => new Promise((done) => requestAnimationFrame(done));
+      const end = scroller.scrollWidth - scroller.clientWidth;
+      const cut: string[] = [];
+      let positions = 0;
+      for (let left = 0; left < end + 7; left += 7) {
+        scroller.scrollLeft = Math.min(left, end);
+        // The scroll event and the drawing that follows it.
+        await frame();
+        await frame();
+        const side = scroller.getBoundingClientRect();
+        for (const mark of scroller.querySelectorAll("text")) {
+          const box = mark.getBoundingClientRect();
+          if (box.left < side.left - 0.5 || box.right > side.right + 0.5) {
+            cut.push(`${mark.textContent} at ${left}`);
+          }
+        }
+        positions += 1;
+      }
+      return { cut, positions };
+    });
+    expect(positions).toBeGreaterThan(20);
+    expect(cut).toEqual([]);
+    // At the end, the last mark is there.
+    await expect(graph.getByText("65", { exact: true })).toBeVisible();
+  });
+}

@@ -489,9 +489,8 @@ test("a workout longer than an hour keeps the 30-minute window and scrolls, with
   openBuilder([steady(135, 3600), steady(105, 60)]);
 
   const graph = screen.getByRole("region", { name: "Workout graph" });
-  // Marks every 5 minutes, past the end of the workout to where the + slot ends, then "FTP".
-  expect(graph.textContent).toContain("min05101520253035404550556065FTP");
-  expect(graph.textContent).not.toContain("90");
+  // At the start only the numbers of the minutes on screen, then "FTP".
+  expect(graph.textContent).toContain("min051015202530FTP");
   expect(screen.getByText("Total 1:01:00")).toBeTruthy();
 
   const overview = screen.getByRole("slider", { name: "Part of the workout on screen" });
@@ -503,6 +502,10 @@ test("a workout longer than an hour keeps the 30-minute window and scrolls, with
   fireEvent.scroll(window);
   // 190 px of a 337 px window that holds 30 minutes: 16:55 in.
   expect(overview.getAttribute("aria-valuetext")).toBe("16:55 to 46:55 of 1:01:00");
+  // At the end: past the end of the workout to where the + slot ends.
+  window.scrollLeft = 10_000;
+  fireEvent.scroll(window);
+  expect(graph.textContent).toContain("min404550556065FTP");
 });
 
 test("a workout that fits the window has no overview and no Blocks button", () => {

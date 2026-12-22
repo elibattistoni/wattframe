@@ -6,6 +6,7 @@ import {
   GRAPH,
   slotBox,
   timeline,
+  timeLabels,
   timeTicks,
   yOfPower,
   zoneBands,
@@ -86,6 +87,23 @@ test("time marks every 5 minutes, as far as the content goes: at 0, 30, 61 and 9
     expect(tick.x).toBeCloseTo(tick.minutes * 60 * line.perSecond, 5);
     expect(tick.x).toBeLessThanOrEqual(line.content);
   }
+});
+
+test("a time mark's number is shown whole or not at all, at both edges", () => {
+  const line = timeline([minutes(61)], PHONE);
+  const { window, perSecond } = line;
+  const at = (minute: number) => minute * 60 * perSecond;
+  const shown = (from: number) => timeLabels(timeTicks(line), from, from + window, 12.3);
+  // At the start: 0 and 30 sit on the edges and are moved in, 35 is not on screen yet.
+  const start = shown(0);
+  expect(start.map((label) => label.minutes)).toEqual([0, 5, 10, 15, 20, 25, 30]);
+  expect(start[0]).toEqual({ minutes: 0, x: 0, anchor: "start" });
+  expect(start[1]).toEqual({ minutes: 5, x: at(5), anchor: "middle" });
+  expect(start.at(-1)).toEqual({ minutes: 30, x: window, anchor: "end" });
+  // A little further, 0 has left and 5 is well inside.
+  expect(shown(at(1))[0]).toEqual({ minutes: 5, x: at(5), anchor: "middle" });
+  // A mark just inside the left edge starts at the edge.
+  expect(shown(at(5) - 2)[0]).toEqual({ minutes: 5, x: at(5) - 2, anchor: "start" });
 });
 
 test("a block is as wide as its time and as tall as its power, as on the board", () => {
