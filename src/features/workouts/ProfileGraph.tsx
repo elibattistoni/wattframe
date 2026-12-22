@@ -3,13 +3,7 @@ import { zoneRanges } from "../../domain/zones";
 import { BlockShape } from "../builder/BlockShape";
 import { blockZones, yOfPower, zoneBands } from "../builder/graph";
 import styles from "../builder/WorkoutGraph.module.css";
-import { PROFILE, profileBoxes, profileTicks } from "./profileGeometry";
-
-/**
- * Half of "120 min" at the axis' 11.5 px, and a little more: a last label centred past this
- * x would be cut. Change it with the label's size (WorkoutGraph.module.css, .axisLabel).
- */
-const LAST_LABEL_FITS = PROFILE.width - 22;
+import { PROFILE, profileBoxes, profileLabels, profileTicks } from "./profileGeometry";
 
 interface ProfileGraphProps {
   blocks: readonly Block[];
@@ -99,23 +93,11 @@ export function ProfileGraph({ blocks, ftp }: ProfileGraphProps) {
         ))}
       </g>
       <g className={styles.axisLabel} textAnchor="middle">
-        {ticks.map(({ x, minutes }, index) => {
-          const last = index === ticks.length - 1 && index > 0;
-          // "60 min" centred on a mark near the plot's end would run off the drawing: it ends
-          // at the drawing's edge instead, past its mark, which leaves room for the one before.
-          const atEdge = last && x > LAST_LABEL_FITS;
-          const anchor = index === 0 ? "start" : atEdge ? "end" : undefined;
-          return (
-            <text
-              key={x}
-              x={atEdge ? PROFILE.width - 2 : x}
-              y={PROFILE.base + 15}
-              textAnchor={anchor}
-            >
-              {last ? `${minutes} min` : minutes}
-            </text>
-          );
-        })}
+        {profileLabels(total).map(({ x, anchor, text }) => (
+          <text key={x} x={x} y={PROFILE.base + 15} textAnchor={anchor}>
+            {text}
+          </text>
+        ))}
       </g>
     </svg>
   );
