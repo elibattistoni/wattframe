@@ -26,9 +26,13 @@ async function saveImported(page: Page, name: string, power: number, durations: 
 
 /**
  * Each part is on one line, inside its container, and the dot is level with the first line.
+ * A part carries the "·" after it, so a line can only break after a "·".
  */
 async function expectWholeParts(line: Locator, parts: string[]) {
   await expect(line).toHaveText(parts.join(" · "));
+  await expect(line.locator("[data-zone] + span > span")).toHaveText(
+    parts.map((part, place) => (place < parts.length - 1 ? `${part} ·` : part)),
+  );
   const found = await line.evaluate((element) => {
     const right = element.getBoundingClientRect().right;
     const dot = element.querySelector("[data-zone]")?.getBoundingClientRect();
@@ -62,28 +66,30 @@ for (const viewport of [
     await saveImported(page, "Short", 0.65, [1440]);
     await saveImported(page, "Long", 0.65, Array<number>(8).fill(10800));
 
-    const rows = [
+    const workouts = [
       { name: "Short", parts: ["Endurance", "24 min"] },
       { name: "Long", parts: ["Endurance", "1440 min"] },
     ];
-    for (const { name, parts } of rows) {
-      await nav(page, "Ride");
-      await page.getByRole("tab", { name: "Planned workout" }).tap();
-      const pick = page.getByRole("button", { name: "Pick another" });
-      if (await pick.isVisible()) {
-        await pick.tap();
+    const recent = (name: string) =>
+      page
+        .getByRole("list", { name: "Recent planned workouts" })
+        .getByRole("button", { name: new RegExp(`^${name}`) });
+    const chosen = page.getByRole("region", { name: "Selected workout" });
+    await nav(page, "Ride");
+    await page.getByRole("tab", { name: "Planned workout" }).tap();
+    // The rows of the recent list, while none is chosen.
+    for (const { name, parts } of workouts) {
+      await expectWholeParts(recent(name).locator("[data-zone]").locator(".."), parts);
+    }
+    await recent("Short").tap();
+    for (const { name, parts } of workouts) {
+      if (name !== "Short") {
+        await page.getByRole("button", { name: "Pick another" }).tap();
         await page
           .getByRole("list", { name: "Planned workouts" })
           .getByRole("button", { name: new RegExp(`^${name}`) })
           .tap();
-      } else {
-        const row = page
-          .getByRole("list", { name: "Recent planned workouts" })
-          .getByRole("button", { name: new RegExp(`^${name}`) });
-        await expectWholeParts(row.locator("[data-zone]").locator(".."), parts);
-        await row.tap();
       }
-      const chosen = page.getByRole("region", { name: "Selected workout" });
       await expect(chosen.getByRole("heading")).toHaveText(name);
       await expectWholeParts(chosen.locator("p"), [...parts, "FTP 205 W"]);
     }
