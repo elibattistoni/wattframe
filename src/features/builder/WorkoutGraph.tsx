@@ -27,6 +27,7 @@ import {
   over,
   slotBox,
   timeline,
+  ticksOnScreen,
   timeTicks,
   WINDOW_MINUTES,
   yOfPower,
@@ -412,15 +413,18 @@ export function WorkoutGraph({
                 );
               })}
             </g>
-            <g className={styles.axisLabel} textAnchor="middle" style={{ fontSize: labelSize }}>
-              {ticks.map(({ x, minutes }) => (
+            <g className={styles.axisLabel} style={{ fontSize: labelSize }}>
+              {ticksOnScreen(ticks, at / unit, at / unit + line.window).map(({ x, minutes }) => (
                 <text
                   key={minutes}
+                  className={styles.minute}
                   x={x}
                   y={GRAPH.base + 15}
-                  textAnchor={
-                    minutes === 0 ? "start" : x + 16 / unit > line.content ? "end" : undefined
-                  }
+                  // Centred on its minute, but never across a side of the window. CSS knows
+                  // how wide the number is really drawn, whatever the phone's text size.
+                  style={{
+                    transform: `translateX(clamp(${at / unit - x}px, -50%, calc(${at / unit + line.window - x}px - 100%)))`,
+                  }}
                 >
                   {minutes}
                 </text>

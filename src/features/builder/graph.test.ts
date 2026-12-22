@@ -6,6 +6,7 @@ import {
   GRAPH,
   slotBox,
   timeline,
+  ticksOnScreen,
   timeTicks,
   yOfPower,
   zoneBands,
@@ -86,6 +87,18 @@ test("time marks every 5 minutes, as far as the content goes: at 0, 30, 61 and 9
     expect(tick.x).toBeCloseTo(tick.minutes * 60 * line.perSecond, 5);
     expect(tick.x).toBeLessThanOrEqual(line.content);
   }
+});
+
+test("only the minutes on screen have their number drawn", () => {
+  const line = timeline([minutes(61)], PHONE);
+  const { window, perSecond } = line;
+  const at = (minute: number) => minute * 60 * perSecond;
+  const shown = (from: number) =>
+    ticksOnScreen(timeTicks(line), from, from + window).map((tick) => tick.minutes);
+  // At the start 0 and 30 sit on the edges, 35 is not there yet.
+  expect(shown(0)).toEqual([0, 5, 10, 15, 20, 25, 30]);
+  expect(shown(at(1))).toEqual([5, 10, 15, 20, 25, 30]);
+  expect(shown(at(5))).toEqual([5, 10, 15, 20, 25, 30, 35]);
 });
 
 test("a block is as wide as its time and as tall as its power, as on the board", () => {

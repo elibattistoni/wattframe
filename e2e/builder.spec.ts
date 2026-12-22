@@ -826,3 +826,56 @@ test("after Move later, Add block after scrolls to the new block and the + at th
   const add = await boxOf(slot(page));
   expect(add.x + add.width).toBeLessThanOrEqual(window.x + window.width);
 });
+
+for (const { width, height, text } of [
+  { width: 360, height: 728, text: null },
+  { width: 320, height: 568, text: null },
+  // As with a larger text size on the phone.
+  { width: 320, height: 568, text: 18 },
+]) {
+  const size = text ? `, ${text} px text` : "";
+  test(`no time mark is cut at any scroll position, at ${width} px${size}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await openBuilder(page);
+    if (text) {
+      await page.addStyleTag({
+        content: `[class*="_axisLabel_"] { font-size: ${text}px !important; }`,
+      });
+    }
+    await importSteadyBlocks(page, [1800, 1860]);
+    const graph = page.getByRole("group", { name: /^Workout graph:/ });
+    await expect(graph.getByText("30", { exact: true })).toBeVisible();
+    // Every few px from the start to the end: the numbers that cross a side of the window,
+    // and the minutes on screen that have none.
+    const { wrong, positions } = await graph.evaluate(async (scroller) => {
+      const frame = () => new Promise((done) => requestAnimationFrame(done));
+      const end = scroller.scrollWidth - scroller.clientWidth;
+      const wrong: string[] = [];
+      let positions = 0;
+      for (let left = 0; left < end + 7; left += 7) {
+        scroller.scrollLeft = Math.min(left, end);
+        // The scroll event and the drawing that follows it.
+        await frame();
+        await frame();
+        const side = scroller.getBoundingClientRect();
+        const numbers = [...scroller.querySelectorAll("text")];
+        for (const number of numbers) {
+          const box = number.getBoundingClientRect();
+          if (box.left < side.left - 0.5 || box.right > side.right + 0.5) {
+            wrong.push(`${number.textContent} cut at ${left}`);
+          }
+        }
+        // The window holds 30 minutes: six numbers, or seven with a mark on each side.
+        if (numbers.length < 6 || numbers.length > 7) {
+          wrong.push(`${numbers.length} numbers at ${left}`);
+        }
+        positions += 1;
+      }
+      return { wrong, positions };
+    });
+    expect(positions).toBeGreaterThan(20);
+    expect(wrong).toEqual([]);
+    // At the end, the last mark is there.
+    await expect(graph.getByText("65", { exact: true })).toBeVisible();
+  });
+}

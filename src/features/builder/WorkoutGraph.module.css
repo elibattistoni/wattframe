@@ -137,14 +137,13 @@
   display: none;
 }
 
-/* A side with more of the workout fades over its last 24 px. */
+/*
+ * A side with more of the workout fades over its last 24 px. Only above the base line
+ * (GRAPH.base of GRAPH.height, graph.ts): the time marks under it stay at full strength,
+ * each shown whole or not at all.
+ */
 .fadeEnd {
-  -webkit-mask-image: linear-gradient(
-    to right,
-    var(--mask-opaque) calc(100% - 24px),
-    var(--mask-graph-faded) 100%
-  );
-  mask-image: linear-gradient(
+  --fade: linear-gradient(
     to right,
     var(--mask-opaque) calc(100% - 24px),
     var(--mask-graph-faded) 100%
@@ -152,25 +151,34 @@
 }
 
 .fadeStart {
-  -webkit-mask-image: linear-gradient(to right, var(--mask-graph-faded) 0, var(--mask-opaque) 24px);
-  mask-image: linear-gradient(to right, var(--mask-graph-faded) 0, var(--mask-opaque) 24px);
+  --fade: linear-gradient(to right, var(--mask-graph-faded) 0, var(--mask-opaque) 24px);
 }
 
 .fadeBoth {
-  -webkit-mask-image: linear-gradient(
+  --fade: linear-gradient(
     to right,
     var(--mask-graph-faded) 0,
     var(--mask-opaque) 24px,
     var(--mask-opaque) calc(100% - 24px),
     var(--mask-graph-faded) 100%
   );
-  mask-image: linear-gradient(
-    to right,
-    var(--mask-graph-faded) 0,
-    var(--mask-opaque) 24px,
-    var(--mask-opaque) calc(100% - 24px),
-    var(--mask-graph-faded) 100%
-  );
+}
+
+.fadeEnd,
+.fadeStart,
+.fadeBoth {
+  -webkit-mask-image: var(--fade), linear-gradient(var(--mask-opaque), var(--mask-opaque));
+  mask-image: var(--fade), linear-gradient(var(--mask-opaque), var(--mask-opaque));
+  -webkit-mask-size:
+    100% calc(100% * 176 / 198),
+    100% calc(100% * 22 / 198);
+  mask-size:
+    100% calc(100% * 176 / 198),
+    100% calc(100% * 22 / 198);
+  -webkit-mask-position: top, bottom;
+  mask-position: top, bottom;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
 }
 
 .content {
@@ -182,6 +190,11 @@
   font-size: 11.5px;
   fill: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
+}
+
+/* A time mark's number: its place is a share of its own drawn width (WorkoutGraph.tsx). */
+.minute {
+  transform-box: fill-box;
 }
 
 .tick {

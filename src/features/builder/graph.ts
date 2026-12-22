@@ -138,6 +138,19 @@ export function timeTicks(line: Timeline): { x: number; minutes: number }[] {
 }
 
 /**
+ * The time marks whose number is drawn with `from` to `to` of the content on screen: those
+ * of the minutes that are there.
+ */
+export function ticksOnScreen<Tick extends { x: number }>(
+  ticks: readonly Tick[],
+  from: number,
+  to: number,
+): Tick[] {
+  // Half a unit of room: a scroll position is rounded.
+  return ticks.filter(({ x }) => x >= from - 0.5 && x <= to + 0.5);
+}
+
+/**
  * A block between two x, its power on the scale of the graph, never thinner than `min`
  * units and never lower than `minHeight` (by default `min`), so a block at 0 W can still
  * be seen.
