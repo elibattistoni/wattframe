@@ -192,6 +192,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* A time mark's number: its place is a share of its own drawn width (WorkoutGraph.tsx). */
+.minute {
+  transform-box: fill-box;
+}
+
 .tick {
   stroke: var(--color-border-bright);
   stroke-width: 1;

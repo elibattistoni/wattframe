@@ -137,33 +137,17 @@ export function timeTicks(line: Timeline): { x: number; minutes: number }[] {
   return ticks;
 }
 
-export interface TimeLabel {
-  minutes: number;
-  x: number;
-  anchor: "start" | "middle" | "end";
-}
-
-/** A digit of a time mark's number is at most about this share of the label size wide. */
-const DIGIT_SHARE = 0.65;
-
 /**
- * The numbers of the time marks with `from` to `to` of the content on screen: one only for
- * a minute that is there, and moved in from an edge that would cut it.
+ * The time marks whose number is drawn with `from` to `to` of the content on screen: those
+ * of the minutes that are there.
  */
-export function timeLabels(
-  ticks: readonly { x: number; minutes: number }[],
+export function ticksOnScreen<Tick extends { x: number }>(
+  ticks: readonly Tick[],
   from: number,
   to: number,
-  size: number,
-): TimeLabel[] {
-  return ticks.flatMap(({ x, minutes }): TimeLabel[] => {
-    // Half a unit of room: a scroll position is rounded.
-    if (x < from - 0.5 || x > to + 0.5) return [];
-    const half = (String(minutes).length * DIGIT_SHARE * size) / 2;
-    if (x - half < from) return [{ minutes, x: from, anchor: "start" }];
-    if (x + half > to) return [{ minutes, x: to, anchor: "end" }];
-    return [{ minutes, x, anchor: "middle" }];
-  });
+): Tick[] {
+  // Half a unit of room: a scroll position is rounded.
+  return ticks.filter(({ x }) => x >= from - 0.5 && x <= to + 0.5);
 }
 
 /**
