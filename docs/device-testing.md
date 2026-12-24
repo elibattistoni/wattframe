@@ -22,7 +22,8 @@ A test phone may also be someone's personal phone.
   Protocol (`Runtime.evaluate`) for font sizes, line counts and element positions:
 
   ```sh
-  adb forward tcp:9333 localabstract:webview_devtools_remote_<pid of org.wattframe.app>
+  pid=$(adb shell pidof org.wattframe.app)
+  adb forward tcp:9333 "localabstract:webview_devtools_remote_$pid"
   ```
 
   Taps still go through `adb input`.
@@ -34,13 +35,15 @@ do not remove the saved devices: use an emulator.
 
 - Start it with `-read-only -no-window`, so nothing on it is kept.
 - If it holds an older WattFrame signed with another key, uninstall that first.
-- With two devices attached, pass `adb -s <serial>`.
+- With two devices attached, pass `adb -s <serial>`, and run `ANDROID_SERIAL=<serial> npm run android`:
+  without it nothing is installed, although the build says OK.
 
 ## Rides with a real trainer
 
 - The rider stays on the bike: group the checks so that no step needs them to get off.
-- Simulate a lost trainer by turning Bluetooth off and on from the phone. Do not plan steps that
-  cut the trainer's power; if a check really needs that, ask first.
+- Simulate a lost trainer by asking the phone's owner to turn Bluetooth off and on. This drops
+  every sensor, not only the trainer. Do not plan steps that cut the trainer's power; if a check
+  really needs that, ask first.
 
 ## In a pull request
 
