@@ -72,6 +72,8 @@ fixtures by hand: only CI reports a miss. (Found in WF-21's cadence sensor PR.)
 `npm run android -- --no-install` only builds the APK, at
 `android/app/build/outputs/apk/debug/app-debug.apk`.
 
+Before checking on a phone or the emulator, read [docs/device-testing.md](docs/device-testing.md).
+
 ## Structure
 
 ```
